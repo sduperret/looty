@@ -147,7 +147,7 @@ Pendant que vous présentez, les personnes qui ont la présentation ouverte voie
 
 ## Export et partage
 
-Looty permet d'obtenir des images, un fichier Markdown, une page web autonome, une copie imprimée ou un PDF, et un lien en lecture seule. Tout est fabriqué dans votre navigateur : rien n'est envoyé à un serveur. Les fichiers PowerPoint (PPTX) s'exportent et s'importent aussi, voir [PowerPoint](#powerpoint).
+Looty permet d'obtenir des images, un fichier Markdown, une page web autonome, une copie imprimée ou un PDF, et un lien en lecture seule. Tout est fabriqué dans votre navigateur : rien n'est envoyé à un serveur. Les fichiers PowerPoint (PPTX) s'exportent et s'importent aussi, et les fichiers OpenDocument (ODP) s'importent, voir [PowerPoint](#powerpoint) et [OpenDocument](#opendocument-odp).
 
 ### Exporter en images, en Markdown ou en page web
 
@@ -175,6 +175,22 @@ Les limites d'une présentation s'appliquent (voir [Limites](#limites)). Si le f
 **PowerPoint (.pptx)**, dans le menu **Exporter et importer**, écrit un fichier fait pour s'ouvrir dans PowerPoint et LibreOffice Impress. Il est fabriqué dans votre navigateur. Le texte garde son gras, son italique, son soulignement, son barré, ses liens, ses listes et son alignement ; les rectangles, ellipses, formes, flèches et connecteurs, les images (avec leur recadrage), les tableaux et les notes de l'intervenant suivent. Les couleurs du thème et le fond de la diapositive deviennent les couleurs concrètes du thème de la présentation : le fichier est identique quel que soit le thème que vous utilisez dans l'application. Un bloc de code devient une zone de texte en police à chasse fixe (sans coloration), une formule est écrite en texte LaTeX, un graphique devient un tableau de ses données et une intégration devient un lien ; les icônes n'ont pas d'équivalent et sont laissées de côté. Un court rapport liste ce qui a été approché ou laissé de côté.
 
 **Importer un fichier PowerPoint…** lit un fichier .pptx (50 Mo au plus) et ajoute ses diapositives à la suite de celles qui existent ; une présentation neuve et vide est remplacée, et le bouton Annuler retire tout l'import d'un coup. Le texte (avec gras, italique, liens et listes à puces ou numérotées), les images (envoyées comme pièces jointes de la page, 10 Mo au plus chacune), les formes simples, les traits et flèches, les tableaux, les notes de l'intervenant et les fonds sont importés, avec des positions mises à l'échelle de la diapositive de 1920 sur 1080 (une diapositive 4:3 est centrée). Les couleurs qui dépendent du thème PowerPoint deviennent des couleurs concrètes. Un rapport liste ensuite ce qui n'a pas pu être converti : graphiques, SmartArt, vidéos, animations, dégradés (gardés en une couleur), polices que Looty ne livre pas (remplacées par celle du thème), décor du masque des diapositives, et tout ce qui dépasse les limites d'une présentation. Un fichier qui se décompresse en bien plus de données qu'il ne devrait (une « bombe zip ») est refusé. Rien n'est envoyé à un serveur, sauf les images, qui partent comme toute image que vous ajoutez.
+
+### OpenDocument (.odp)
+
+**Importer un fichier PowerPoint ou OpenDocument…** lit aussi les fichiers **.odp**, le format de LibreOffice Impress et celui que produit Google Slides avec **Fichier, Télécharger, Présentation OpenDocument**. Cela fonctionne exactement comme l'import PowerPoint (mêmes limites, même rapport, une seule annulation pour tout l'import) : le texte avec son gras, son italique, son soulignement, son barré, ses liens, ses listes et son alignement, les images, les formes simples, les traits et flèches, les tableaux, les notes de l'intervenant et le fond des diapositives. Les tailles, polices et couleurs qu'une diapositive reprend de sa page de style sont résolues. Ce qui n'a pas d'équivalent est listé dans le rapport : graphiques et objets incorporés, vidéos, animations et transitions, dégradés (gardés en une couleur), recadrages d'image, polices que Looty ne livre pas, et décor de la page de style. Un fichier .odp est contrôlé comme un .pptx : 50 Mo au plus, un fichier qui se décompresse en bien plus de données qu'il ne devrait est refusé, et rien n'est envoyé à un serveur sauf les images.
+
+### Ce qui est gardé et ce qui est perdu
+
+Looty vérifie le chemin PowerPoint avec un jeu de fichiers d'exemple (présentation vide, texte riche, formes et traits, texte Unicode et de droite à gauche, un fichier 4:3 écrit comme PowerPoint l'écrit, et des fichiers aux limites : 42 diapositives, 400 éléments sur une diapositive, un tableau de 40 lignes sur 12 colonnes). À chaque exécution, exporter une présentation puis réimporter le fichier doit redonner les mêmes textes, formes, traits, images, tableaux, notes et fonds, comparés élément par élément, et LibreOffice Impress doit ouvrir le fichier exporté.
+
+Ce qui ne survit pas à l'aller-retour, par choix :
+
+- **Pas une fonction de PowerPoint** : les icônes sont laissées de côté ; un bloc de code devient une zone de texte en police à chasse fixe, une formule devient son texte LaTeX, un graphique devient un tableau, une intégration devient un lien. Les citations perdent leur retrait.
+- **Approché** : dégradés et remplissages par image (une couleur), connecteurs courbes et coudés (segments droits), l'en-tête d'un tableau (gardé en PPTX, que l'ODP ne porte pas), cellules fusionnées, plusieurs couleurs de texte dans une zone (une couleur par zone), filtres d'image et masques arrondis.
+- **Laissé de côté à l'import** : graphiques, SmartArt, objets incorporés, vidéos et sons, animations et transitions, décor du masque des diapositives, recadrages d'image en ODP, images liées depuis l'extérieur du fichier, et les polices que Looty ne livre pas (remplacées par celle du thème).
+- **Les limites d'une présentation** s'appliquent à l'import : 300 diapositives, 500 éléments par diapositive, 20 000 caractères par texte, tableaux de 40 lignes sur 12 colonnes, 10 Mo par image.
+
 
 ### Imprimer en PDF
 

@@ -399,7 +399,7 @@ _Avoid_: lien, trait de liaison
 _Avoid_: chart
 
 **Rapport de conversion**:
-Liste, montrée après un export ou un import de fichier de présentation (PowerPoint), de ce qui n'a pas pu être converti exactement : éléments laissés de côté, éléments approchés, contenu coupé aux limites d'une *présentation*. Chaque ligne nomme une *diapositive* (ou toute la présentation), la nature du problème et l'objet concerné.
+Liste, montrée après un export ou un import de fichier de présentation (PowerPoint ou OpenDocument), de ce qui n'a pas pu être converti exactement : éléments laissés de côté, éléments approchés, contenu coupé aux limites d'une *présentation*. Chaque ligne nomme une *diapositive* (ou toute la présentation), la nature du problème et l'objet concerné.
 _Avoid_: journal d'erreurs, avertissements
 
 **Thème de présentation**:
