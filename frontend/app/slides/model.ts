@@ -897,7 +897,9 @@ export function restoreFrom(doc: Y.Doc, snapshot: Y.Doc): boolean {
     })
     const meta = metaOf(doc)
     const sm = metaOf(snapshot)
-    for (const k of ['width', 'height', 'theme', 'themeMode']) if (sm.has(k) && meta.get(k) !== sm.get(k)) meta.set(k, sm.get(k))
+    for (const k of ['width', 'height', 'theme', 'themeMode', 'background']) if (sm.has(k) && meta.get(k) !== sm.get(k)) meta.set(k, sm.get(k))
+    // Fond de toute la présentation (#527) : une version sans fond commun n'en avait pas.
+    if (!sm.has('background') && meta.has('background')) meta.delete('background')
     // Une version d'avant les thèmes n'en avait pas : on n'en invente pas, la présentation suit de nouveau l'application.
     if (!sm.has('theme') && meta.has('theme')) meta.delete('theme')
     // Une version sans aucune diapositive : on garde au moins une diapositive vide.

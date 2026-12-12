@@ -8,6 +8,10 @@ import * as Y from 'yjs'
 /** Les 11 clés de la palette (`--pal-*`, ADR 0021), dans l'ordre de textStyle.ts. */
 export const PALETTE_KEYS = ['gray', 'brown', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink'] as const
 
+/** Couleurs propres au thème de présentation (#542) : l'accent et la surface (fond des blocs de code, des en-têtes). */
+export const THEME_COLOR_KEYS = ['accent', 'surface'] as const
+const THEME_COLOR_VARS: Record<(typeof THEME_COLOR_KEYS)[number], string> = { accent: 'var(--accent)', surface: 'var(--bg-code)' }
+
 const HEX = /^#[0-9a-fA-F]{6}$/
 
 /** Valeur CSS d'une couleur de diapositive ; `fallback` pour « défaut », vide ou valeur inconnue. */
@@ -15,6 +19,7 @@ export function slideColor(value: unknown, fallback: string): string {
   if (typeof value !== 'string' || !value || value === 'default') return fallback
   if (value === 'none') return 'transparent'
   if ((PALETTE_KEYS as readonly string[]).includes(value)) return `var(--pal-${value})`
+  if ((THEME_COLOR_KEYS as readonly string[]).includes(value)) return THEME_COLOR_VARS[value as (typeof THEME_COLOR_KEYS)[number]]
   if (HEX.test(value)) return value
   return fallback
 }
