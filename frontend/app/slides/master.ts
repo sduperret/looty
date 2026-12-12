@@ -1,11 +1,11 @@
 import * as Y from 'yjs'
 import {
-  LOCAL, addElement, createSlide, fragmentText, listSlides, metaOf, readSlide, slideIds, slideSize, slidesOf, textOf, updateElement,
+  LOCAL, addElement, createSlide, fragmentText, layoutsOf, listSlides, metaOf, readSlide, seedLayouts, slideIds, slideSize, slidesOf, textOf, updateElement,
   type Slide, type SlideElement, type SlideSpec,
 } from './model.ts'
 import {
-  DEFAULT_MASTER, MAX_FOOTER_TEXT, isLogoSrc, isPlaceholderRole, masterItems, normalizeLayout, placeholderBoxes, planReassign,
-  type MasterItem, type MasterSettings, type PlaceholderBox, type PlaceholderRole, type ReassignItem, type SlideHides,
+  BUILTIN_LAYOUTS, DEFAULT_MASTER, MAX_FOOTER_TEXT, decodeLayout, isLogoSrc, isPlaceholderRole, masterItems, normalizeLayout, placeholderBoxes, planReassign,
+  type StoredLayout, type MasterItem, type MasterSettings, type PlaceholderBox, type PlaceholderRole, type ReassignItem, type SlideHides,
 } from './layouts.ts'
 import { readTheme } from './theme.ts'
 
@@ -21,6 +21,25 @@ import { readTheme } from './theme.ts'
  * - `slide.hideNumber|hideFooter|hideLogo` : « masquer sur cette diapositive ».
  * Un ancien client ignore ces champs : les éléments restent des zones de texte ou des images ordinaires.
  */
+
+// --- Dispositions du document (ADR 0024) ---
+
+export { seedLayouts }
+
+/**
+ * Dispositions de la présentation, lues dans le document : celles qui sont valides, puis les dispositions intégrées
+ * manquantes (un ancien document n'en a pas : repli sur le code). Ordre : intégrées d'abord, puis les autres par identifiant.
+ */
+export function readLayouts(doc: Y.Doc): StoredLayout[] {
+  const found = new Map<string, StoredLayout>()
+  layoutsOf(doc).forEach((raw, key) => {
+    const l = decodeLayout(raw)
+    if (l && l.id === key) found.set(key, l)
+  })
+  const out: StoredLayout[] = BUILTIN_LAYOUTS.map((b) => found.get(b.id) ?? b)
+  const extra = [...found.keys()].filter((k) => !BUILTIN_LAYOUTS.some((b) => b.id === k)).sort()
+  return [...out, ...extra.map((k) => found.get(k)!)]
+}
 
 // --- Espaces réservés d'un élément ---
 
@@ -53,13 +72,15 @@ function specFor(box: PlaceholderBox) {
 
 /** Nouvelle diapositive avec les espaces réservés de sa disposition (vides), en une seule modification annulable. */
 export function createSlideWithLayout(doc: Y.Doc, spec: SlideSpec = {}): string | null {
-  const layout = normalizeLayout(spec.layout)
+  seedLayouts(doc)
+  const defs = readLayouts(doc)
+  const layout = normalizeLayout(spec.layout, defs)
   let id: string | null = null
   doc.transact(() => {
     id = createSlide(doc, { ...spec, layout })
     if (!id) return
     const theme = readTheme(doc).id
-    for (const box of placeholderBoxes(layout, slideSize(doc), theme)) addElement(doc, id, specFor(box))
+    for (const box of placeholderBoxes(layout, slideSize(doc), theme, defs)) addElement(doc, id, specFor(box))
   }, LOCAL)
   return id
 }
@@ -91,9 +112,10 @@ function itemsOf(doc: Y.Doc, s: Slide): ReassignItem[] {
 
 /** Dans une transaction : replace le contenu de `s` dans `layout` (voir `planReassign`). */
 function reassign(doc: Y.Doc, s: Slide, layout: string, opts: ApplyOptions): LayoutChange {
-  const next = placeholderBoxes(layout, slideSize(doc), readTheme(doc).id)
-  const previous = placeholderBoxes(s.layout, slideSize(doc), readTheme(doc).id)
-  const plan = planReassign(itemsOf(doc, s), next, { previous, adoptFree: normalizeLayout(s.layout) === 'blank', reset: opts.reset })
+  const defs = readLayouts(doc)
+  const next = placeholderBoxes(layout, slideSize(doc), readTheme(doc).id, defs)
+  const previous = placeholderBoxes(s.layout, slideSize(doc), readTheme(doc).id, defs)
+  const plan = planReassign(itemsOf(doc, s), next, { previous, adoptFree: normalizeLayout(s.layout, defs) === 'blank', reset: opts.reset })
   const els = slidesOf(doc).get(s.id)?.get('elements') as Y.Map<Y.Map<any>> | undefined
   const out: LayoutChange = { orphans: plan.orphans, placed: 0, created: 0, removed: 0 }
   if (!els) return out
@@ -130,7 +152,8 @@ function reassign(doc: Y.Doc, s: Slide, layout: string, opts: ApplyOptions): Lay
 export function applyLayout(doc: Y.Doc, slideId: string, layout: string, opts: ApplyOptions = {}): LayoutChange | null {
   const s = readSlide(doc, slideId)
   if (!s) return null
-  const id = normalizeLayout(layout)
+  seedLayouts(doc)
+  const id = normalizeLayout(layout, readLayouts(doc))
   let out: LayoutChange | null = null
   doc.transact(() => { out = reassign(doc, s, id, opts) }, LOCAL)
   return out
@@ -138,7 +161,8 @@ export function applyLayout(doc: Y.Doc, slideId: string, layout: string, opts: A
 
 /** Même chose pour toutes les diapositives, en une seule modification annulable. */
 export function applyLayoutToAll(doc: Y.Doc, layout: string, opts: ApplyOptions = {}): LayoutChange {
-  const id = normalizeLayout(layout)
+  seedLayouts(doc)
+  const id = normalizeLayout(layout, readLayouts(doc))
   const total: LayoutChange = { orphans: [], placed: 0, created: 0, removed: 0 }
   doc.transact(() => {
     for (const s of listSlides(doc)) {

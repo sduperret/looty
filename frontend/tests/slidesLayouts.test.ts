@@ -2,13 +2,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as Y from 'yjs'
+import { createRequire } from 'node:module'
 import { addElement, createSlide, createUndo, initDoc, moveSlide, readSlide, slideIds, updateElement, updateElements, duplicateSlide, textOf, fragmentText, restoreFrom, slideSignature } from '../app/slides/model.ts'
 import { setTheme, readTheme } from '../app/slides/theme.ts'
 import {
-  LAYOUTS, LAYOUT_IDS, masterItems, normalizeLayout, placeholderBoxes, planReassign, roleKind, DEFAULT_MASTER, type PlaceholderBox, type ReassignItem,
+  BUILTIN_LAYOUTS, decodeLayout, LAYOUTS, LAYOUT_IDS, masterItems, normalizeLayout, placeholderBoxes, planReassign, roleKind, DEFAULT_MASTER, type PlaceholderBox, type ReassignItem,
 } from '../app/slides/layouts.ts'
 import {
-  applyLayout, applyLayoutToAll, createSlideWithLayout, fillImagePlaceholder, placeholderOf, readMaster, setMaster, setSlideHide, slideMasterItems,
+  applyLayout, applyLayoutToAll, createSlideWithLayout, fillImagePlaceholder, placeholderOf, readLayouts, readMaster, setMaster, setSlideHide, slideMasterItems,
 } from '../app/slides/master.ts'
 
 const SIZE = { w: 1920, h: 1080 }
@@ -374,4 +375,81 @@ test('master settings travel with the document (sync) and with a restored versio
   setMaster(d, { number: false, footerText: 'Changed' })
   assert.equal(restoreFrom(d, snap), true)
   assert.deepEqual(readMaster(d), readMaster(snap))
+})
+
+// --- Layouts live in the document (ADR 0024) ---
+
+const slidesJs = createRequire(import.meta.url)('../../collaboration/slides.js')
+
+test('a new document carries the built-in layouts; the server seeds the very same text', () => {
+  const d = fresh()
+  const m = d.getMap<string>('layouts')
+  assert.deepEqual([...m.keys()].sort(), [...LAYOUT_IDS].sort())
+  for (const l of BUILTIN_LAYOUTS) assert.equal(m.get(l.id), JSON.stringify(l))
+  assert.deepEqual(slidesJs.BUILTIN_LAYOUTS, JSON.parse(JSON.stringify(BUILTIN_LAYOUTS)))
+  const s = new Y.Doc()
+  Y.applyUpdate(s, slidesJs.initialSlidesState())
+  initDoc(s) // the client finds them already there: nothing to seed, no duplicate
+  assert.deepEqual(readLayouts(s), BUILTIN_LAYOUTS)
+})
+
+test('seeding is not an undo step and two clients seeding at once converge', () => {
+  const a = new Y.Doc()
+  const b = new Y.Doc()
+  initDoc(a)
+  initDoc(b)
+  Y.applyUpdate(a, Y.encodeStateAsUpdate(b))
+  Y.applyUpdate(b, Y.encodeStateAsUpdate(a))
+  assert.equal(a.getMap('layouts').size, 8)
+  assert.deepEqual([...a.getMap('layouts').entries()].sort(), [...b.getMap('layouts').entries()].sort())
+  const d = new Y.Doc()
+  const undo = createUndo(d)
+  initDoc(d)
+  undo.undo()
+  assert.equal(d.getMap('layouts').size, 8)
+})
+
+test('an old document without layouts falls back on the built-ins and gets them seeded when a layout is used', () => {
+  const d = fresh()
+  d.getMap('layouts').clear()
+  assert.deepEqual(readLayouts(d), BUILTIN_LAYOUTS)
+  const id = createSlideWithLayout(d, { layout: 'title-content' })!
+  assert.equal(readSlide(d, id)!.elements.length, 2)
+  assert.equal(d.getMap('layouts').size, 8)
+})
+
+test('boxes are read from the document: an edited layout moves new slides and reassigned content', () => {
+  const d = fresh()
+  const custom = { id: 'title-content', boxes: [
+    { role: 'title', x: 100, y: 50, w: 1000, h: 200, fontSize: 90, align: 'center' },
+    { role: 'body', x: 100, y: 300, w: 1000, h: 500, fontSize: 40, align: 'left' },
+  ] }
+  d.getMap('layouts').set('title-content', JSON.stringify(custom))
+  const id = createSlideWithLayout(d, { layout: 'title-content' })!
+  const [t, b] = readSlide(d, id)!.elements
+  assert.deepEqual([t!.x, t!.y, t!.w, t!.h, t!.props.fontSize, t!.props.align], [100, 50, 1000, 200, 90, 'center'])
+  assert.deepEqual([b!.x, b!.w], [100, 1000])
+  // The element keeps its id when the layout changes, and follows the layout of the document.
+  applyLayout(d, id, 'two-columns')
+  assert.deepEqual(readSlide(d, id)!.elements.map((e) => e.id).slice(0, 2), [t!.id, b!.id])
+  d.getMap('layouts').set('two-columns', JSON.stringify({ id: 'two-columns', boxes: [{ role: 'title', x: 0, y: 0, w: 960, h: 100 }, { role: 'body', x: 0, y: 200, w: 960, h: 500 }, { role: 'body2', x: 960, y: 200, w: 960, h: 500 }] }))
+  applyLayout(d, id, 'two-columns', { reset: true })
+  const now = readSlide(d, id)!.elements.find((e) => e.id === t!.id)!
+  assert.deepEqual([now.x, now.w, now.h], [0, 960, 100])
+})
+
+test('an invalid stored layout is ignored and replaced by the built-in one; custom layouts are accepted', () => {
+  const d = fresh()
+  const m = d.getMap<string>('layouts')
+  m.set('quote', '{nope')
+  m.set('section', JSON.stringify({ id: 'section', boxes: [{ role: 'title', x: 0, y: 0, w: 99999, h: 10 }] }))
+  m.set('title', JSON.stringify({ id: 'other', boxes: [] })) // key and id disagree
+  m.set('agenda', JSON.stringify({ id: 'agenda', boxes: [{ role: 'title', x: 10, y: 10, w: 100, h: 100 }] }))
+  const defs = readLayouts(d)
+  for (const id of ['quote', 'section', 'title']) assert.deepEqual(defs.find((l) => l.id === id), BUILTIN_LAYOUTS.find((l) => l.id === id))
+  assert.equal(defs[defs.length - 1]!.id, 'agenda')
+  assert.equal(readSlide(d, createSlideWithLayout(d, { layout: 'agenda' })!)!.layout, 'agenda')
+  assert.equal(decodeLayout('{"id":"x","boxes":[{"role":"nope","x":0,"y":0,"w":1,"h":1}]}'), null)
+  assert.equal(decodeLayout({ id: 'x', boxes: Array(13).fill({ role: 'body', x: 0, y: 0, w: 1, h: 1 }) }), null)
+  assert.equal(readSlide(d, createSlideWithLayout(d, { layout: 'unknown' })!)!.layout, 'blank')
 })

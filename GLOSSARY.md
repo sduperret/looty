@@ -391,7 +391,7 @@ Objet positionné sur une *diapositive* : texte (texte riche), formes, lignes et
 _Avoid_: objet, calque, bloc (réservé aux blocs de l'éditeur de pages)
 
 **Disposition**:
-Modèle de placement d'une *diapositive* (titre, titre et contenu, deux colonnes, comparaison, section, citation, image pleine page, vide), défini dans le code ; la diapositive n'en garde que l'identifiant. Elle fournit des *espaces réservés* : changer de disposition replace le contenu dedans sans jamais rien supprimer.
+Modèle de placement d'une *diapositive* (titre, titre et contenu, deux colonnes, comparaison, section, citation, image pleine page, vide), stockée dans le document de la présentation (ADR 0024) ; la diapositive n'en garde que l'identifiant. Elle fournit des *espaces réservés* : changer de disposition replace le contenu dedans sans jamais rien supprimer.
 _Avoid_: modèle, template (réservé aux modèles de présentation prêts à l'emploi), mise en page
 
 **Espace réservé**:

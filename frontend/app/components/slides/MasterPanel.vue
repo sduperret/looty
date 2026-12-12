@@ -3,7 +3,7 @@ import type * as Y from 'yjs'
 import { ImagePlus, RotateCcw, Trash2 } from 'lucide-vue-next'
 import type { Slide } from '~/slides/model'
 import { MAX_FOOTER_TEXT, normalizeLayout } from '~/slides/layouts'
-import { readMaster, setMaster, setSlideHide, slideHides } from '~/slides/master'
+import { readLayouts, readMaster, setMaster, setSlideHide, slideHides } from '~/slides/master'
 import { uploadFile } from '~/composables/api'
 import { withShare } from '~/utils/uploadContext'
 import { useI18n } from '~/composables/useI18n'
@@ -22,7 +22,8 @@ const shareToken = inject<string | null>('uploadShare', null)
 
 const master = computed(() => { void props.tick; return readMaster(props.doc) })
 const hides = computed(() => { void props.tick; return slideHides(props.slide) })
-const layout = computed(() => normalizeLayout(props.slide.layout))
+const defs = computed(() => { void props.tick; return readLayouts(props.doc) })
+const layout = computed(() => normalizeLayout(props.slide.layout, defs.value))
 const all = ref(false)
 const fileEl = ref<HTMLInputElement | null>(null)
 const busy = ref(false)
@@ -45,7 +46,7 @@ const onLogoAlt = (e: Event) => setMaster(props.doc, { logoAlt: (e.target as HTM
 <template>
   <section class="mp" :aria-label="t('slides.layouts.title')" data-slides-layout>
     <h3>{{ t('slides.layouts.title') }}</h3>
-    <LayoutGrid :current="layout" :disabled="!canWrite" :size="size" @pick="emit('layout', { id: $event, all })" />
+    <LayoutGrid :current="layout" :disabled="!canWrite" :size="size" :defs="defs" @pick="emit('layout', { id: $event, all })" />
     <label v-if="canWrite" class="chk"><input v-model="all" type="checkbox" data-layout-all /> {{ t('slides.layouts.applyAll') }}</label>
     <button v-if="canWrite && layout !== 'blank'" type="button" class="add" data-layout-reset :title="t('slides.layouts.resetHint')" @click="emit('reset')"><RotateCcw :size="14" /> {{ t('slides.layouts.reset') }}</button>
     <p class="hint">{{ t('slides.layouts.hint') }}</p>

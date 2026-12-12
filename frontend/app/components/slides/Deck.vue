@@ -47,7 +47,7 @@ import { cropProps, fitBoxToImage, readCrop, type Insets } from '~/slides/imageE
 import ShapePicker from './ShapePicker.vue'
 import LayoutGrid from './LayoutGrid.vue'
 import MasterPanel from './MasterPanel.vue'
-import { applyLayout, applyLayoutToAll, createSlideWithLayout, fillImagePlaceholder, placeholderOf } from '~/slides/master'
+import { applyLayout, applyLayoutToAll, createSlideWithLayout, fillImagePlaceholder, placeholderOf, readLayouts } from '~/slides/master'
 
 /**
  * Présentation d'une page (ADR 0023) : rail de miniatures, canevas et panneau de propriétés, édités
@@ -430,6 +430,7 @@ function addSlide() {
 }
 // Disposition (#529, #530) : nouvelle diapositive avec disposition, changement pour une diapositive ou toutes.
 const layoutMenuOpen = ref(false)
+const layoutDefs = computed(() => { void tick.value; return readLayouts(ydoc) })
 function addSlideWithLayout(layout: string) {
   layoutMenuOpen.value = false
   if (!canWrite.value) return
@@ -1038,7 +1039,7 @@ defineExpose({ undo: doUndo, redo: doRedo })
           <template #trigger>
             <UiTooltip :text="t('slides.layouts.newWith')"><button type="button" class="rb" :aria-label="t('slides.layouts.newWith')" aria-haspopup="dialog" :aria-expanded="layoutMenuOpen" data-new-slide-layout><LayoutTemplate :size="15" /></button></UiTooltip>
           </template>
-          <LayoutGrid :size="size" @pick="addSlideWithLayout" />
+          <LayoutGrid :size="size" :defs="layoutDefs" @pick="addSlideWithLayout" />
         </UiPopover>
         <button type="button" class="rb" :title="t('slides.duplicateSlide')" :aria-label="t('slides.duplicateSlide')" @click="copySlide"><Copy :size="15" /></button>
         <button type="button" class="rb" :title="t('slides.moveUp')" :aria-label="t('slides.moveUp')" :disabled="slides[0]?.id === cur" @click="shiftSlide(cur, -1)"><ChevronUp :size="15" /></button>

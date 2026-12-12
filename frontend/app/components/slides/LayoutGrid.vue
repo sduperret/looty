@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { LAYOUTS, placeholderBoxes } from '~/slides/layouts'
+import { BUILTIN_LAYOUTS, placeholderBoxes, type StoredLayout } from '~/slides/layouts'
 import { useI18n } from '~/composables/useI18n'
 
 /**
  * Sélecteur de disposition (#529) : une vignette schématique par disposition intégrée (les zones de texte en
  * trait, les images en aplat), construite par le même calcul que la diapositive (`placeholderBoxes`).
  */
-defineProps<{ current?: string; disabled?: boolean; size?: { w: number; h: number } }>()
+defineProps<{ current?: string; disabled?: boolean; size?: { w: number; h: number }; defs?: readonly StoredLayout[] }>()
 const emit = defineEmits<{ (e: 'pick', id: string): void }>()
 const { t } = useI18n()
 const DEFAULT_SIZE = { w: 1920, h: 1080 }
@@ -15,13 +15,13 @@ const DEFAULT_SIZE = { w: 1920, h: 1080 }
 <template>
   <div class="lg" role="radiogroup" :aria-label="t('slides.layouts.choose')">
     <button
-      v-for="l in LAYOUTS" :key="l.id" type="button" role="radio" class="lg-b" :class="{ on: current === l.id }" :aria-checked="current === l.id" :disabled="disabled"
+      v-for="l in defs ?? BUILTIN_LAYOUTS" :key="l.id" type="button" role="radio" class="lg-b" :class="{ on: current === l.id }" :aria-checked="current === l.id" :disabled="disabled"
       :data-layout-id="l.id" @click="emit('pick', l.id)"
     >
       <svg class="lg-t" viewBox="0 0 1920 1080" aria-hidden="true">
         <rect x="0" y="0" width="1920" height="1080" class="lg-page" />
         <rect
-          v-for="b in placeholderBoxes(l.id, size ?? DEFAULT_SIZE)" :key="b.role" :x="b.x" :y="b.y" :width="b.w" :height="b.h" rx="24"
+          v-for="b in placeholderBoxes(l.id, size ?? DEFAULT_SIZE, null, defs)" :key="b.role" :x="b.x" :y="b.y" :width="b.w" :height="b.h" rx="24"
           :class="b.kind === 'image' ? 'lg-img' : 'lg-box'"
         />
       </svg>

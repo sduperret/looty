@@ -2,6 +2,7 @@ import * as Y from 'yjs'
 import { chartText } from './chart.ts'
 import { embedText } from './embed.ts'
 import { bestSides, liveConnectors, moveFreeEnds, resolveConnector, sidePoint, type Side } from './connectors.ts'
+import { BUILTIN_LAYOUTS } from './layouts.ts'
 import { align as alignBoxes, distribute as distributeBoxes, type AlignMode, type Box } from './geometry.ts'
 
 /**
@@ -96,6 +97,20 @@ export function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
+/** Origine du semis des dispositions : hors de l'annulation (on n'annule pas l'amorce du document). */
+export const SEED = 'looty-slides-seed'
+/** Les dispositions du document (ADR 0024) : un Y.Map racine, identifiant -> JSON `StoredLayout` ; racine pour que deux semis simultanés convergent. */
+export const layoutsOf = (doc: Y.Doc) => doc.getMap<string>('layouts')
+
+/** Écrit les dispositions intégrées absentes (même texte chez tout le monde et chez le serveur : collaboration/slides.js). */
+export function seedLayouts(doc: Y.Doc): boolean {
+  const m = layoutsOf(doc)
+  const missing = BUILTIN_LAYOUTS.filter((l) => !m.has(l.id))
+  if (!missing.length) return false
+  doc.transact(() => { for (const l of missing) m.set(l.id, JSON.stringify(l)) }, SEED)
+  return true
+}
+
 export const metaOf = (doc: Y.Doc) => doc.getMap<any>('meta')
 export const slidesOf = (doc: Y.Doc) => doc.getMap<Y.Map<any>>('slides')
 
@@ -175,6 +190,7 @@ export function initDoc(doc: Y.Doc): void {
     }
     if (slidesOf(doc).size === 0) createSlide(doc, { id: INITIAL_SLIDE_ID })
   }, LOCAL)
+  seedLayouts(doc)
 }
 
 /** Version du format du document (0 : jamais initialisé). */

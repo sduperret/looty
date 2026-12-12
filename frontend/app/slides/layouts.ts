@@ -4,9 +4,11 @@
  * suggestions de disposition (#544) et la génération d'un plan en présentation (#545).
  *
  * Principes :
- * - Les dispositions sont définies EN CODE (`LAYOUTS`), pas dans le document : le document ne garde que
- *   l'identifiant (`slide.layout`, champ réservé depuis l'ADR 0023). Un identifiant inconnu (version plus
- *   récente) se comporte comme `blank` et reste intact.
+ * - Les dispositions (liste d'espaces réservés avec leurs boîtes) sont stockées DANS le document (ADR 0024) :
+ *   `StoredLayout`, dans le Y.Map racine `layouts` (voir master.ts). Le code ne garde que les dispositions
+ *   intégrées (`BUILTIN_LAYOUTS`) : elles servent d'amorce du document et de repli pour un ancien document.
+ *   La diapositive ne garde que l'identifiant (`slide.layout`). Un identifiant inconnu se comporte comme
+ *   `blank` et reste intact. Les fonctions prennent un argument `defs` facultatif (les dispositions du document).
  * - Un espace réservé est une zone d'un rôle donné (`title`, `body`...). L'élément qui l'occupe porte ce
  *   rôle (`props.placeholder`) et reçoit la boîte de la disposition ; tant que la personne ne l'a pas
  *   déplacé ou redimensionné à la main, il la suit (`props.placeholderDetached` absent). Une fois
@@ -26,28 +28,22 @@ export const roleKind = (role: PlaceholderRole): PlaceholderKind => (role === 'i
 
 export type LayoutId = 'title' | 'title-content' | 'two-columns' | 'image-full' | 'section' | 'quote' | 'comparison' | 'blank'
 
-export interface LayoutDef {
-  id: LayoutId
-  /** Rôles de ses espaces réservés, dans l'ordre de lecture (le premier d'un rôle est celui qui le reçoit). */
-  roles: readonly PlaceholderRole[]
-}
-
-/** Dispositions intégrées, dans l'ordre du sélecteur. `blank` est la valeur par défaut des diapositives. */
-export const LAYOUTS: readonly LayoutDef[] = [
-  { id: 'title', roles: ['title', 'subtitle'] },
-  { id: 'title-content', roles: ['title', 'body'] },
-  { id: 'two-columns', roles: ['title', 'body', 'body2'] },
-  { id: 'comparison', roles: ['title', 'heading', 'body', 'heading2', 'body2'] },
-  { id: 'section', roles: ['title', 'subtitle'] },
-  { id: 'quote', roles: ['quote', 'author'] },
-  { id: 'image-full', roles: ['image'] },
-  { id: 'blank', roles: [] },
-]
-export const LAYOUT_IDS: readonly LayoutId[] = LAYOUTS.map((l) => l.id)
+/** Ordre du sélecteur des dispositions intégrées. `blank` est la valeur par défaut des diapositives. */
+export const LAYOUT_IDS: readonly LayoutId[] = ['title', 'title-content', 'two-columns', 'comparison', 'section', 'quote', 'image-full', 'blank']
 export const DEFAULT_LAYOUT: LayoutId = 'blank'
 
-/** Identifiant connu, sinon `blank` (un document écrit par une version plus récente reste lisible). */
-export const normalizeLayout = (v: unknown): LayoutId => (typeof v === 'string' && (LAYOUT_IDS as readonly string[]).includes(v) ? (v as LayoutId) : DEFAULT_LAYOUT)
+/** Repère des coordonnées stockées : une diapositive de 1920 x 1080, mise à l'échelle de la taille réelle à l'usage. */
+export const REF: Readonly<SlideDims> = { w: 1920, h: 1080 }
+
+/** Un espace réservé d'une disposition stockée (unités du repère `REF`). */
+export interface StoredBox { role: PlaceholderRole; x: number; y: number; w: number; h: number; fontSize?: number; align?: 'left' | 'center' | 'right' }
+/** Une disposition telle qu'elle est écrite dans le document : identifiant et espaces réservés dans l'ordre de lecture. */
+export interface StoredLayout { id: string; boxes: StoredBox[] }
+
+/** Identifiant connu (du document ou intégré), sinon `blank` (un document écrit par une version plus récente reste lisible). */
+export const normalizeLayout = (v: unknown, defs?: readonly StoredLayout[]): string => (
+  typeof v === 'string' && ((LAYOUT_IDS as readonly string[]).includes(v) || !!defs?.some((d) => d.id === v)) ? v : DEFAULT_LAYOUT
+)
 
 export interface PlaceholderBox {
   role: PlaceholderRole
@@ -67,7 +63,7 @@ export interface SlideDims { w: number; h: number }
 /** Facteur de taille des titres selon le thème de présentation (les capitales condensées de « departs » tiennent plus gros). */
 const TITLE_SCALE: Record<string, number> = { departs: 1.12 }
 
-interface Spec { role: PlaceholderRole; x: number; y: number; w: number; h: number; fontSize?: number; align?: 'left' | 'center' | 'right' }
+type Spec = StoredBox
 
 /** Boîtes d'une disposition en fractions de la diapositive (x, y, w, h) ; la bande du bas est laissée à la maîtresse. */
 function specs(id: LayoutId, W: number, H: number): Spec[] {
@@ -128,17 +124,49 @@ function specs(id: LayoutId, W: number, H: number): Spec[] {
  * Boîtes des espaces réservés d'une disposition pour une diapositive de `size` (et un thème de présentation,
  * qui n'agit que sur la taille des titres : changer de thème ne déplace donc rien). Identifiant inconnu : `blank`.
  */
-export function placeholderBoxes(layout: string, size: SlideDims, themeId?: string | null): PlaceholderBox[] {
-  const id = normalizeLayout(layout)
+export function placeholderBoxes(layout: string, size: SlideDims, themeId?: string | null, defs?: readonly StoredLayout[]): PlaceholderBox[] {
+  const id = normalizeLayout(layout, defs)
+  const def = defs?.find((d) => d.id === id) ?? BUILTIN_LAYOUTS.find((d) => d.id === id)
   const scale = (themeId && TITLE_SCALE[themeId]) || 1
-  return specs(id, size.w, size.h).map((s, order) => {
+  const sx = size.w / REF.w
+  const sy = size.h / REF.h
+  return (def?.boxes ?? []).map((s, order) => {
     const kind = roleKind(s.role)
     const fontSize = s.fontSize && (s.role === 'title') ? Math.round(s.fontSize * scale) : s.fontSize
     return {
-      role: s.role, kind, order, x: s.x, y: s.y, w: s.w, h: s.h,
+      role: s.role, kind, order, x: Math.round(s.x * sx), y: Math.round(s.y * sy), w: Math.round(s.w * sx), h: Math.round(s.h * sy),
       props: kind === 'image' ? {} : { fontSize, align: s.align, color: 'default' },
     }
   })
+}
+
+/** Dispositions intégrées : amorce du document (ADR 0024) et repli pour un document qui n'en a pas. */
+export const BUILTIN_LAYOUTS: readonly StoredLayout[] = LAYOUT_IDS.map((id) => ({ id, boxes: specs(id, REF.w, REF.h) }))
+
+/** Résumé des dispositions intégrées (identifiant et rôles dans l'ordre), pour les tests et les sélecteurs. */
+export interface LayoutDef { id: LayoutId; roles: readonly PlaceholderRole[] }
+export const LAYOUTS: readonly LayoutDef[] = BUILTIN_LAYOUTS.map((l) => ({ id: l.id as LayoutId, roles: l.boxes.map((b) => b.role) }))
+
+/**
+ * Disposition lue dans le document (chaîne JSON) : `null` si elle est invalide (mal formée, rôle inconnu, zone hors
+ * de la diapositive, trop d'espaces). Le document est une entrée non fiable : tout est reconstruit et borné.
+ */
+export function decodeLayout(raw: unknown): StoredLayout | null {
+  let v: any = raw
+  if (typeof raw === 'string') { try { v = JSON.parse(raw) } catch { return null } }
+  if (!v || typeof v !== 'object' || typeof v.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(v.id) || !Array.isArray(v.boxes) || v.boxes.length > 12) return null
+  const boxes: StoredBox[] = []
+  for (const b of v.boxes) {
+    if (!b || !isPlaceholderRole(b.role)) return null
+    const [x, y, w, h] = [b.x, b.y, b.w, b.h]
+    if (![x, y, w, h].every((n) => typeof n === 'number' && Number.isFinite(n))) return null
+    if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > REF.w || y + h > REF.h) return null
+    const box: StoredBox = { role: b.role, x, y, w, h }
+    if (typeof b.fontSize === 'number' && b.fontSize >= 8 && b.fontSize <= 400) box.fontSize = b.fontSize
+    if (b.align === 'left' || b.align === 'center' || b.align === 'right') box.align = b.align
+    boxes.push(box)
+  }
+  return { id: v.id, boxes }
 }
 
 // --- Réaffectation du contenu à une nouvelle disposition (#530) ---
