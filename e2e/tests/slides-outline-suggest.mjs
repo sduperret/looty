@@ -62,13 +62,14 @@ await p.waitForTimeout(500)
 ok('rien n\'est calculé ni affiché avant le clic', (await count('[data-suggest-list], [data-suggest-none]')) === 0)
 
 // Déplacer un peu le corps du texte : il reste proche de sa place dans la disposition.
-const left = async () => p.locator('.frame .sv-el[data-type="text"]').nth(1).evaluate((e) => Math.round(e.getBoundingClientRect().left))
+const left = async () => p.locator('.frame .sv-el[data-type="text"]').nth(1).evaluate((e) => Math.round(parseFloat(e.style.left)))
 const before = await left()
 await p.locator('.frame .sv-el[data-type="text"]').nth(1).click({ position: { x: 4, y: 4 } })
-for (let i = 0; i < 6; i++) await p.keyboard.press('Shift+ArrowRight')
+for (let i = 0; i < 3; i++) await p.keyboard.press('Shift+ArrowRight')
 await p.waitForTimeout(500)
+await until(async () => (await left()) >= before + 20, 40, 100)
 const moved = await left()
-ok('le texte a été déplacé à la main', moved > before + 10, `${before} -> ${moved}`)
+ok('le texte a été déplacé à la main', moved >= before + 20, `${before} -> ${moved}`)
 ok('toujours rien avant le clic', (await count('[data-suggestion]')) === 0)
 
 await p.locator('[data-suggest-open]').click()

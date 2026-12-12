@@ -59,6 +59,8 @@ ok('dépôt : le canevas reste utilisable (aucun dialogue modal)', (await p.loca
 await prompt.locator('[data-alt-input]').fill('Un rectangle bleu')
 await prompt.locator('[data-alt-save]').click()
 ok('texte alternatif : demande refermée', await until(async () => (await prompt.count()) === 0, 20, 100))
+const altOn = async () => (await images.first().locator('img').getAttribute('alt')) === 'Un rectangle bleu' || (await images.first().getAttribute('aria-label')) === 'Un rectangle bleu' || (await images.first().innerHTML()).includes('Un rectangle bleu')
+await until(altOn, 40, 100)
 ok('texte alternatif : porté par l’image', (await images.first().locator('img').getAttribute('alt')) === 'Un rectangle bleu' || (await images.first().getAttribute('aria-label')) === 'Un rectangle bleu' || ((await images.first().innerHTML()).includes('Un rectangle bleu')))
 
 // 3. Collage d'une image (presse-papiers) : insérée au centre, texte alternatif redemandé, « Plus tard » la referme.
