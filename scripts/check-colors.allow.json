@@ -186,5 +186,10 @@
     "file": "frontend/app/slides/interchange.ts",
     "match": "'#000000'",
     "reason": "PowerPoint import (#498): black is the default text colour of an imported file, left to the presentation theme"
+  },
+  {
+    "file": "frontend/app/slides/odpRead.ts",
+    "match": "'#000000'",
+    "reason": "ODP import (#535): black is the default line colour of an OpenDocument shape, written into the imported deck as a concrete document colour"
   }
 ]

@@ -123,8 +123,8 @@ async function onImportPptx(e: Event) {
   busy.value = true
   const id = toast(t('present.convert.importing'), { duration: 0 })
   try {
-    const [{ importPptx }, { uploadSlideImage }] = await Promise.all([import('~/slides/pptx'), import('~/slides/pptxBrowser')])
-    const r = await importPptx(props.doc, new Uint8Array(await file.arrayBuffer()), uploadSlideImage, deckTitle())
+    const [{ importPresentation }, { uploadSlideImage }] = await Promise.all([import('~/slides/pptx'), import('~/slides/pptxBrowser')])
+    const r = await importPresentation(props.doc, new Uint8Array(await file.arrayBuffer()), uploadSlideImage, deckTitle())
     dismissToast(id)
     toast.success(t('present.convert.importDone', { count: r.slides }))
     if (r.issues.length) showReport(r)
@@ -190,7 +190,7 @@ onBeforeUnmount(() => { window.removeEventListener('beforeprint', beforePrint); 
       <button type="button" class="pb" data-export-menu :disabled="!hasSlides || busy" :title="t('present.export.menu')" :aria-label="t('present.export.menu')" aria-haspopup="menu" :aria-expanded="menuOpen"><Download :size="15" /><span>{{ t('present.export.menu') }}</span></button>
     </UiMenu>
     <input ref="fileEl" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden data-import-outline @change="onImportFile" />
-    <input ref="pptxEl" type="file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden data-import-pptx @change="onImportPptx" />
+    <input ref="pptxEl" type="file" accept=".pptx,.odp,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.oasis.opendocument.presentation" hidden data-import-pptx @change="onImportPptx" />
     <button type="button" class="pb" :disabled="!hasSlides" :title="t('present.print')" :aria-label="t('present.print')" @click="print(false)"><Printer :size="15" /></button>
     <span v-if="presenter && !open" class="pf" role="status">
       <Radio :size="14" /> {{ t('present.presenting', { name: presenter.name }) }}

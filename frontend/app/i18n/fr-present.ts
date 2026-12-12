@@ -19,7 +19,7 @@ export default {
     export: {
       menu: 'Exporter et importer', png: 'Cette diapositive en PNG', pngAll: 'Toutes les diapositives en PNG (zip)', svg: 'Cette diapositive en SVG', svgAll: 'Toutes les diapositives en SVG (zip)', markdown: 'Markdown (.md)', html: 'Page HTML autonome', importOutline: 'Importer un plan…', print: 'Imprimer ou enregistrer en PDF', printNotes: 'Imprimer ou enregistrer en PDF, avec les notes de l’orateur',
       working: 'Export en cours…', progress: 'Export de la diapositive {done} sur {total}…', done: '{name} exporté', failed: 'L’export a échoué. Réessayez.',
-      pptx: 'PowerPoint (.pptx)', importPptx: 'Importer un fichier PowerPoint…',
+      pptx: 'PowerPoint (.pptx)', importPptx: 'Importer un fichier PowerPoint ou OpenDocument (.pptx, .odp)…',
       imagesMissing: { one: '1 image n’a pas pu être incorporée et manque dans l’export.', other: '{count} images n’ont pas pu être incorporées et manquent dans l’export.' },
       importDone: { one: '1 diapositive importée.', other: '{count} diapositives importées.' }, importEmpty: 'Aucune diapositive trouvée. Commencez chaque diapositive par un titre # ou ##.', importFailed: 'Ce fichier n’a pas pu être lu.', importTooBig: 'Ce fichier est trop volumineux (1 Mo au plus).', importLimits: 'Une partie du contenu a été laissée de côté pour respecter les limites d’une présentation : {details}.',
       limitSlides: { one: '1 diapositive au-delà de la limite de {max}', other: '{count} diapositives au-delà de la limite de {max}' }, limitTexts: { one: '1 texte coupé à sa longueur maximale', other: '{count} textes coupés à leur longueur maximale' },
@@ -31,16 +31,16 @@ export default {
       title: 'Rapport de conversion', close: 'Fermer',
       exportIntro: { one: '1 diapositive exportée. Une partie du contenu n’a pas d’équivalent exact dans PowerPoint.', other: '{count} diapositives exportées. Une partie du contenu n’a pas d’équivalent exact dans PowerPoint.' },
       importIntro: { one: '1 diapositive importée. Une partie du contenu n’a pas pu être convertie exactement.', other: '{count} diapositives importées. Une partie du contenu n’a pas pu être convertie exactement.' },
-      importDone: { one: '1 diapositive importée depuis PowerPoint.', other: '{count} diapositives importées depuis PowerPoint.' },
+      importDone: { one: '1 diapositive importée depuis le fichier.', other: '{count} diapositives importées depuis le fichier.' },
       seeReport: 'Voir le rapport', slide: 'Diapositive {n}', deck: 'Toute la présentation',
       kinds: { unsupported: 'Laissé de côté', approximated: 'Converti approximativement', skipped: 'Ignoré à cause des limites', truncated: 'Coupé aux limites', info: 'À savoir' },
       errors: {
-        tooBig: 'Ce fichier est trop volumineux (50 Mo au plus).', notZip: 'Ce fichier n’est pas une présentation PowerPoint (.pptx).',
+        tooBig: 'Ce fichier est trop volumineux (50 Mo au plus).', notZip: 'Ce fichier n’est pas une présentation (.pptx ou .odp).',
         zipBomb: 'Ce fichier se décompresserait en bien plus de données que Looty n’en accepte : il a été refusé.', invalid: 'Cette présentation n’a pas pu être lue. Enregistrez-la de nouveau en .pptx et réessayez.', empty: 'Ce fichier ne contient aucune diapositive.',
       },
       what: {
         icon: 'Icône (sans équivalent PowerPoint)', group: 'Groupe', unknown: 'Élément d’une version plus récente', shape: 'Forme', image: 'Image sans source', table: 'Tableau', chart: 'Graphique', embed: 'Intégration, écrite en lien',
-        math: 'Formule, écrite en texte LaTeX', imageFilters: 'Filtres d’image', imageMask: 'Masque arrondi d’image', imageMissing: 'Image qui n’a pas pu être lue', imageFormat: 'Image dans un format non pris en charge', imageLinked: 'Image liée hors du fichier',
+        math: 'Formule, écrite en texte LaTeX', imageFilters: 'Filtres d’image', imageMask: 'Masque arrondi d’image', imageMissing: 'Image qui n’a pas pu être lue', imageCrop: 'Recadrage d’image non appliqué', imageFormat: 'Image dans un format non pris en charge', imageLinked: 'Image liée hors du fichier',
         imageTooBig: 'Image de plus de 10 Mo', imageUpload: 'Image qui n’a pas pu être envoyée', backgroundImage: 'Fond en image', gradient: 'Dégradé, réduit à une couleur', pictureFill: 'Remplissage par image',
         rotatedGroup: 'Groupe pivoté', connectorRoute: 'Connecteur courbe ou coudé, tracé droit', polyline: 'Ligne brisée, tracée en segments', textColors: 'Plusieurs couleurs de texte, réduites à une par zone de texte',
         mergedCells: 'Cellules de tableau fusionnées', smartArt: 'Diagramme SmartArt', object: 'Objet incorporé', media: 'Vidéo ou audio', animations: 'Animations et transitions', slideSize: 'Format de diapositive, ajusté au 16:9',

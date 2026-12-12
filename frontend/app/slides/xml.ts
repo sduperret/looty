@@ -12,6 +12,15 @@ export interface XNode {
   children: XNode[]
   /** Texte direct de l'élément (concaténé, entités décodées). */
   text: string
+  /** Mode « mixte » (ODF) : enfants et morceaux de texte dans l'ordre du document. */
+  parts?: (XNode | string)[]
+}
+
+export interface ParseOptions {
+  /** Garde l'ordre du texte et des enfants (`parts`) : nécessaire au texte d'un paragraphe ODF (`<text:p>a<text:span>b</text:span>c</text:p>`). */
+  mixed?: boolean
+  /** Garde le préfixe des attributs (`draw:style-name` et `presentation:style-name` coexistent sur une même balise ODF). */
+  fullAttrs?: boolean
 }
 
 export const MAX_XML_DEPTH = 120
@@ -32,7 +41,12 @@ function decode(s: string): string {
 const local = (n: string) => { const i = n.indexOf(':'); return i < 0 ? n : n.slice(i + 1) }
 
 /** Lit un document XML ; lève une erreur s'il est mal formé ou refusé. */
-export function parseXml(src: string): XNode {
+export function parseXml(src: string, opts: ParseOptions = {}): XNode {
+  const mixed = !!opts.mixed
+  const addText = (t: XNode, s: string) => {
+    t.text += s
+    if (mixed && s) (t.parts ??= []).push(s)
+  }
   const root: XNode = { name: '#root', attrs: {}, children: [], text: '' }
   const stack: XNode[] = [root]
   let nodes = 0
@@ -42,8 +56,8 @@ export function parseXml(src: string): XNode {
   while (i < n) {
     const lt = src.indexOf('<', i)
     const top = stack[stack.length - 1]!
-    if (lt < 0) { top.text += decode(src.slice(i)); break }
-    if (lt > i) top.text += decode(src.slice(i, lt))
+    if (lt < 0) { addText(top, decode(src.slice(i))); break }
+    if (lt > i) addText(top, decode(src.slice(i, lt)))
     if (src.startsWith('<!--', lt)) {
       const end = src.indexOf('-->', lt + 4)
       if (end < 0) throw new Error('xml: unterminated comment')
@@ -51,7 +65,7 @@ export function parseXml(src: string): XNode {
     } else if (src.startsWith('<![CDATA[', lt)) {
       const end = src.indexOf(']]>', lt + 9)
       if (end < 0) throw new Error('xml: unterminated CDATA')
-      top.text += src.slice(lt + 9, end)
+      addText(top, src.slice(lt + 9, end))
       i = end + 3
     } else if (src.startsWith('<?', lt)) {
       const end = src.indexOf('?>', lt + 2)
@@ -90,7 +104,7 @@ export function parseXml(src: string): XNode {
         const e = src.indexOf(q, k + 1)
         if (e < 0) throw new Error('xml: unterminated attribute')
         // Les attributs de relation gardent leur préfixe (`r:id`, `r:embed`) : `id` et `r:id` coexistent sur une balise.
-        attrs[an.startsWith('r:') || an.startsWith('xmlns') ? an : local(an)] = decode(src.slice(k + 1, e))
+        attrs[opts.fullAttrs || an.startsWith('r:') || an.startsWith('xmlns') ? an : local(an)] = decode(src.slice(k + 1, e))
         j = e + 1
       }
       const selfClose = src[j] === '/'
@@ -99,6 +113,7 @@ export function parseXml(src: string): XNode {
       if (++nodes > MAX_XML_NODES) throw new Error('xml: too many nodes')
       const node: XNode = { name, attrs, children: [], text: '' }
       top.children.push(node)
+      if (mixed) (top.parts ??= []).push(node)
       if (!selfClose) {
         if (stack.length > MAX_XML_DEPTH) throw new Error('xml: too deep')
         stack.push(node)
