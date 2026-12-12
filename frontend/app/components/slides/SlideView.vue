@@ -18,6 +18,8 @@ import { readTheme, themeOf, themeRadius, themeVars } from '~/slides/theme'
 import { loadThemeFonts } from '~/utils/themeFonts'
 import { withShare } from '~/utils/uploadContext'
 import { imageStyles } from '~/slides/imageEdit'
+import { backgroundCss, backgroundImage, readDeckBackground, resolveBackground } from '~/slides/background'
+import { dropShadowCss, fillGradient, gradientVector, textOutline, textShadowCss } from '~/slides/effects'
 
 /**
  * Une diapositive rendue en DOM et SVG (ADR 0023) : une boîte de taille logique (1920 x 1080) mise
@@ -47,6 +49,16 @@ metaOf(props.doc).observe(bumpTheme)
 onBeforeUnmount(() => metaOf(props.doc).unobserve(bumpTheme))
 const theme = computed(() => { void themeTick.value; return readTheme(props.doc) })
 const themeStyle = computed(() => themeVars(theme.value.id, theme.value.mode))
+// Fond (#527) : celui de la diapositive, sinon celui de toute la présentation (`meta`, observé comme le thème).
+const bg = computed(() => { void themeTick.value; return resolveBackground(props.slide.background, readDeckBackground(props.doc)) })
+const bgSrc = computed(() => backgroundImage(bg.value))
+const stageBg = computed(() => backgroundCss(bg.value, 'var(--bg-elevated)') ?? 'var(--bg-elevated)')
+// Dégradés de remplissage (#538) : identifiant propre à cette instance, la même diapositive pouvant être affichée plusieurs fois.
+const uid = Math.random().toString(36).slice(2, 8)
+const gradId = (el: SlideElement) => `sg-${uid}-${el.id}`
+const gradient = (el: SlideElement) => (['rect', 'ellipse', 'shape'].includes(el.type) ? fillGradient(el.props) : null)
+const shapeFill = (el: SlideElement, d: string) => (gradient(el) ? `url(#${gradId(el)})` : slideColor(el.props.fill, d))
+const shapeFx = (el: SlideElement) => ({ filter: dropShadowCss(el.props) })
 watchEffect(() => loadThemeFonts(themeOf(theme.value.id).fonts as Parameters<typeof loadThemeFonts>[0]))
 // Charge les polices des textes affichés (hors du rendu) : au montage puis quand la liste change.
 watch(() => fontsUsed(props.slide.elements).join(','), (ids) => { if (ids) void loadSlideFonts(ids.split(',')) }, { immediate: true })
@@ -80,7 +92,10 @@ function boxStyle(el: SlideElement) {
   return { left: `${el.x}px`, top: `${el.y}px`, width: `${el.w}px`, height: `${el.h}px`, transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined, zIndex: el.z }
 }
 function textStyle(el: SlideElement) {
+  const outline = textOutline(el.props)
   return {
+    textShadow: textShadowCss(el.props),
+    ...(outline ? { WebkitTextStroke: `${outline.width}px ${outline.color}`, paintOrder: 'stroke fill' } : {}),
     fontSize: `${num(el.props.fontSize, 48)}px`,
     fontFamily: fontFamilyOf(el.props.font),
     color: slideColor(el.props.color, 'var(--text)'),
@@ -88,25 +103,27 @@ function textStyle(el: SlideElement) {
   }
 }
 const stroke = (el: SlideElement) => slideColor(el.props.stroke, 'none')
-const fill = (el: SlideElement) => slideColor(el.props.fill, 'none')
 const sw = (el: SlideElement) => num(el.props.strokeWidth, 0)
 const label = (el: SlideElement) => el.alt || (el.type === 'text' ? '' : el.type)
 </script>
 
 <template>
   <div ref="root" class="sv" :style="{ aspectRatio: `${size.w} / ${size.h}`, '--ui-accent': 'var(--accent)', '--ui-bg': 'var(--bg-elevated)' }">
-    <div class="sv-stage" :style="{ ...themeStyle, fontFamily: 'var(--font)', width: `${size.w}px`, height: `${size.h}px`, transform: `scale(${scale})`, background: slideColor(slide.background, 'var(--bg-elevated)') }">
+    <div class="sv-stage" :style="{ ...themeStyle, fontFamily: 'var(--font)', width: `${size.w}px`, height: `${size.h}px`, transform: `scale(${scale})`, background: stageBg }">
+      <img v-if="bgSrc" class="sv-bg" :src="imgSrc(bgSrc)" alt="" draggable="false" />
       <div v-for="el in slide.elements" :key="el.id" class="sv-el" :data-el="el.id" :data-type="el.type" :style="boxStyle(el)">
         <template v-if="el.type === 'text'">
           <slot v-if="editingId === el.id || liveIds?.includes(el.id)" name="editor" :el="el" :text-style="textStyle(el)" />
           <div v-else-if="phLabel(el)" class="sv-ph" :style="textStyle(el)" data-placeholder-hint>{{ phLabel(el) }}</div>
           <div v-else class="sv-text slide-text" :style="textStyle(el)" :aria-label="el.alt || undefined" v-html="html(el)" />
         </template>
-        <svg v-else-if="el.type === 'rect'" class="sv-svg" :viewBox="`0 0 ${el.w} ${el.h}`" role="img" :aria-label="label(el)">
-          <rect :x="sw(el) / 2" :y="sw(el) / 2" :width="Math.max(0, el.w - sw(el))" :height="Math.max(0, el.h - sw(el))" :rx="num(el.props.radius, themeRadius(theme.id))" :fill="fill(el)" :stroke="stroke(el)" :stroke-width="sw(el)" />
+        <svg v-else-if="el.type === 'rect'" class="sv-svg" :viewBox="`0 0 ${el.w} ${el.h}`" :style="shapeFx(el)" role="img" :aria-label="label(el)">
+          <defs v-if="gradient(el)"><linearGradient :id="gradId(el)" gradientUnits="userSpaceOnUse" v-bind="gradientVector(gradient(el)!.angle, el.w, el.h)"><stop offset="0" :style="{ stopColor: slideColor(gradient(el)!.from, 'none') }" /><stop offset="1" :style="{ stopColor: slideColor(gradient(el)!.to, 'none') }" /></linearGradient></defs>
+          <rect :x="sw(el) / 2" :y="sw(el) / 2" :width="Math.max(0, el.w - sw(el))" :height="Math.max(0, el.h - sw(el))" :rx="num(el.props.radius, themeRadius(theme.id))" :fill="shapeFill(el, 'none')" :stroke="stroke(el)" :stroke-width="sw(el)" />
         </svg>
-        <svg v-else-if="el.type === 'ellipse'" class="sv-svg" :viewBox="`0 0 ${el.w} ${el.h}`" role="img" :aria-label="label(el)">
-          <ellipse :cx="el.w / 2" :cy="el.h / 2" :rx="Math.max(0, (el.w - sw(el)) / 2)" :ry="Math.max(0, (el.h - sw(el)) / 2)" :fill="fill(el)" :stroke="stroke(el)" :stroke-width="sw(el)" />
+        <svg v-else-if="el.type === 'ellipse'" class="sv-svg" :viewBox="`0 0 ${el.w} ${el.h}`" :style="shapeFx(el)" role="img" :aria-label="label(el)">
+          <defs v-if="gradient(el)"><linearGradient :id="gradId(el)" gradientUnits="userSpaceOnUse" v-bind="gradientVector(gradient(el)!.angle, el.w, el.h)"><stop offset="0" :style="{ stopColor: slideColor(gradient(el)!.from, 'none') }" /><stop offset="1" :style="{ stopColor: slideColor(gradient(el)!.to, 'none') }" /></linearGradient></defs>
+          <ellipse :cx="el.w / 2" :cy="el.h / 2" :rx="Math.max(0, (el.w - sw(el)) / 2)" :ry="Math.max(0, (el.h - sw(el)) / 2)" :fill="shapeFill(el, 'none')" :stroke="stroke(el)" :stroke-width="sw(el)" />
         </svg>
         <svg v-else-if="el.type === 'line'" class="sv-svg" :viewBox="`0 0 ${el.w} ${el.h}`" role="img" :aria-label="label(el)">
           <line :x1="0" :y1="el.h / 2" :x2="el.w" :y2="el.h / 2" :stroke="slideColor(el.props.stroke, 'var(--text)')" :stroke-width="num(el.props.strokeWidth, 6)" stroke-linecap="round" />
@@ -118,8 +135,9 @@ const label = (el: SlideElement) => el.alt || (el.type === 'text' ? '' : el.type
             <polygon v-if="g.startHead" :points="g.startHead" :fill="slideColor(el.props.stroke, 'var(--text)')" />
           </template>
         </svg>
-        <svg v-else-if="el.type === 'shape' && isShapeKind(el.props.kind)" class="sv-svg" :viewBox="`0 0 ${el.w} ${el.h}`" role="img" :aria-label="label(el)">
-          <path :d="shapePath(el.props.kind, el.w, el.h)" :fill="slideColor(el.props.fill, 'none')" :stroke="stroke(el)" :stroke-width="sw(el)" stroke-linejoin="round" />
+        <svg v-else-if="el.type === 'shape' && isShapeKind(el.props.kind)" class="sv-svg" :viewBox="`0 0 ${el.w} ${el.h}`" :style="shapeFx(el)" role="img" :aria-label="label(el)">
+          <defs v-if="gradient(el)"><linearGradient :id="gradId(el)" gradientUnits="userSpaceOnUse" v-bind="gradientVector(gradient(el)!.angle, el.w, el.h)"><stop offset="0" :style="{ stopColor: slideColor(gradient(el)!.from, 'none') }" /><stop offset="1" :style="{ stopColor: slideColor(gradient(el)!.to, 'none') }" /></linearGradient></defs>
+          <path :d="shapePath(el.props.kind, el.w, el.h)" :fill="shapeFill(el, 'none')" :stroke="stroke(el)" :stroke-width="sw(el)" stroke-linejoin="round" />
         </svg>
         <svg v-else-if="el.type === 'connector'" class="sv-svg" :viewBox="`0 0 ${el.w} ${el.h}`" role="img" :aria-label="label(el)">
           <template v-for="g in [connectorShape(el.props, el.x, el.y)]" :key="'c'">
@@ -166,6 +184,7 @@ const label = (el: SlideElement) => el.alt || (el.type === 'text' ? '' : el.type
 .sv-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; color: var(--text); }
 .sv-overlay { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; pointer-events: none; }
 .sv-overlay :deep(button), .sv-overlay :deep([data-handle]) { pointer-events: auto; }
+.sv-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; user-select: none; }
 .sv-el { position: absolute; }
 /* Le cadre d'un connecteur englobe tout son tracé : seul le trait capte le pointeur. */
 .sv-el[data-type='connector'] { pointer-events: none; }

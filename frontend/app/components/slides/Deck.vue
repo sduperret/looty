@@ -33,7 +33,8 @@ import PresentLauncher from './PresentLauncher.vue'
 import PresentPanel from './PresentPanel.vue'
 import TextEdit from './TextEdit.vue'
 import ElementEdit from './ElementEdit.vue'
-import { readTheme, setTheme, themeVars, type ThemeChoice } from '~/slides/theme'
+import { readTheme, setTheme, type ThemeChoice } from '~/slides/theme'
+import { backgroundImage, cleanBackground, parseBackground, readDeckBackground, setDeckBackground } from '~/slides/background'
 import Inspector from './Inspector.vue'
 import A11yPanel from './A11yPanel.vue'
 import LazyThumb from './LazyThumb.vue'
@@ -85,7 +86,8 @@ const slides = computed(() => { void tick.value; return listSlides(ydoc) })
 const size = computed(() => { void tick.value; return slideSize(ydoc) })
 // Thème de présentation (#526) : choix de l'auteur, partagé par tous ; la palette des sélecteurs de couleur en est tirée.
 const deckTheme = computed(() => { void tick.value; return readTheme(ydoc) })
-provide('slidesPalette', computed(() => Object.fromEntries(Object.entries(themeVars(deckTheme.value.id, deckTheme.value.mode)).filter(([k]) => k.startsWith('--pal-')))))
+provide('slidesTheme', deckTheme)
+const deckBackground = computed(() => { void tick.value; return readDeckBackground(ydoc) })
 const onTheme = (p: Partial<ThemeChoice>) => { if (canWrite.value) setTheme(ydoc, p) }
 const cur = ref<string>('')
 const sel = ref<string[]>([])
@@ -910,7 +912,26 @@ function onPaste(e: ClipboardEvent) {
   else if (image) void addImageFile(image)
 }
 const onCut = (e: ClipboardEvent) => onCopy(e, true)
-const onBackground = (v: string) => canWrite.value && curSlide.value && setSlideBackground(ydoc, curSlide.value.id, v)
+const onBackground = (v: string) => canWrite.value && curSlide.value && setSlideBackground(ydoc, curSlide.value.id, cleanBackground(v))
+const onDeckBackground = (v: string) => canWrite.value && setDeckBackground(ydoc, v)
+
+// Image d'arrière-plan (#527) : choisie parmi les images de la présentation ou envoyée, pour la diapositive ou pour toutes.
+const bgScope = ref<'slide' | 'deck'>('slide')
+const bgOpen = ref(false)
+const bgCurrent = computed(() => backgroundImage(parseBackground(bgScope.value === 'deck' ? deckBackground.value : curSlide.value?.background)) ?? '')
+const bgChoices = computed(() => {
+  const seen = new Map(imageChoices.value.map((c) => [c.src, c.name]))
+  const add = (v: unknown) => { const s = backgroundImage(parseBackground(v)); if (s && !seen.has(s)) seen.set(s, s.split('/').pop() ?? '') }
+  add(deckBackground.value)
+  for (const s of slides.value) add(s.background)
+  return [...seen].map(([src, name]) => ({ src, name }))
+})
+function setBgImage(src: string) {
+  const v = cleanBackground(`image:${src}`)
+  if (bgScope.value === 'deck') onDeckBackground(v)
+  else onBackground(v)
+}
+const bgUpload = async (file: File) => setBgImage((await uploadFile(file)).url)
 function onRestore(snapshot: Y.Doc) {
   if (!canWrite.value) return
   editingId.value = null
@@ -1182,8 +1203,8 @@ defineExpose({ undo: doUndo, redo: doRedo })
     </section>
 
     <Inspector
-      v-if="curSlide" :slide="curSlide" :selected="selected" :can-write="canWrite" :text-editor="editingId ? textEditor : null"
-      :theme="deckTheme" @theme="onTheme" @patch="patchSel" @patch-images="patchImages" @background="onBackground" @z="onZ" @align="onAlign" @distribute="onDistribute" @group="onGroup" @ungroup="onUngroup" @duplicate="dupSel" @delete="removeSel" @table="onTable" @chart="openChart(single?.id ?? null)" @crop="startCrop" @replace="replaceOpen = true"
+      v-if="curSlide" :slide="curSlide" :deck-background="deckBackground" :selected="selected" :can-write="canWrite" :text-editor="editingId ? textEditor : null"
+      :theme="deckTheme" @theme="onTheme" @patch="patchSel" @patch-images="patchImages" @background="onBackground" @deck-background="onDeckBackground" @bg-image="bgScope = $event; bgOpen = true" @z="onZ" @align="onAlign" @distribute="onDistribute" @group="onGroup" @ungroup="onUngroup" @duplicate="dupSel" @delete="removeSel" @table="onTable" @chart="openChart(single?.id ?? null)" @crop="startCrop" @replace="replaceOpen = true"
     >
       <MasterPanel :doc="ydoc" :slide="curSlide" :tick="tick" :can-write="canWrite" :size="size" @layout="onLayout" @reset="onResetLayout" />
       <PresentPanel :doc="ydoc" :slide="curSlide" :selected="selected" :tick="tick" :can-write="canWrite" />
@@ -1194,6 +1215,7 @@ defineExpose({ undo: doUndo, redo: doRedo })
     <ChartDialog v-if="canWrite" v-model:open="chartOpen" :initial="chartInitial" @save="saveChart" />
     <ShapePicker v-if="canWrite" v-model:open="shapeOpen" @pick="addShape" />
     <EmbedDialog v-if="canWrite" v-model:open="embedOpen" :page-id="pageId" @insert="addEmbed" />
+    <ImageReplaceDialog v-if="canWrite" v-model:open="bgOpen" :candidates="bgChoices" :current="bgCurrent" :title="t('slides.bg.imageTitle')" :hint="t('slides.bg.imageHint')" @pick="setBgImage($event.src)" @upload="bgUpload" />
     <ImageReplaceDialog v-if="canWrite" v-model:open="replaceOpen" :candidates="imageChoices" :current="typeof single?.props.src === 'string' ? single.props.src : ''" @pick="replaceWith($event.src, $event.name)" @upload="replaceUpload" />
   </div>
 </template>

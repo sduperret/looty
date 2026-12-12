@@ -10,7 +10,7 @@ import { withShare } from '~/utils/uploadContext'
  * filtres restent sur l'élément.
  */
 const open = defineModel<boolean>('open', { default: false })
-defineProps<{ candidates: { src: string; name: string }[]; current: string }>()
+defineProps<{ candidates: { src: string; name: string }[]; current: string; title?: string; hint?: string }>()
 const emit = defineEmits<{ (e: 'pick', v: { src: string; name: string }): void; (e: 'upload', f: File): void }>()
 const { t } = useI18n()
 const fileEl = ref<HTMLInputElement | null>(null)
@@ -25,9 +25,9 @@ function pick(c: { src: string; name: string }) { emit('pick', c); open.value = 
 </script>
 
 <template>
-  <UiDialog v-model:open="open" :title="t('slides.imageEdit.replaceTitle')" :width="560">
+  <UiDialog v-model:open="open" :title="title ?? t('slides.imageEdit.replaceTitle')" :width="560">
     <div class="rd">
-      <p class="hint">{{ t('slides.imageEdit.replaceHint') }}</p>
+      <p class="hint">{{ hint ?? t('slides.imageEdit.replaceHint') }}</p>
       <ul v-if="candidates.length" class="grid" :aria-label="t('slides.imageEdit.pageFiles')">
         <li v-for="c in candidates" :key="c.src">
           <button type="button" class="tile" :data-replace-src="c.src" :aria-pressed="c.src === current" :class="{ on: c.src === current }" @click="pick(c)">

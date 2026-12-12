@@ -928,8 +928,9 @@ export function restoreFrom(doc: Y.Doc, snapshot: Y.Doc): boolean {
     })
     const meta = metaOf(doc)
     const sm = metaOf(snapshot)
-    for (const k of ['width', 'height', 'theme', 'themeMode', ...MASTER_META_KEYS]) if (sm.has(k) && meta.get(k) !== sm.get(k)) meta.set(k, sm.get(k))
-    for (const k of MASTER_META_KEYS) if (!sm.has(k) && meta.has(k)) meta.delete(k)
+    for (const k of ['width', 'height', 'theme', 'themeMode', 'background', ...MASTER_META_KEYS]) if (sm.has(k) && meta.get(k) !== sm.get(k)) meta.set(k, sm.get(k))
+    // Fond de toute la présentation (#527) et maître (#531) : une version qui n'en avait pas n'en garde pas.
+    for (const k of ['background', ...MASTER_META_KEYS]) if (!sm.has(k) && meta.has(k)) meta.delete(k)
     // Une version d'avant les thèmes n'en avait pas : on n'en invente pas, la présentation suit de nouveau l'application.
     if (!sm.has('theme') && meta.has('theme')) meta.delete('theme')
     // Une version sans aucune diapositive : on garde au moins une diapositive vide.
