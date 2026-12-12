@@ -1,6 +1,6 @@
 export default {
   present: {
-    start: 'Présenter', startFrom: 'Présenter depuis cette diapositive', presenterView: 'Vue présentateur', presenterWindow: 'Ouvrir la vue présentateur dans une nouvelle fenêtre', exit: 'Quitter la présentation',
+    start: 'Présenter', startFrom: 'Présenter depuis cette diapositive', presenterView: 'Vue présentateur', presenterWindow: 'Ouvrir la vue présentateur dans une nouvelle fenêtre', oneScreen: 'Un seul écran détecté : la présentation reste dans cette fenêtre, la vue présentateur s’ouvre à part.', secondScreen: 'Présentation ouverte sur le second écran ; vue présentateur sur celui-ci.', exit: 'Quitter la présentation',
     slideOf: 'Diapositive {n} sur {total}', announce: 'Diapositive {n} sur {total}. {text}', noText: 'Pas de texte sur cette diapositive.', controls: 'Commandes de la présentation', stage: 'Présentation',
     prev: 'Précédent', next: 'Suivant', first: 'Première diapositive', last: 'Dernière diapositive', grid: 'Toutes les diapositives', gridHint: 'Choisissez une diapositive', closeGrid: 'Fermer l’aperçu', jump: 'Aller à la diapositive', jumpPlaceholder: 'Numéro de diapositive',
     black: 'Écran noir', white: 'Écran blanc', laser: 'Pointeur laser', zoomIn: 'Zoom avant', zoomOut: 'Zoom arrière', zoomReset: 'Réinitialiser le zoom', fullscreen: 'Plein écran',

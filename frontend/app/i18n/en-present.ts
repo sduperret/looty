@@ -1,6 +1,6 @@
 export default {
   present: {
-    start: 'Present', startFrom: 'Present from this slide', presenterView: 'Presenter view', presenterWindow: 'Open the presenter view in a new window', exit: 'Exit presentation',
+    start: 'Present', startFrom: 'Present from this slide', presenterView: 'Presenter view', presenterWindow: 'Open the presenter view in a new window', oneScreen: 'Only one screen detected: the show stays in this window and the presenter view opens separately.', secondScreen: 'Presentation opened on the second screen; presenter view stays on this one.', exit: 'Exit presentation',
     slideOf: 'Slide {n} of {total}', announce: 'Slide {n} of {total}. {text}', noText: 'No text on this slide.', controls: 'Presentation controls', stage: 'Presentation',
     prev: 'Previous', next: 'Next', first: 'First slide', last: 'Last slide', grid: 'All slides', gridHint: 'Choose a slide', closeGrid: 'Close the overview', jump: 'Go to slide', jumpPlaceholder: 'Slide number',
     black: 'Black screen', white: 'White screen', laser: 'Laser pointer', zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomReset: 'Reset zoom', fullscreen: 'Full screen',

@@ -2,6 +2,7 @@
 import { api } from '~/composables/api'
 import { useAuth } from '~/composables/useAuth'
 import { useI18n } from '~/composables/useI18n'
+import { isDesktop } from '~/composables/useDesktop'
 import { useSlidesDoc } from '~/composables/useSlidesDoc'
 import type { Page } from '~/types'
 import PresentShow from '~/components/slides/PresentShow.vue'
@@ -35,7 +36,11 @@ const me = computed(() => {
 })
 watch([provider, me], () => provider.setAwarenessField('user', me.value), { immediate: true })
 useHead({ title: () => `${page.value?.title || t('slides.untitled')} - ${t('present.start')}` })
-const back = () => navigateTo(`/w/${wsId.value}/doc/${pageId}`)
+// Application de bureau, fenêtres ouvertes sur deux écrans (`?win=second`) : fermer = fermer ces fenêtres.
+const back = () => {
+  if (isDesktop && route.query.win === 'second') { fetch('/__looty/present/close', { method: 'POST' }).catch(() => {}); return }
+  navigateTo(`/w/${wsId.value}/doc/${pageId}`)
+}
 </script>
 
 <template>
