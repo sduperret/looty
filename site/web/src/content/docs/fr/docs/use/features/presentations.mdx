@@ -147,7 +147,7 @@ Pendant que vous présentez, les personnes qui ont la présentation ouverte voie
 
 ## Export et partage
 
-Looty permet d'obtenir des images, un fichier Markdown, une page web autonome, une copie imprimée ou un PDF, et un lien en lecture seule. Tout est fabriqué dans votre navigateur : rien n'est envoyé à un serveur. PowerPoint (PPTX) est prévu (voir la section Prévu, plus bas).
+Looty permet d'obtenir des images, un fichier Markdown, une page web autonome, une copie imprimée ou un PDF, et un lien en lecture seule. Tout est fabriqué dans votre navigateur : rien n'est envoyé à un serveur. Les fichiers PowerPoint (PPTX) s'exportent et s'importent aussi, voir [PowerPoint](#powerpoint).
 
 ### Exporter en images, en Markdown ou en page web
 
@@ -169,6 +169,12 @@ Les images et la page HTML reprennent les couleurs du thème que vous utilisez �
 - Un commentaire `<!-- notes: ... -->` devient les notes de l'orateur de la diapositive. Les images et les autres balises HTML sont ignorées.
 
 Les limites d'une présentation s'appliquent (voir [Limites](#limites)). Si le fichier est plus grand, Looty importe ce qui rentre et affiche un message qui dit ce qui a été laissé de côté : diapositives au-delà de 300, texte au-delà de 20 000 caractères, tableaux au-delà de 40 lignes, 12 colonnes ou 500 caractères par cellule.
+
+### PowerPoint
+
+**PowerPoint (.pptx)**, dans le menu **Exporter et importer**, écrit un fichier fait pour s'ouvrir dans PowerPoint et LibreOffice Impress. Il est fabriqué dans votre navigateur. Le texte garde son gras, son italique, son soulignement, son barré, ses liens, ses listes et son alignement ; les rectangles, ellipses, formes, flèches et connecteurs, les images (avec leur recadrage), les tableaux et les notes de l'intervenant suivent. Les couleurs du thème et le fond de la diapositive deviennent les couleurs concrètes du thème de la présentation : le fichier est identique quel que soit le thème que vous utilisez dans l'application. Un bloc de code devient une zone de texte en police à chasse fixe (sans coloration), une formule est écrite en texte LaTeX, un graphique devient un tableau de ses données et une intégration devient un lien ; les icônes n'ont pas d'équivalent et sont laissées de côté. Un court rapport liste ce qui a été approché ou laissé de côté.
+
+**Importer un fichier PowerPoint…** lit un fichier .pptx (50 Mo au plus) et ajoute ses diapositives à la suite de celles qui existent ; une présentation neuve et vide est remplacée, et le bouton Annuler retire tout l'import d'un coup. Le texte (avec gras, italique, liens et listes à puces ou numérotées), les images (envoyées comme pièces jointes de la page, 10 Mo au plus chacune), les formes simples, les traits et flèches, les tableaux, les notes de l'intervenant et les fonds sont importés, avec des positions mises à l'échelle de la diapositive de 1920 sur 1080 (une diapositive 4:3 est centrée). Les couleurs qui dépendent du thème PowerPoint deviennent des couleurs concrètes. Un rapport liste ensuite ce qui n'a pas pu être converti : graphiques, SmartArt, vidéos, animations, dégradés (gardés en une couleur), polices que Looty ne livre pas (remplacées par celle du thème), décor du masque des diapositives, et tout ce qui dépasse les limites d'une présentation. Un fichier qui se décompresse en bien plus de données qu'il ne devrait (une « bombe zip ») est refusé. Rien n'est envoyé à un serveur, sauf les images, qui partent comme toute image que vous ajoutez.
 
 ### Imprimer en PDF
 
@@ -241,5 +247,4 @@ La flèche est une forme : elle n'est pas encore collée aux autres formes.
 
 Ces fonctions sont prévues. Aucune date n'est fixée.
 
-- Import et export au format PowerPoint (PPTX).
 - Mises en page pour les présentations, et vos propres couleurs et polices dans un thème.
