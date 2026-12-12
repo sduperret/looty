@@ -195,6 +195,10 @@ Images and the HTML page use the colours of the theme you are using at that mome
 - A `$…$` inside a paragraph becomes a formula in the text box (see above); `\$` stays a dollar sign. A fenced code block (with its language), a `$$` block and a GFM table each become their own element, in order, from top to bottom.
 - A `<!-- notes: ... -->` comment becomes the speaker notes of the slide. Images and other HTML are ignored.
 
+Looty also **chooses a layout for each slide** and fits the text size, with local rules (nothing is sent anywhere): the first slide with a title alone becomes a title slide, other lone headings become section slides, a quote (with an optional `— Author` line) becomes a quote slide, two short bold or level-3 headings each followed by a list become a comparison, a long list that would be small in one column goes into two columns, and everything else is a title with content. The text size shrinks to fit the box, never below 24 (and 56 for titles). Code, formulas and tables go below the text. The slides use real layout areas, so you can still change their layout later (see [Layouts](#layouts-slide-numbers-footer-and-logo)).
+
+**Paste an outline…**, also in the **Export and import** menu, does the same from pasted text. Markdown is read as above. Plain text without `#` headings also works: each line with no indent or bullet starts a slide, and the indented or bulleted lines under it are its points. One undo removes everything.
+
 The limits of a presentation apply (see [Limits](#limits)). If the file is larger, Looty imports what fits and shows a message that says what was left out: slides beyond 300, text beyond 20,000 characters, tables beyond 40 rows, 12 columns or 500 characters per cell.
 
 ### Print to PDF
@@ -222,6 +226,16 @@ The **Check** panel, at the bottom of the properties on the right, lists what co
 - a **chart without a title** (or alternative text).
 
 The check runs on your device only: nothing is sent anywhere. To turn it off, clear **Check accessibility and readability** in the panel; the choice is yours, kept with your account on all your devices.
+
+## Suggestions for layout and alignment
+
+Under **Check**, the **Suggestions** section is closed until you ask: select **Suggest** and Looty looks at the current slide, on your device, and lists ideas, each with an **Apply** button:
+
+- a **layout** for a free slide: title only, title and content, two columns, quote or full-page image, when its content looks like one;
+- **put moved areas back** where the layout places them, when you nudged a text or image area just a little;
+- **align** edges (left, right, top, bottom, or centered on a line) of elements that are almost aligned, and **space evenly** three or more elements in a row or column with uneven gaps.
+
+Nothing changes until you click **Apply**, and one undo reverts it. Locked, grouped and rotated elements are left alone. Suggestions are not computed or shown until you select **Suggest**. To turn them off, clear **Offer layout and alignment suggestions**; like the check, the choice is yours, kept with your account on all your devices.
 
 ## Comments
 

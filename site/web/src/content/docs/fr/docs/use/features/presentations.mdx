@@ -195,6 +195,10 @@ Les images et la page HTML reprennent les couleurs du thème que vous utilisez �
 - Un `$…$` dans un paragraphe devient une formule dans la zone de texte (voir plus haut) ; un `\$` reste un signe dollar. Un bloc de code clôturé (avec son langage), un bloc `$$` et un tableau GFM deviennent chacun leur propre élément, dans l'ordre, de haut en bas.
 - Un commentaire `<!-- notes: ... -->` devient les notes de l'orateur de la diapositive. Les images et les autres balises HTML sont ignorées.
 
+Looty **choisit aussi une disposition pour chaque diapositive** et ajuste la taille du texte, avec des règles locales (rien n'est envoyé) : la première diapositive qui n'a qu'un titre devient une diapositive de titre, les autres titres seuls des diapositives de section, une citation (avec une ligne `— Auteur` facultative) une diapositive de citation, deux courts intertitres en gras ou de niveau 3 suivis chacun d'une liste une comparaison, une longue liste qui serait petite en une colonne passe en deux colonnes, et le reste est un titre avec du contenu. La taille du texte diminue pour tenir dans la boîte, jamais sous 24 (56 pour les titres). Le code, les formules et les tableaux se placent sous le texte. Les diapositives utilisent de vraies zones de disposition : vous pouvez ensuite changer leur disposition (voir [Dispositions](#dispositions-numéros-pied-de-page-et-logo)).
+
+**Coller un plan…**, dans le même menu **Exporter et importer**, fait de même à partir d'un texte collé. Le Markdown est lu comme ci-dessus. Un texte brut sans titres `#` fonctionne aussi : chaque ligne sans retrait ni puce ouvre une diapositive, et les lignes retirées ou à puce en dessous en sont les points. Une seule annulation retire tout.
+
 Les limites d'une présentation s'appliquent (voir [Limites](#limites)). Si le fichier est plus grand, Looty importe ce qui rentre et affiche un message qui dit ce qui a été laissé de côté : diapositives au-delà de 300, texte au-delà de 20 000 caractères, tableaux au-delà de 40 lignes, 12 colonnes ou 500 caractères par cellule.
 
 ### Imprimer en PDF
@@ -222,6 +226,16 @@ Le panneau **Vérifier**, en bas des propriétés à droite, liste ce qui peut g
 - un **graphique sans titre** (ni texte alternatif).
 
 La vérification se fait sur votre appareil seulement : rien n'est envoyé ailleurs. Pour la désactiver, décochez **Vérifier l'accessibilité et la lisibilité** dans le panneau ; le choix est personnel, gardé avec votre compte sur tous vos appareils.
+
+## Suggestions de disposition et d'alignement
+
+Sous **Vérifier**, la section **Suggestions** reste fermée tant que vous ne la demandez pas : choisissez **Suggérer** et Looty examine la diapositive courante, sur votre appareil, et liste des idées, chacune avec un bouton **Appliquer** :
+
+- une **disposition** pour une diapositive libre : titre seul, titre et contenu, deux colonnes, citation ou image pleine page, quand son contenu y ressemble ;
+- **remettre les zones déplacées** là où la disposition les place, quand vous avez à peine bougé une zone de texte ou d'image ;
+- **aligner** les bords (gauche, droit, haut, bas, ou centrés sur une ligne) d'éléments presque alignés, et **espacer régulièrement** trois éléments ou plus d'une même rangée ou colonne dont les écarts sont inégaux.
+
+Rien ne change avant de cliquer sur **Appliquer**, et une seule annulation revient en arrière. Les éléments verrouillés, groupés ou pivotés sont laissés de côté. Les suggestions ne sont ni calculées ni affichées tant que vous ne choisissez pas **Suggérer**. Pour les désactiver, décochez **Proposer des suggestions de disposition et d'alignement** ; comme pour la vérification, le choix est le vôtre, conservé avec votre compte sur tous vos appareils.
 
 ## Commentaires
 

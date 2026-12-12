@@ -398,6 +398,10 @@ _Avoid_: modèle, template (réservé aux modèles de présentation prêts à l'
 Zone d'une *disposition* (titre, texte, image...) occupée par un *élément de diapositive* qui porte son rôle. L'élément suit la disposition jusqu'à ce qu'on le déplace ou le redimensionne à la main.
 _Avoid_: placeholder (dans l'interface française), zone
 
+**Suggestion de mise en page**:
+Idée proposée à la demande pour la *diapositive* courante (panneau « Suggestions », sous « Vérifier ») par des règles locales : une *disposition*, remettre des *espaces réservés* déplacés dans la disposition, aligner ou répartir des éléments presque alignés. Rien ne s'applique sans le bouton « Appliquer » (une seule annulation) ; désactivable par personne (`slidesSuggest`). Un plan collé ou importé reçoit, lui, une disposition choisie par les mêmes sortes de règles pour chaque diapositive.
+_Avoid_: assistant, IA (les règles sont locales)
+
 **Maîtresse**:
 Réglages d'une *présentation* qui s'affichent en bas de chaque *diapositive* : numéro (selon l'ordre des diapositives), pied de page et logo. Activés pour la présentation, masquables par diapositive ; ce ne sont pas des *éléments de diapositive*.
 _Avoid_: diapo maîtresse, modèle
