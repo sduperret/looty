@@ -34,8 +34,8 @@ android {
         applicationId = "io.github.untypequicode.looty"
         minSdk = 26
         targetSdk = 37
-        versionCode = 41
-        versionName = "0.35.1"
+        versionCode = 42
+        versionName = "0.36.0"
     }
 
     signingConfigs {

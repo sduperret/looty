@@ -4,6 +4,73 @@
   "releases": [
     {
       "platform": "web",
+      "version": "0.97.0",
+      "date": "2026-12-12",
+      "title": {
+        "en": "Presentations: layouts, templates, PowerPoint and OpenDocument, live elements",
+        "fr": "Présentations : dispositions, modèles, PowerPoint et OpenDocument, éléments vivants"
+      },
+      "notes": {
+        "en": [
+          "**Layouts** (title, title and content, two columns, comparison, section, quote, full-page image, blank), stored in the presentation: change one or all slides without losing content. Slide number, footer and logo show everywhere, including prints, exports and public links.",
+          "**Templates**: start from five ready-made templates (report, pitch, course, meeting, portfolio) or from your workspace’s own. An administrator can mark any presentation as a template.",
+          "**Backgrounds and effects**: gradient and image backgrounds per slide or for the whole presentation, shadows, gradient fills and text outlines. Colour and font pickers show the presentation theme first and follow theme changes.",
+          "**Diagrams**: org charts and flow charts in two clicks, with quick “add a box” and automatic layout. Text boxes can shrink their text to fit.",
+          "**Images**: drop or paste images on a slide, pick them from the drive, replace an image while keeping its position and crop; alt text is asked for. **Live elements**: read-only task board, calendar and notebook, refreshed every 30 s with the viewer’s own rights.",
+          "**Outlines and suggestions**: a pasted or imported outline becomes laid-out slides with text sized to fit; the “Suggest” button offers layout and alignment ideas, applied in one click and undoable.",
+          "**PowerPoint and OpenDocument**: export to .pptx, import .pptx and .odp (LibreOffice, Google Slides) with a report of what could not be converted.",
+          "**Touch**: edit on a tablet with larger handles, pinch to zoom and a long-press menu; on phones the presentation goes fullscreen, asks for landscape and swipes between slides.",
+          "**API and webhooks**: list presentations, read their outline, notes and Markdown through the public API; webhooks announce `slides.created`, `slides.updated` (at most once per minute) and `slides.deleted`, never with slide content."
+        ],
+        "fr": [
+          "**Dispositions** (titre, titre et contenu, deux colonnes, comparaison, section, citation, image pleine page, vide), enregistrées dans la présentation : changez-en pour une ou toutes les diapositives sans perdre de contenu. Numéro, pied de page et logo s’affichent partout, y compris à l’impression, à l’export et sur le lien public.",
+          "**Modèles** : démarrez depuis cinq modèles prêts à l’emploi (rapport, pitch, cours, réunion, portfolio) ou depuis ceux de votre espace. Un administrateur peut marquer une présentation comme modèle.",
+          "**Arrière-plans et effets** : arrière-plans en dégradé et en image par diapositive ou pour toute la présentation, ombres, remplissages en dégradé et contours de texte. Les sélecteurs de couleur et de police montrent d’abord le thème de la présentation et suivent ses changements.",
+          "**Diagrammes** : organigrammes et schémas de flux en deux clics, avec ajout rapide d’une case et disposition automatique. Les zones de texte peuvent réduire leur texte pour qu’il tienne.",
+          "**Images** : déposez ou collez des images, choisissez-les dans le drive, remplacez une image en gardant position et recadrage ; un texte alternatif est demandé. **Éléments vivants** : tableau de tâches, calendrier et notebook en lecture seule, rafraîchis toutes les 30 s avec les droits de la personne qui regarde.",
+          "**Plans et suggestions** : un plan collé ou importé devient des diapositives mises en page, texte à la bonne taille ; le bouton « Suggérer » propose des idées de disposition et d’alignement, appliquées en un clic et annulables.",
+          "**PowerPoint et OpenDocument** : export .pptx, import .pptx et .odp (LibreOffice, Google Slides) avec un rapport de ce qui n’a pas pu être converti.",
+          "**Tactile** : édition sur tablette (poignées plus grandes, zoom à deux doigts, menu par appui long) ; sur téléphone, la présentation passe en plein écran, demande le paysage et se feuillette au balayage.",
+          "**API et webhooks** : listez les présentations, lisez leur plan, leurs notes et leur Markdown par l’API publique ; les webhooks annoncent `slides.created`, `slides.updated` (au plus une fois par minute) et `slides.deleted`, jamais avec le contenu des diapositives."
+        ]
+      }
+    },
+    {
+      "platform": "desktop",
+      "version": "0.9.0",
+      "date": "2026-12-12",
+      "title": {
+        "en": "Presenter view on two screens",
+        "fr": "Vue présentateur sur deux écrans"
+      },
+      "notes": {
+        "en": [
+          "“Presenter view” now shows the slide show fullscreen on a second screen and keeps the presenter view on the first. With one screen, it falls back to a single window with a message."
+        ],
+        "fr": [
+          "« Vue présentateur » affiche le diaporama en plein écran sur un second écran et garde la vue présentateur sur le premier. Avec un seul écran, repli sur une seule fenêtre avec un message."
+        ]
+      }
+    },
+    {
+      "platform": "android",
+      "version": "0.36.0",
+      "date": "2026-12-12",
+      "title": {
+        "en": "Fullscreen presentations",
+        "fr": "Présentations en plein écran"
+      },
+      "notes": {
+        "en": [
+          "Presentations go fullscreen in the app (system bars hidden, Back leaves fullscreen) and can be swiped between slides."
+        ],
+        "fr": [
+          "Les présentations passent en plein écran dans l’application (barres système masquées, Retour quitte le plein écran) et se feuillettent au balayage."
+        ]
+      }
+    },
+    {
+      "platform": "web",
       "version": "0.96.0",
       "date": "2026-12-09",
       "title": {
