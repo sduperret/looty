@@ -390,6 +390,18 @@ _Avoid_: slide (dans l'interface française), page (réservé aux pages de docum
 Objet positionné sur une *diapositive* : texte (texte riche), formes, lignes et flèches, *connecteurs*, icônes, images, tableaux, code, formules, intégrations, *graphiques* ou groupes. Il a une position, une taille, une rotation et un rang d'empilement (z).
 _Avoid_: objet, calque, bloc (réservé aux blocs de l'éditeur de pages)
 
+**Disposition**:
+Modèle de placement d'une *diapositive* (titre, titre et contenu, deux colonnes, comparaison, section, citation, image pleine page, vide), stockée dans le document de la présentation (ADR 0024) ; la diapositive n'en garde que l'identifiant. Elle fournit des *espaces réservés* : changer de disposition replace le contenu dedans sans jamais rien supprimer.
+_Avoid_: modèle, template (réservé aux modèles de présentation prêts à l'emploi), mise en page
+
+**Espace réservé**:
+Zone d'une *disposition* (titre, texte, image...) occupée par un *élément de diapositive* qui porte son rôle. L'élément suit la disposition jusqu'à ce qu'on le déplace ou le redimensionne à la main.
+_Avoid_: placeholder (dans l'interface française), zone
+
+**Maîtresse**:
+Réglages d'une *présentation* qui s'affichent en bas de chaque *diapositive* : numéro (selon l'ordre des diapositives), pied de page et logo. Activés pour la présentation, masquables par diapositive ; ce ne sont pas des *éléments de diapositive*.
+_Avoid_: diapo maîtresse, modèle
+
 **Connecteur**:
 Ligne d'une *diapositive* dont chaque bout est accroché à un *élément de diapositive* et qui le suit quand il bouge ou change de taille. Si l'élément relié disparaît, le bout reste en place, libre. Ne pas confondre avec une flèche libre, simple ligne posée sans lien avec les éléments.
 _Avoid_: lien, trait de liaison
