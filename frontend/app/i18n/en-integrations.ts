@@ -41,7 +41,7 @@ export default {
       deleteTitle: 'Delete this webhook?', deleteMessage: 'Its delivery log is deleted too.',
       event: {
         task_created: 'Task created', task_updated: 'Task changed', task_completed: 'Task completed',
-        page_updated: 'Document changed', event_created: 'Calendar event created', announcement_published: 'Announcement published', presentation_created: 'Presentation created', presentation_updated: 'Presentation changed', ping: 'Test',
+        page_updated: 'Document changed', event_created: 'Calendar event created', announcement_published: 'Announcement published', slides_created: 'Presentation created', slides_updated: 'Presentation changed', slides_deleted: 'Presentation deleted', ping: 'Test',
       },
     },
   },

@@ -114,7 +114,7 @@ impl Api {
         sqlx::query("INSERT INTO workspace_webhooks (workspace_id, url, secret_enc, events, created_by) VALUES ($1, 'https://example.org/h', $2, $3, $4)")
             .bind(self.ws)
             .bind(crate::crypto::encrypt("whsec_test"))
-            .bind(vec!["presentation.created".to_string(), "presentation.updated".to_string()])
+            .bind(vec!["slides.created".to_string(), "slides.updated".to_string()])
             .bind(self.ana)
             .execute(&self.pool)
             .await
@@ -169,21 +169,21 @@ async fn no_access_means_no_outline_notes_or_markdown(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn creating_a_presentation_emits_presentation_created_without_content(pool: PgPool) {
+async fn creating_a_presentation_emits_slides_created_without_content(pool: PgPool) {
     let api = Api::new(pool).await;
     api.hook().await;
     let ana = token(&api.pool, api.ana, None).await;
     let (s, _) = api.call(&ana, "POST", &format!("/api/workspaces/{}/pages", api.ws), Some(json!({ "title": "New deck", "default_view": "slides" }))).await;
     assert_eq!(s, 403, "a read-only token creates nothing");
     let page = api.create("New deck", "slides").await;
-    let created = api.deliveries("presentation.created").await;
+    let created = api.deliveries("slides.created").await;
     assert_eq!(created.len(), 1);
     let data = &created[0]["data"];
     assert_eq!((data["id"].as_str(), data["workspace_id"].as_str(), data["title"].as_str(), data["slide_count"].as_i64()), (Some(page.to_string().as_str()), Some(api.ws.to_string().as_str()), Some("New deck"), Some(0)));
-    assert_eq!(created[0]["event"], "presentation.created");
+    assert_eq!(created[0]["event"], "slides.created");
     // Une page de texte n'annonce rien.
     api.create("Doc 2", "doc").await;
-    assert_eq!(api.deliveries("presentation.created").await.len(), 1);
+    assert_eq!(api.deliveries("slides.created").await.len(), 1);
 }
 
 #[sqlx::test]
@@ -191,24 +191,74 @@ async fn updates_are_announced_once_per_window_and_never_for_personal_decks(pool
     let api = Api::new(pool).await;
     api.hook().await;
     // Dernière annonce il y a dix minutes, modification depuis : une annonce, puis plus rien.
-    sqlx::query("UPDATE pages_all SET slides_event_at = NOW() - INTERVAL '10 minutes', slides_updated_at = NOW() - INTERVAL '1 minute' WHERE id = $1").bind(api.deck).execute(&api.pool).await.unwrap();
+    sqlx::query("UPDATE pages_all SET slides_event_at = NOW() - INTERVAL '10 minutes', slides_updated_at = NOW() - INTERVAL '5 seconds' WHERE id = $1").bind(api.deck).execute(&api.pool).await.unwrap();
     assert_eq!(crate::slides_api::announce_updates(&api.state).await.unwrap(), 1);
     assert_eq!(crate::slides_api::announce_updates(&api.state).await.unwrap(), 0);
-    let got = api.deliveries("presentation.updated").await;
+    let got = api.deliveries("slides.updated").await;
     assert_eq!(got.len(), 1);
     let data = got[0]["data"].as_object().unwrap();
     let mut keys: Vec<_> = data.keys().cloned().collect();
     keys.sort();
     assert_eq!(keys, ["id", "slide_count", "title", "updated_at", "workspace_id"]);
-    // Modifiée à nouveau tout de suite : la fenêtre de cinq minutes n'est pas ouverte.
+    // Modifiée à nouveau tout de suite : la fenêtre d'une minute n'est pas ouverte.
     sqlx::query("UPDATE pages_all SET slides_updated_at = NOW() WHERE id = $1").bind(api.deck).execute(&api.pool).await.unwrap();
     assert_eq!(crate::slides_api::announce_updates(&api.state).await.unwrap(), 0);
     // Fenêtre ouverte : la modification en attente part.
-    sqlx::query("UPDATE pages_all SET slides_event_at = NOW() - INTERVAL '6 minutes' WHERE id = $1").bind(api.deck).execute(&api.pool).await.unwrap();
+    sqlx::query("UPDATE pages_all SET slides_event_at = NOW() - INTERVAL '70 seconds' WHERE id = $1").bind(api.deck).execute(&api.pool).await.unwrap();
     assert_eq!(crate::slides_api::announce_updates(&api.state).await.unwrap(), 1);
-    assert_eq!(api.deliveries("presentation.updated").await.len(), 2);
+    assert_eq!(api.deliveries("slides.updated").await.len(), 2);
     // Présentation personnelle : marquée mais jamais envoyée.
     sqlx::query("UPDATE pages_all SET private_to = $2, slides_event_at = NOW() - INTERVAL '10 minutes', slides_updated_at = NOW() WHERE id = $1").bind(api.deck).bind(api.ana).execute(&api.pool).await.unwrap();
     assert_eq!(crate::slides_api::announce_updates(&api.state).await.unwrap(), 1);
-    assert_eq!(api.deliveries("presentation.updated").await.len(), 2);
+    assert_eq!(api.deliveries("slides.updated").await.len(), 2);
+}
+
+#[sqlx::test]
+async fn the_list_shows_only_readable_presentations_and_is_paged(pool: PgPool) {
+    let api = Api::new(pool).await;
+    let list = format!("/api/workspaces/{}/pages/presentations", api.ws);
+    let ana = token(&api.pool, api.ana, None).await;
+    api.create("Second", "slides").await;
+    let (s, body) = api.call(&ana, "GET", &list, None).await;
+    assert_eq!(s, 200, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    // La page de texte n'y est pas ; la liste ne porte ni plan ni notes.
+    assert_eq!((v["total"].as_i64(), v["presentations"].as_array().unwrap().len()), (Some(2), 2));
+    assert!(v["presentations"][0].get("slides").is_none());
+    let (_, body) = api.call(&ana, "GET", &format!("{list}?limit=1&offset=1"), None).await;
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((v["total"].as_i64(), v["limit"].as_i64(), v["presentations"].as_array().unwrap().len()), (Some(2), Some(1), 1));
+    // Sans aucun droit : ni liste ni présentation. Jeton limité à d'autres espaces : refusé.
+    let zed = token(&api.pool, api.zed, None).await;
+    let (s, body) = api.call(&zed, "GET", &list, None).await;
+    assert!(s == 403 || s == 404 || (s == 200 && serde_json::from_str::<Value>(&body).unwrap()["total"] == 0), "{s} {body}");
+    let limited = token(&api.pool, api.ana, Some(vec![Uuid::new_v4()])).await;
+    let (s, _) = api.call(&limited, "GET", &list, None).await;
+    assert!(s == 403 || s == 404, "{s}");
+}
+
+#[sqlx::test]
+async fn trashing_a_presentation_emits_slides_deleted_once_without_content(pool: PgPool) {
+    let api = Api::new(pool).await;
+    sqlx::query("INSERT INTO workspace_webhooks (workspace_id, url, secret_enc, events, created_by) VALUES ($1, 'https://example.org/h', $2, $3, $4)")
+        .bind(api.ws)
+        .bind(crate::crypto::encrypt("whsec_test"))
+        .bind(vec!["slides.deleted".to_string()])
+        .bind(api.ana)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    // Une page de texte à la corbeille n'annonce rien.
+    let (s, b) = api.session(api.ana, "DELETE", &format!("/api/workspaces/{}/pages/{}", api.ws, api.doc), None).await;
+    assert_eq!(s, 204, "{b}");
+    assert_eq!(api.deliveries("slides.deleted").await.len(), 0);
+    let (s, b) = api.session(api.ana, "DELETE", &format!("/api/workspaces/{}/pages/{}", api.ws, api.deck), None).await;
+    assert_eq!(s, 204, "{b}");
+    let got = api.deliveries("slides.deleted").await;
+    assert_eq!(got.len(), 1);
+    let mut keys: Vec<_> = got[0]["data"].as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    assert_eq!(keys, ["id", "slide_count", "title", "updated_at", "workspace_id"]);
+    assert_eq!(got[0]["data"]["id"], json!(api.deck));
+    assert_eq!(got[0]["data"]["slide_count"], 2);
 }

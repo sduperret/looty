@@ -1,7 +1,7 @@
 -- API publique des présentations (#550, ADR 0023) : plan, notes et Markdown calculés par le serveur de
 -- collaboration à chaque enregistrement (mêmes règles que l'export Markdown de l'interface), pour que le
--- backend ne lise jamais le Yjs. `slides_event_at` : dernier événement webhook « presentation.* » émis
--- (anti-rebond, cinq minutes par présentation).
+-- backend ne lise jamais le Yjs. `slides_event_at` : dernier événement webhook « slides.* » émis
+-- (anti-rebond, une minute par présentation).
 ALTER TABLE pages_all
     -- [{ "title": "...", "text": "<corps en Markdown>", "notes": "..." }], une entrée par diapositive.
     ADD COLUMN IF NOT EXISTS slides_outline JSONB,

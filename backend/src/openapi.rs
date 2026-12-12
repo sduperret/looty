@@ -44,6 +44,7 @@ const OPS: &[Op] = &[
     op("get", "/api/workspaces/{workspace_id}/pages/{page_id}/permissions", "Documents", "Who has a particular access to a document: level (read, comment, edit, manage, deny), scope and origin; needs the manage level or space admin", None),
     op("put", "/api/workspaces/{workspace_id}/pages/{page_id}/permissions", "Documents", "Set or remove (role none) a person's level on a document; needs the manage level or space admin", Some("PagePermissionSet")),
     op("get", "/api/workspaces/{workspace_id}/pages/{page_id}/move-preview", "Documents", "Who would gain or lose access if the document moved under parent_id (query parameter, absent: root)", None),
+    op("get", "/api/workspaces/{workspace_id}/pages/presentations", "Presentations", "List the presentations you can read (newest first; query parameters limit, default 50, max 200, and offset)", None),
     op("get", "/api/workspaces/{workspace_id}/pages/{page_id}/presentation", "Presentations", "Outline of a presentation (slide titles and Markdown text); 404 if the page is not a presentation or you cannot read it", None),
     op("get", "/api/workspaces/{workspace_id}/pages/{page_id}/presentation/notes", "Presentations", "Speaker notes of each slide", None),
     op("get", "/api/workspaces/{workspace_id}/pages/{page_id}/presentation/export.md", "Presentations", "The whole presentation as Markdown (speaker notes as HTML comments)", None),

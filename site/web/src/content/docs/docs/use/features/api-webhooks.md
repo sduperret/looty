@@ -35,17 +35,19 @@ Workspace administrators add webhooks in **Settings > Webhooks**: an `https://` 
 | `page.updated` | a document's title, icon, place or content is saved through the app or the API (not every keystroke of live editing) |
 | `event.created` | a calendar event is created |
 | `announcement.published` | an announcement is published |
-| `presentation.created` | a presentation is created |
-| `presentation.updated` | a presentation was edited: sent at most once every 5 minutes per presentation, and an edit made during the wait is sent when the 5 minutes are over |
+| `slides.created` | a presentation is created |
+| `slides.updated` | a presentation was edited: sent at most once per minute per presentation, and an edit made during the wait is sent when the minute is over |
+| `slides.deleted` | a presentation is moved to the trash or deleted (once; restoring it or emptying the trash sends nothing) |
 
 Personal items are never sent, and a personal space has no webhooks. Presentation events carry only `id` (the page), `workspace_id`, `title`, `slide_count` and `updated_at`, never the content of the slides: fetch it with the API below.
 
 ## Presentations through the API
 
-A presentation is a page opened as slides. Three read-only routes (any token, including a read-only one) return it to anyone who can read the page; without access, or for a page that is not a presentation, they answer `404`.
+A presentation is a page opened as slides. Four read-only routes (any token, including a read-only one) return it to anyone who can read the page; without access, or for a page that is not a presentation, they answer `404`.
 
 | Route | Returns |
 | --- | --- |
+| `GET /api/workspaces/{workspace}/pages/presentations` | the presentations of the workspace you can read, newest first: `total`, `limit`, `offset` and `presentations` (`id`, `title`, `slide_count`, `updated_at`); query parameters `limit` (50 by default, 200 at most) and `offset` |
 | `GET /api/workspaces/{workspace}/pages/{page}/presentation` | JSON outline: `id`, `title`, `slide_count`, `updated_at` and `slides` (`index`, `title`, `text` in Markdown) |
 | `GET /api/workspaces/{workspace}/pages/{page}/presentation/notes` | JSON list of `{ index, title, notes }`, the speaker notes of each slide |
 | `GET /api/workspaces/{workspace}/pages/{page}/presentation/export.md` | the whole presentation as Markdown (`text/markdown`), the same as **Export > Markdown** in the editor; notes are `<!-- notes: ... -->` comments |
