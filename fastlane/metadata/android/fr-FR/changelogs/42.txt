@@ -1,0 +1,1 @@
+• Les présentations passent en plein écran dans l’application (barres système masquées, Retour quitte le plein écran) et se feuillettent au balayage.
