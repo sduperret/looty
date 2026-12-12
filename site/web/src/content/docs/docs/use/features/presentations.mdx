@@ -147,7 +147,7 @@ While you present, the people who have the presentation open see **"Someone is p
 
 ## Export and sharing
 
-Looty can give you images, a Markdown file, a standalone web page, a printed or PDF copy and a read-only link. Everything is made in your browser: nothing is sent to a server. PowerPoint (PPTX) is planned (see [Planned](#planned)).
+Looty can give you images, a Markdown file, a standalone web page, a printed or PDF copy and a read-only link. Everything is made in your browser: nothing is sent to a server. PowerPoint files (PPTX) can be exported and imported too, and OpenDocument files (ODP) imported, see [PowerPoint](#powerpoint) and [OpenDocument](#opendocument-odp).
 
 ### Export as images, Markdown or a web page
 
@@ -169,6 +169,28 @@ Images and the HTML page use the colours of the theme you are using at that mome
 - A `<!-- notes: ... -->` comment becomes the speaker notes of the slide. Images and other HTML are ignored.
 
 The limits of a presentation apply (see [Limits](#limits)). If the file is larger, Looty imports what fits and shows a message that says what was left out: slides beyond 300, text beyond 20,000 characters, tables beyond 40 rows, 12 columns or 500 characters per cell.
+
+### PowerPoint
+
+**PowerPoint (.pptx)** in the **Export and import** menu writes a file meant to open in PowerPoint and LibreOffice Impress. It is made in your browser. Text keeps its bold, italic, underline, strike-through, links, lists and alignment; rectangles, ellipses, shapes, arrows and connectors, images (with their crop), tables and speaker notes come along. Theme colours become the concrete colours of the presentation theme, and the slide background too, so the file looks the same whatever theme you use in the app. A code block becomes a text box in a monospace font (no syntax colours), a formula is written as its LaTeX text, a chart becomes a table of its data and an embed becomes a link; icons have no equivalent and are left out. A short report lists what was approximated or left out.
+
+**Import a PowerPoint file…** reads a .pptx file (50 MB at most) and adds its slides after the existing ones; a new empty presentation is replaced and the undo button removes the whole import at once. Text (with its bold, italic, links and bulleted or numbered lists), pictures (uploaded as attachments of the page, 10 MB at most each), simple shapes, lines and arrows, tables, speaker notes and backgrounds are imported, with positions scaled to the 1920 by 1080 slide (a 4:3 slide is centred). Colours that depend on the PowerPoint theme are turned into concrete colours. A report then lists what could not be converted: charts, SmartArt, videos, animations, gradients (kept as one colour), fonts that Looty does not ship (replaced by the theme font), decoration from the slide master, and anything beyond the limits of a presentation. A file that expands to far more data than it should (a "zip bomb") is refused. Nothing is sent to a server except the pictures, which are uploaded like any image you add.
+
+### OpenDocument (.odp)
+
+**Import a PowerPoint or OpenDocument file…** also reads **.odp** files, the format of LibreOffice Impress and the one Google Slides produces with **File, Download, OpenDocument Presentation**. It works exactly like the PowerPoint import (same limits, same report, one undo for the whole import): text with its bold, italic, underline, strike-through, links, lists and alignment, pictures, simple shapes, lines and arrows, tables, speaker notes and the slide background. Sizes, fonts and colours that a slide takes from its master page are resolved. What has no equivalent is listed in the report: charts and embedded objects, videos, animations and transitions, gradients (kept as one colour), picture crops, fonts that Looty does not ship, and decoration from the master page. A .odp file is checked like a .pptx one: 50 MB at most, a file that expands to far more data than it should is refused, and nothing is sent to a server except the pictures.
+
+### What is kept and what is lost
+
+Looty checks the PowerPoint path with a set of sample files (a blank deck, rich text, shapes and lines, Unicode and right-to-left text, a 4:3 file written like PowerPoint writes it, and files at the limits: 42 slides, 400 elements on a slide, a 40 by 12 table). On every run, exporting a presentation and importing the file again must give back the same text, shapes, lines, pictures, tables, notes and backgrounds, compared element by element, and LibreOffice Impress must open the exported file.
+
+What does not survive the round trip, by design:
+
+- **Not a PowerPoint feature**: icons are left out; a code block becomes a text box in a monospace font, a formula becomes its LaTeX text, a chart becomes a table, an embed becomes a link. Quotes lose their indent.
+- **Approximated**: gradients and picture fills (one colour), curved and elbow connectors (straight segments), a table header (kept in PPTX, not carried by ODP), merged table cells, several text colours in one box (one colour per box), image filters and rounded image masks.
+- **Left out on import**: charts, SmartArt, embedded objects, videos and audio, animations and transitions, decoration from the slide master, picture crops in ODP, pictures linked from outside the file, and the fonts Looty does not ship (replaced by the theme font).
+- **Limits of a presentation** apply on import: 300 slides, 500 elements per slide, 20,000 characters per text, tables of 40 rows by 12 columns, 10 MB per picture.
+
 
 ### Print to PDF
 
@@ -241,5 +263,4 @@ The arrow is a shape: it is not glued to other shapes yet.
 
 These features are planned. There is no date yet.
 
-- Import and export of PowerPoint (PPTX).
 - Layouts for presentations, and your own colours and fonts in a theme.
