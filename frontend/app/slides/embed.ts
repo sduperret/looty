@@ -7,7 +7,7 @@
  * qui présente n'a pas cliqué ; ni les miniatures, ni le rail, ni les exports ne chargent quoi que ce soit.
  */
 
-export type EmbedKind = 'video' | 'page'
+export type EmbedKind = 'video' | 'page' | 'tasks' | 'calendar' | 'notebook'
 
 /** Longueur maximale du titre mémorisé et de l'adresse. */
 export const EMBED_TITLE_MAX = 200
@@ -54,8 +54,71 @@ export function parseVideo(input: unknown): VideoCheck {
 export interface EmbedLike { props: Record<string, unknown>; alt?: string }
 
 export function embedKind(props: Record<string, unknown>): EmbedKind | null {
-  return props.kind === 'video' || props.kind === 'page' ? props.kind : null
+  const k = props.kind
+  return k === 'video' || k === 'page' || k === 'tasks' || k === 'calendar' || k === 'notebook' ? k : null
 }
+
+/**
+ * Éléments « vivants » (#541) : tableau de tâches, calendrier ou notebook de l'espace. Le document ne garde que la
+ * référence (genre, espace, tableau ou page, période du calendrier) : les données sont lues à l'affichage, avec les
+ * droits de la personne qui regarde, et ne sont jamais écrites dans la présentation.
+ */
+export type LiveKind = 'tasks' | 'calendar' | 'notebook'
+export type CalendarPeriod = 'week' | 'month'
+export const CALENDAR_PERIODS: readonly CalendarPeriod[] = ['week', 'month']
+/** Période par défaut du calendrier : les 7 prochains jours. */
+export const DEFAULT_PERIOD: CalendarPeriod = 'week'
+export type LiveRef =
+  | { kind: 'tasks'; ws: string; boardId: string }
+  | { kind: 'calendar'; ws: string; period: CalendarPeriod }
+  | { kind: 'notebook'; ws: string; pageId: string }
+
+export const isLiveKind = (k: unknown): k is LiveKind => k === 'tasks' || k === 'calendar' || k === 'notebook'
+
+/** Période lue d'une propriété : toute valeur inconnue (autre version, autre client) retombe sur la valeur par défaut. */
+export const readPeriod = (v: unknown): CalendarPeriod => (v === 'month' ? 'month' : DEFAULT_PERIOD)
+
+/** Référence d'un élément vivant, null si les identifiants sont absents ou invalides. */
+export function embedLive(props: Record<string, unknown>): LiveRef | null {
+  const kind = props.kind
+  if (!isLiveKind(kind) || !isUuid(props.ws)) return null
+  if (kind === 'tasks') return isUuid(props.boardId) ? { kind, ws: props.ws, boardId: props.boardId } : null
+  if (kind === 'notebook') return isUuid(props.pageId) ? { kind, ws: props.ws, pageId: props.pageId } : null
+  return { kind, ws: props.ws, period: readPeriod(props.period) }
+}
+
+/** Adresse de la page de l'application qui affiche la même chose (ouverture au clic, lien des exports). */
+export function livePath(r: LiveRef): string {
+  if (r.kind === 'tasks') return `/w/${r.ws}/board/${r.boardId}`
+  if (r.kind === 'notebook') return `/w/${r.ws}/doc/${r.pageId}`
+  return `/w/${r.ws}/calendar`
+}
+
+/**
+ * Source de données d'un élément vivant : le serveur répond avec les droits de la personne connectée.
+ * Sans compte (lien public) il n'y a aucune source : le cadre neutre est montré, rien n'est demandé.
+ */
+export type LiveSource =
+  | { type: 'none' }
+  | { type: 'board'; url: string }
+  | { type: 'events'; url: string }
+  | { type: 'page'; url: string }
+
+export function liveSource(r: LiveRef | null, ctx: { shareToken?: string | null; now?: Date } = {}): LiveSource {
+  if (!r || ctx.shareToken) return { type: 'none' }
+  if (r.kind === 'tasks') return { type: 'board', url: `/api/boards/${r.boardId}` }
+  if (r.kind === 'notebook') return { type: 'page', url: `/api/workspaces/${r.ws}/pages/${r.pageId}` }
+  const { from, to } = calendarRange(r.period, ctx.now ?? new Date())
+  return { type: 'events', url: `/api/workspaces/${r.ws}/calendars/events?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}` }
+}
+
+/** Fenêtre du calendrier : les 7 prochains jours à partir d'aujourd'hui, ou le mois civil en cours. */
+export function calendarRange(period: CalendarPeriod, now: Date): { from: Date; to: Date } {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  if (period === 'month') return { from: new Date(now.getFullYear(), now.getMonth(), 1), to: new Date(now.getFullYear(), now.getMonth() + 1, 1) }
+  return { from: day, to: new Date(day.getFullYear(), day.getMonth(), day.getDate() + 7) }
+}
+
 
 /** Source d'une intégration vidéo, null si l'élément n'est pas une vidéo valide. */
 export function embedVideo(props: Record<string, unknown>): VideoSource | null {
@@ -89,7 +152,9 @@ export function embedLink(props: Record<string, unknown>): string | null {
   const v = embedVideo(props)
   if (v) return v.src
   const p = embedPage(props)
-  return p ? pagePath(p) : null
+  if (p) return pagePath(p)
+  const l = embedLive(props)
+  return l ? livePath(l) : null
 }
 
 /** Texte d'une intégration pour le plan, la recherche et le graphe : titre et adresse extérieure (pas l'identifiant d'une page). */
@@ -114,6 +179,13 @@ export function cleanEmbedProps(props: Record<string, unknown>): Record<string, 
   if (kind === 'page') {
     const p = embedPage(props)
     return p ? { kind, ws: p.ws, pageId: p.id, ...(title ? { title } : {}) } : null
+  }
+  const live = embedLive(props)
+  if (live) {
+    const t: Record<string, string> = title ? { title } : {}
+    if (live.kind === 'tasks') return { kind: 'tasks', ws: live.ws, boardId: live.boardId, ...t }
+    if (live.kind === 'notebook') return { kind: 'notebook', ws: live.ws, pageId: live.pageId, ...t }
+    return { kind: 'calendar', ws: live.ws, period: live.period, ...t }
   }
   return null
 }

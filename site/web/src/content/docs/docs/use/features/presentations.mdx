@@ -74,7 +74,18 @@ Select an image: the **Image** group of the properties panel offers crop, replac
 - **Crop.** Click **Crop** (or double-click the image, or press <kbd>Enter</kbd> on it). The whole picture appears dimmed around the part you keep. Drag a corner or an edge, or focus a handle with <kbd>Tab</kbd> and use the arrow keys (1% per press, <kbd>Shift</kbd> + arrows for 5%). <kbd>Enter</kbd> or <kbd>Esc</kbd> ends the crop. The visible pixels do not move or stretch while you crop.
 - **Mask.** None, circle or rounded corners. The mask is applied to the cropped image.
 - **Filters.** Grayscale, sepia, brightness, contrast, saturation and blur, each with a slider (arrow keys work).
-- **Replace.** Pick another image already in this presentation, or upload a new one. The mask and filters are kept; the crop starts again.
+- **Replace.** Pick another image of this presentation or of the drive, or upload a new one. The position, crop, mask and filters are kept: the visible part takes the format of the new image and stays centred where the old one was. Looty then asks for a new alternative text.
+
+## Insert images
+
+Four ways, all giving an image stored as an attachment of the page:
+
+- **Drop** one or more files on the slide: the image is centred under the pointer (up to 8 files of 10 MB at once; other files are ignored with a message).
+- **Paste** an image (<kbd>Ctrl</kbd>+<kbd>V</kbd>) copied elsewhere.
+- **Files** (toolbar, next to Image): pick an image already in the presentation or in the drive folders you can read, with a search. A drive image is copied as an attachment of the page, so everyone who can read the presentation sees it.
+- **Image**: upload from your computer.
+
+After an insertion or a replacement, a small bar above the slide asks you to **describe the image** for people who cannot see it. It does not block anything: type the text and press Enter, or choose **Later** (the accessibility check keeps flagging the image until it has a text).
 
 Crop, mask and filters also appear in the images, SVG and HTML exports.
 
@@ -103,7 +114,7 @@ New presentations use the Looty theme in its light variant.
 
 ## Embed a video or a page
 
-The **Embed** button next to Image opens a small dialog with two tabs (Tab and the arrow keys move around it, Enter confirms).
+The **Embed** button next to Image opens a small dialog with five tabs (Tab and the arrow keys move around it, Enter confirms).
 
 - **Video**: send a video file (MP4, WebM or Ogg; it is an attachment of the page, so it follows the page's permissions) or paste the address of a video. A direct link to an `.mp4`, `.webm` or `.ogv` file works, and so do YouTube and Vimeo links. Give it a **title**: it is read by screen readers and used in the outline and the search.
 - **Page**: pick a page or a project of the workspace. The slide shows its title, its type icon and an excerpt, kept up to date.
@@ -113,6 +124,10 @@ The **Embed** button next to Image opens a small dialog with two tabs (Tab and t
 **Permissions.** A page embed is read with the rights of the person looking at the slide. Someone who cannot read the embedded page (or when it was deleted) only sees a neutral "No access" frame, never its excerpt or content; a read-only public link never shows page embeds either. In the presentation, clicking an embedded page opens it in a new tab.
 
 Exports write an embed as a link (Markdown) or as a still frame (images and web page).
+
+## Live elements: tasks, calendar, notebook
+
+The **Tasks**, **Calendar** and **Notebook** tabs of the Embed dialog add a read-only view of a task board, of the workspace calendar (the next 7 days, or the current month) or of a notebook (its first cells). The data is read when the slide is shown, in the editor and in the presentation, with the rights of the person looking: nothing but the reference is saved in the presentation, so it is never out of date and never leaks. Without access (or in a public link) the slide shows a neutral "No access" frame. In the presentation, clicking the element opens it in a new tab. Thumbnails, the rail, history, printing and exports show a still frame with the title only.
 
 ## Present
 
