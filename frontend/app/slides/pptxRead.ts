@@ -596,7 +596,7 @@ function readText(s: SlideCtx, body: XNode, ph: XNode | undefined): Omit<IrText,
       const hl = child(rpr, 'hlinkClick')?.attrs['r:id']
       const href = hl ? links.get(hl) : undefined
       const url = href?.external && /^(https?:\/\/|mailto:)/i.test(href.target) ? href.target : undefined
-      runs.push({ text: t, bold: bold || undefined, italic: italic || undefined, underline: (rpr?.attrs.u !== undefined && rpr.attrs.u !== 'none') || undefined, strike: (rpr?.attrs.strike !== undefined && rpr.attrs.strike !== 'noStrike') || undefined, href: url })
+      runs.push({ text: t, bold: bold || undefined, italic: italic || undefined, underline: (!url && rpr?.attrs.u !== undefined && rpr.attrs.u !== 'none') || undefined, strike: (rpr?.attrs.strike !== undefined && rpr.attrs.strike !== 'noStrike') || undefined, href: url })
       sizes.set(Math.round(sizePx), (sizes.get(Math.round(sizePx)) ?? 0) + t.length)
       if (colorHex) colors.set(colorHex, (colors.get(colorHex) ?? 0) + t.length)
       if (font) fontsSeen.set(font, (fontsSeen.get(font) ?? 0) + t.length)
