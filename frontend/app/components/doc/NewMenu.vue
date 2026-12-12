@@ -45,11 +45,9 @@ async function createCanvas() {
   await navigateTo(links.doc(wsId.value, p.id))
   emit('created', p.id)
 }
-async function createSlides() {
-  const p = await createPage({ parentId: props.parentId, title: t('slides.untitled'), defaultView: 'slides' })
-  await navigateTo(links.doc(wsId.value, p.id))
-  emit('created', p.id)
-}
+// Présentation : vide, d'un modèle fourni ou d'un modèle de l'espace (#532, #533).
+const deckOpen = ref(false)
+function createSlides() { deckOpen.value = true }
 const items = computed<MenuItem[]>(() => props.personalOnly
   ? [
       { label: t('personalItem.newPersonalDoc'), icon: LockKeyhole, onSelect: () => create(undefined, true) },
@@ -76,6 +74,7 @@ const items = computed<MenuItem[]>(() => props.personalOnly
   <UiMenu v-bind="$attrs" v-model:open="open" :items="items" :placement="placement" :width="230">
     <slot :open="open" />
   </UiMenu>
+  <SlidesNewDeckDialog v-model:open="deckOpen" :parent-id="parentId" @created="(id: string) => emit('created', id)" />
   <UiDialog v-model:open="tplOpen" :title="t('tpl.pick')" :width="460">
     <div class="tpl-pick">
       <button v-for="x in pageTemplates" :key="x.id" type="button" class="tpl-row" @click="fromTemplate(x.id)">

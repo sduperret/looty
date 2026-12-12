@@ -50,6 +50,10 @@ pub struct Page {
     #[sqlx(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slides_preview_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Présentation marquée « modèle » : proposée à tout l'espace à la création d'une présentation (#533).
+    #[sqlx(default)]
+    #[serde(default)]
+    pub is_template: bool,
     // Champs calculés par utilisateur (absents de la table `pages`).
     #[sqlx(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,7 +91,7 @@ pub struct Page {
 /// Version allégée pour les listes / l'arbre (sans le contenu HTML).
 const PAGE_LIST_COLUMNS: &str = "p.id, p.workspace_id, p.private_to, p.parent_id, p.icon, p.title, NULL::text AS content,
     p.created_by, p.updated_by, p.position, p.created_at, p.updated_at, p.share_token, p.is_public,
-    p.project_id, (SELECT kind FROM projects pr WHERE pr.id = p.project_id) AS project_kind, p.default_view, p.canvas_count, p.slides_preview_at,
+    p.project_id, (SELECT kind FROM projects pr WHERE pr.id = p.project_id) AS project_kind, p.default_view, p.canvas_count, p.slides_preview_at, p.is_template,
     EXISTS(SELECT 1 FROM page_permissions pp WHERE pp.page_id = p.id) AS has_permissions";
 
 /// Distingue un champ absent (`None`) d'un champ explicitement `null` (`Some(None)`).
@@ -120,6 +124,10 @@ pub struct CreatePage {
     pub template_id: Option<String>,
     /// Duplication d'une présentation : page dont on copie les diapositives (même espace, lisible par l'appelant).
     pub copy_slides_from: Option<Uuid>,
+    /// Présentation construite par l'interface (modèle fourni ou modèle de l'espace) : état Yjs en base 64, nombre de diapositives, plan textuel.
+    pub slides_state: Option<String>,
+    pub slides_count: Option<i32>,
+    pub slides_text: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -138,11 +146,15 @@ pub struct UpdatePage {
     pub content: Option<String>,
     pub position: Option<f64>,
     pub default_view: Option<String>,
+    /// Marquer ou démarquer une présentation comme modèle de l'espace (administrateurs).
+    pub is_template: Option<bool>,
 }
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list_pages).post(create_page))
+        .route("/slide-templates", get(list_slide_templates))
+        .route("/slide-templates/{page_id}/state", get(slide_template_state))
         .route("/{page_id}", get(get_page).put(update_page).delete(delete_page))
         .route("/{page_id}/favorite", post(toggle_favorite))
         .route("/{page_id}/view", post(record_view))
@@ -345,6 +357,21 @@ async fn create_page(
             return Err(ApiError::NotFound);
         }
     }
+    // État de départ construit par l'interface : validé avant toute création.
+    let deck_state: Option<Vec<u8>> = match &payload.slides_state {
+        Some(b64) => {
+            use base64::Engine;
+            if default_view != "slides" || payload.copy_slides_from.is_some() {
+                return Err(ApiError::bad_request("invalid_value"));
+            }
+            let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| ApiError::bad_request("invalid_value"))?;
+            if bytes.is_empty() || bytes.len() > MAX_DECK_STATE {
+                return Err(ApiError::bad_request("invalid_value"));
+            }
+            Some(bytes)
+        }
+        None => None,
+    };
     if let Some(i) = &payload.icon {
         check_icon(i)?;
     }
@@ -408,6 +435,17 @@ async fn create_page(
         }
         page.default_view = "slides".into();
     }
+    // Présentation construite par l'interface (modèle fourni ou de l'espace) : état Yjs de départ.
+    if let Some(bytes) = deck_state {
+        let text: String = payload.slides_text.clone().unwrap_or_default().chars().take(200_000).collect();
+        sqlx::query("UPDATE pages_all SET slides_state = $2, slides_count = $3, slides_text = NULLIF($4, ''), slides_updated_at = NOW() WHERE id = $1")
+            .bind(page.id)
+            .bind(bytes)
+            .bind(payload.slides_count.unwrap_or(0).clamp(0, 300))
+            .bind(text)
+            .execute(pool)
+            .await?;
+    }
     // Page qui porte un projet : créé avec elle, au nom de la page.
     if let Some(np) = &payload.project {
         let name = if page.title.trim().is_empty() { "Sans titre".to_string() } else { page.title.clone() };
@@ -439,6 +477,18 @@ async fn update_page(
     let title = payload.title.as_deref().map(check_title).transpose()?;
     if let Some(Some(i)) = &payload.icon {
         check_icon(i)?;
+    }
+
+    // Modèle de présentation : réservé aux administrateurs, pour une présentation de l'espace (jamais personnelle).
+    if let Some(flag) = payload.is_template {
+        let (view, private, current): (String, Option<Uuid>, bool) =
+            sqlx::query_as("SELECT default_view, private_to, is_template FROM pages WHERE id = $1").bind(page_id).fetch_one(pool).await?;
+        if flag && (view != "slides" || private.is_some()) {
+            return Err(ApiError::bad_request("invalid_value"));
+        }
+        if flag != current {
+            crate::access::require_ws_admin(pool, &user, workspace_id).await?;
+        }
     }
 
     // Remonter une page à la racine : réservé aux rôles qui créent des documents (un invité ou
@@ -490,6 +540,7 @@ async fn update_page(
             content = COALESCE($6, content),
             position = COALESCE($7, position),
             default_view = COALESCE($10, default_view),
+            is_template = COALESCE($11, is_template),
             updated_by = $8,
             updated_at = CURRENT_TIMESTAMP
          WHERE id = $9 RETURNING *",
@@ -504,6 +555,7 @@ async fn update_page(
     .bind(user.id)
     .bind(page_id)
     .bind(payload.default_view.as_deref().map(check_view).transpose()?)
+    .bind(payload.is_template)
     .fetch_one(pool)
     .await?;
     // Rangée sous une page personnelle : elle et ses sous-pages le deviennent aussi.
@@ -1017,6 +1069,55 @@ async fn make_project(
 
 /// Canevas de l'espace (section dédiée) : pages ouvertes en canevas ou dont le canevas
 /// n'est pas vide, lisibles par la personne.
+const MAX_DECK_STATE: usize = 4_000_000;
+
+#[derive(Serialize, FromRow)]
+struct SlideTemplateDto {
+    id: Uuid,
+    title: String,
+    icon: Option<String>,
+    slides_count: i32,
+}
+
+/// Modèles de présentation de l'espace (présentations marquées « modèle »), pour qui peut créer des documents.
+async fn list_slide_templates(State(pool): State<PgPool>, user: AuthUser, Path(workspace_id): Path<Uuid>) -> ApiResult<Json<Vec<SlideTemplateDto>>> {
+    let (_, perms) = crate::access::member_perms(&pool, user.id, workspace_id).await?.ok_or(ApiError::NotFound)?;
+    if perms.docs < crate::access::level::EDIT {
+        return Ok(Json(vec![]));
+    }
+    let rows: Vec<SlideTemplateDto> = sqlx::query_as(
+        "SELECT id, title, icon, slides_count FROM pages WHERE workspace_id = $1 AND is_template AND default_view = 'slides' AND private_to IS NULL ORDER BY title LIMIT 100",
+    )
+    .bind(workspace_id)
+    .fetch_all(&pool)
+    .await?;
+    Ok(Json(rows))
+}
+
+#[derive(Serialize)]
+struct SlideTemplateState {
+    state: Option<String>,
+}
+
+/// État des diapositives d'un modèle (la copie sans donnée personnelle est faite par l'interface). Un modèle est
+/// partagé avec tous ceux qui peuvent créer des documents ; toute autre page répond « introuvable ».
+async fn slide_template_state(State(pool): State<PgPool>, user: AuthUser, Path((workspace_id, page_id)): Path<(Uuid, Uuid)>) -> ApiResult<Json<SlideTemplateState>> {
+    use base64::Engine;
+    let (_, perms) = crate::access::member_perms(&pool, user.id, workspace_id).await?.ok_or(ApiError::NotFound)?;
+    if perms.docs < crate::access::level::EDIT {
+        return Err(ApiError::NotFound);
+    }
+    let row: Option<Option<Vec<u8>>> = sqlx::query_scalar(
+        "SELECT slides_state FROM pages WHERE id = $1 AND workspace_id = $2 AND is_template AND default_view = 'slides' AND private_to IS NULL",
+    )
+    .bind(page_id)
+    .bind(workspace_id)
+    .fetch_optional(&pool)
+    .await?;
+    let state = row.ok_or(ApiError::NotFound)?;
+    Ok(Json(SlideTemplateState { state: state.map(|s| base64::engine::general_purpose::STANDARD.encode(s)) }))
+}
+
 pub fn canvas_routes() -> Router<AppState> {
     Router::new().route("/", get(list_canvases))
 }

@@ -190,6 +190,40 @@ async fn duplicating_a_presentation_copies_its_slides_and_only_presentations(poo
 }
 
 #[sqlx::test]
+async fn a_presentation_marked_as_template_is_shared_with_the_workspace_and_serves_its_state(pool: PgPool) {
+    let w = World::new(pool).await;
+    let pages = format!("/api/workspaces/{}/pages", w.ws);
+    let flag = |page: Uuid| format!("{pages}/{page}");
+    // Seuls les administrateurs marquent un modèle, et seulement une présentation.
+    assert_eq!(w.call(w.ben, "PUT", &flag(w.deck), Some(json!({ "is_template": true }))).await.0, 403);
+    assert_eq!(w.call(w.ana, "PUT", &flag(w.doc), Some(json!({ "is_template": true }))).await.0, 400);
+    let (s, b) = w.call(w.ana, "PUT", &flag(w.deck), Some(json!({ "is_template": true }))).await;
+    assert_eq!((s, b["is_template"].as_bool()), (200, Some(true)), "{b}");
+    // Un membre qui crée des documents le voit et en lit l'état, même sans accès particulier à la page.
+    let (s, list) = w.call(w.ben, "GET", &format!("{pages}/slide-templates"), None).await;
+    assert_eq!((s, list.as_array().map(|a| a.len())), (200, Some(1)), "{list}");
+    let (s, st) = w.call(w.ben, "GET", &format!("{pages}/slide-templates/{}/state", w.deck), None).await;
+    assert_eq!(s, 200, "{st}");
+    assert!(st["state"].as_str().is_some_and(|x| !x.is_empty()));
+    // Une page qui n'est pas un modèle, ou une personne hors de l'espace : introuvable.
+    assert_eq!(w.call(w.ben, "GET", &format!("{pages}/slide-templates/{}/state", w.doc), None).await.0, 404);
+    assert_eq!(w.call(w.zed, "GET", &format!("{pages}/slide-templates"), None).await.0, 404);
+    // Création d'une présentation avec l'état construit par l'interface.
+    let (s, made) = w.call(w.ben, "POST", &pages, Some(json!({ "title": "From template", "default_view": "slides", "slides_state": "AQIDBAU=", "slides_count": 3, "slides_text": "## 1\nHi" }))).await;
+    assert_eq!(s, 201, "{made}");
+    let (state, count, tpl): (Vec<u8>, i32, bool) =
+        sqlx::query_as("SELECT slides_state, slides_count, is_template FROM pages WHERE id = $1").bind(Uuid::parse_str(made["id"].as_str().unwrap()).unwrap()).fetch_one(&w.pool).await.unwrap();
+    assert_eq!((state.as_slice(), count, tpl), (STATE, 3, false), "the copy is a plain presentation");
+    // Un état sur une page de texte est refusé, et ne laisse pas d'effet visible côté liste.
+    assert_eq!(w.call(w.ben, "POST", &pages, Some(json!({ "title": "x", "slides_state": "AQID" }))).await.0, 400);
+    // Démarquer : réservé aux administrateurs aussi.
+    assert_eq!(w.call(w.ben, "PUT", &flag(w.deck), Some(json!({ "is_template": false }))).await.0, 403);
+    assert_eq!(w.call(w.ana, "PUT", &flag(w.deck), Some(json!({ "is_template": false }))).await.0, 200);
+    let (_, list) = w.call(w.ben, "GET", &format!("{pages}/slide-templates"), None).await;
+    assert_eq!(list.as_array().map(|a| a.len()), Some(0));
+}
+
+#[sqlx::test]
 async fn the_first_slide_preview_follows_the_page_access_levels(pool: PgPool) {
     let w = World::new(pool).await;
     let url = format!("/api/workspaces/{}/pages/{}/slides-preview", w.ws, w.deck);

@@ -17,6 +17,13 @@ export default {
       changed: 'Layout changed.', changedAll: 'Layout changed on all slides.',
       kept: { one: '1 element has no place in the new layout. It was kept where it was.', other: '{count} elements have no place in the new layout. They were kept where they were.' },
     },
+    templates: {
+      title: 'New presentation', blank: 'Blank presentation', blankHint: 'One empty slide, the default theme.',
+      provided: 'Ready-made templates', workspace: 'Templates of this workspace', slideCount: { one: '1 slide', other: '{count} slides' },
+      unavailable: 'This template could not be opened.',
+      mark: 'Use as a template', unmark: 'Stop using as a template',
+      marked: 'This presentation is now a template for the whole workspace.', unmarked: 'This presentation is no longer a template.',
+    },
     master: {
       title: 'Number, footer and logo', hint: 'Shown on every slide of the presentation, at the bottom. The number follows the slide order.',
       number: 'Slide number', footer: 'Footer', footerText: 'Footer text', footerPlaceholder: 'Name, date, confidentiality...', logo: 'Logo', logoChoose: 'Choose a logo', logoReplace: 'Replace the logo', logoRemove: 'Remove the logo', logoAlt: 'Logo description',
