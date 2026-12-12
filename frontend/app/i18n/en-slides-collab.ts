@@ -1,5 +1,6 @@
 export default {
   slides: {
+    touch: { menu: 'Element actions' },
     types: { arrow: 'Arrow', icon: 'Icon', table: 'Table', code: 'Code block', math: 'Formula', embed: 'Embed', chart: 'Chart', shape: 'Shape', connector: 'Connector' },
     chart: {
       button: 'Chart', add: 'Add a chart', title: 'Chart', edit: 'Edit the chart data', save: 'Save', type: 'Chart type',

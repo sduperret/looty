@@ -1,5 +1,6 @@
 export default {
   slides: {
+    touch: { menu: 'Actions sur l\'élément' },
     types: { arrow: 'Flèche', icon: 'Icône', table: 'Tableau', code: 'Bloc de code', math: 'Formule', embed: 'Intégration', chart: 'Graphique', shape: 'Forme', connector: 'Connecteur' },
     chart: {
       button: 'Graphique', add: 'Ajouter un graphique', title: 'Graphique', edit: 'Modifier les données du graphique', save: 'Enregistrer', type: 'Type de graphique',

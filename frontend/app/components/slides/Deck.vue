@@ -22,6 +22,7 @@ import {
 import { CLIP_MIME, clipImageSources, copyElements, copySlides, decodeClip, encodeClip, pasteElements, pasteSlides, remapImages, type ClipPayload } from '~/slides/clipboard'
 import { shouldReloadOnce } from '~/slides/reloadGuard'
 import { keyAction, nextElementId, nudgeOf } from '~/slides/keyboard'
+import { LONG_PRESS_MS, handleSizePx, movedTooFar } from '~/slides/touch'
 import { SIDES, nearestSide, sidePoint, type Side } from '~/slides/connectors'
 import { SHAPE_SIZE, type ShapeKind } from '~/slides/shapes'
 import { addNeighbour, autoLayout, createDiagram, isNode } from '~/slides/diagramModel'
@@ -385,6 +386,7 @@ const touches = new Map<number, { x: number; y: number }>()
 let gesture: { dist: number; zoom: number; mid: { x: number; y: number } } | null = null
 const inGesture = () => gesture !== null
 function onTouchDown(e: PointerEvent) {
+  lastPointer.value = e.pointerType
   if (e.pointerType !== 'touch') return
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
   if (touches.size === 2) {
@@ -395,6 +397,7 @@ function onTouchDown(e: PointerEvent) {
     connectPreview.value = null
     guides.value = []
     marqueeRect.value = null
+    cancelPress()
   }
 }
 function onTouchMove(e: PointerEvent) {
@@ -777,7 +780,38 @@ const guides = ref<Guide[]>([])
 const marqueeRect = ref<Rect | null>(null)
 const boxOf = (e: SlideElement): Box => ({ x: e.x, y: e.y, w: e.w, h: e.h, rotation: e.rotation })
 
+// Appui long au doigt sur un élément : menu d'actions (#546). La souris garde son clic droit natif.
+const ctxMenu = ref<{ x: number; y: number } | null>(null)
+let press: { at: { x: number; y: number }; timer: ReturnType<typeof setTimeout> } | null = null
+function startPress(e: PointerEvent) {
+  cancelPress()
+  const at = { x: e.clientX, y: e.clientY }
+  press = {
+    at,
+    timer: setTimeout(() => {
+      press = null
+      if (!sel.value.length || inGesture()) return
+      drag = null
+      guides.value = []
+      undo.stopCapturing()
+      ctxMenu.value = { x: Math.max(0, Math.min(at.x, window.innerWidth - 190)), y: Math.max(0, Math.min(at.y, window.innerHeight - 210)) }
+    }, LONG_PRESS_MS),
+  }
+}
+function cancelPress() {
+  if (press) clearTimeout(press.timer)
+  press = null
+}
+function onFrameContext(e: MouseEvent) {
+  if (lastPointer.value === 'touch') e.preventDefault()
+}
+function ctxDo(fn: () => void) {
+  fn()
+  ctxMenu.value = null
+}
 function onStageDown(e: PointerEvent) {
+  lastPointer.value = e.pointerType
+  ctxMenu.value = null
   if (e.button !== 0 || !curSlide.value) return
   const target = e.target as HTMLElement
   if (target.closest('[data-handle]')) return
@@ -804,6 +838,7 @@ function onStageDown(e: PointerEvent) {
       kind: 'move', start: p, boxes: new Map(moving.map((x) => [x.id, boxOf(x)])),
       others: slide.elements.filter((x) => !sel.value.includes(x.id)).map((x) => rotatedBounds(boxOf(x))), sz: size.value,
     }
+    if (e.pointerType === 'touch') startPress(e)
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   } else {
     const base = e.shiftKey ? sel.value : []
@@ -825,6 +860,7 @@ function onHandleDown(e: PointerEvent, handle: Handle | 'rotate') {
 }
 function onStageMove(e: PointerEvent) {
   if (inGesture()) return
+  if (press && e.pointerType === 'touch' && movedTooFar(press.at, { x: e.clientX, y: e.clientY })) cancelPress()
   const p = toCanvas(e)
   pointer = { x: Math.round(p.x), y: Math.round(p.y) }
   announce()
@@ -866,6 +902,7 @@ function onStageMove(e: PointerEvent) {
   }
 }
 function onStageUp() {
+  cancelPress()
   const d = drag
   drag = null
   if (d?.kind === 'connect') finishConnect(d)
@@ -1153,7 +1190,10 @@ onBeforeUnmount(() => {
 // --- Géométrie de la sélection (repère logique) ---
 const single = computed(() => (selected.value.length === 1 ? selected.value[0]! : null))
 const multiBounds = computed(() => (selected.value.length > 1 ? boundsOf(selected.value.map(boxOf)) : null))
-const handleSize = computed(() => 14 / Math.max(0.1, scale.value))
+// Poignées plus grandes au doigt et au stylet (#546) ; la souris garde sa taille.
+const lastPointer = ref<string | undefined>(undefined)
+const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+const handleSize = computed(() => handleSizePx(lastPointer.value, coarse) / Math.max(0.1, scale.value))
 const hpos = (h: Handle, el: SlideElement) => {
   const x = h.includes('w') ? 0 : h.includes('e') ? el.w : el.w / 2
   const y = h.includes('n') ? 0 : h.includes('s') ? el.h : el.h / 2
@@ -1263,6 +1303,14 @@ defineExpose({ undo: doUndo, redo: doRedo })
         <button type="button" class="tb" :title="t('slides.collab.zoomIn')" :aria-label="t('slides.collab.zoomIn')" data-zoom-in @click="zoomBy(1)"><ZoomIn :size="16" /></button>
         <button type="button" class="tb zoom" :title="t('slides.collab.actualSize')" :aria-label="t('slides.collab.actualSize')" data-zoom-100 @click="setZoom(1)">100%</button>
       </div>
+      <div v-if="ctxMenu" class="ctx-ov" data-touch-menu @pointerdown.self="ctxMenu = null">
+        <div class="ctx" role="menu" :aria-label="t('slides.touch.menu')" :style="{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }">
+          <button type="button" role="menuitem" class="ctx-b" @click="ctxDo(dupSel)">{{ t('slides.duplicate') }}</button>
+          <button type="button" role="menuitem" class="ctx-b" @click="ctxDo(() => onZ('front'))">{{ t('slides.toFront') }}</button>
+          <button type="button" role="menuitem" class="ctx-b" @click="ctxDo(() => onZ('back'))">{{ t('slides.toBack') }}</button>
+          <button type="button" role="menuitem" class="ctx-b" data-touch-delete @click="ctxDo(removeSel)">{{ t('slides.delete') }}</button>
+        </div>
+      </div>
       <p v-if="newer" class="notice" role="status">{{ t('slides.newerFormat') }} <button type="button" class="tb" data-reload @click="reloadPage">{{ t('slides.reload') }}</button></p>
       <p v-else-if="!canEdit" class="notice" role="status">{{ t('slides.readOnly') }}</p>
       <form v-if="altCur && canWrite" class="notice altask" data-alt-prompt role="group" :aria-label="t('slides.imageEdit.altAsk')" @submit.prevent="altDone(true)" @keydown.esc.stop="altDone(false)">
@@ -1276,7 +1324,7 @@ defineExpose({ undo: doUndo, redo: doRedo })
         <p v-else-if="!curSlide" class="empty">{{ t('slides.empty') }}</p>
         <div
           v-if="curSlide" ref="frameEl" class="frame" :style="frameStyle" role="group" tabindex="0" :aria-label="t('slides.canvasLabel', { n: slides.findIndex((s) => s.id === curSlide!.id) + 1 })" :aria-describedby="`kbhint-${pageId}`"
-          @pointerdown="onStageDown" @pointermove="onStageMove" @pointerup="onStageUp" @pointercancel="onStageUp" @pointerleave="onStageLeave" @dblclick="onDouble"
+          @pointerdown="onStageDown" @pointermove="onStageMove" @pointerup="onStageUp" @pointercancel="onStageUp" @pointerleave="onStageLeave" @dblclick="onDouble" @contextmenu="onFrameContext"
         >
           <SlideView ref="view" :doc="ydoc" :slide="curSlide" :size="size" :tick="tick" mode="edit" :editing-id="editingId" :live-ids="liveIds">
             <template #editor="{ el, textStyle }">
@@ -1421,6 +1469,10 @@ defineExpose({ undo: doUndo, redo: doRedo })
 .sel { position: absolute; outline: solid var(--accent); pointer-events: none; }
 .sel.thin { outline-color: var(--accent-text); opacity: 0.7; }
 .sel.multi { outline-style: dashed; }
+.ctx-ov { position: fixed; inset: 0; z-index: 10000; }
+.ctx { position: fixed; min-width: 170px; padding: 4px; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--bg-elevated); box-shadow: var(--shadow-md); display: flex; flex-direction: column; }
+.ctx-b { min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-md); text-align: left; cursor: pointer; }
+.ctx-b:hover, .ctx-b:focus-visible { background: var(--bg-hover); }
 .handle { position: absolute; pointer-events: auto; background: var(--bg-elevated); border: 2px solid var(--accent); border-radius: 3px; box-sizing: border-box; touch-action: none; }
 .handle.rot { border-radius: 50%; cursor: grab; background: var(--accent); }
 .handle.conn { border-radius: 50%; background: var(--bg-elevated); border-color: var(--accent-text); }
