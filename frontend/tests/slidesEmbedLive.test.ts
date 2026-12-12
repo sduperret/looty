@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as Y from 'yjs'
 import {
-  calendarRange, cleanEmbedProps, embedKind, embedLink, embedLive, embedText, liveSource, readPeriod,
+  LIVE_REFRESH_MS, calendarRange, cleanEmbedProps, embedKind, embedLink, embedLive, embedText, liveSource, readPeriod,
 } from '../app/slides/embed.ts'
 import { agendaView, boardView, mainNotebook, notebookCells, AGENDA_MAX_ITEMS, BOARD_MAX_COLUMNS, BOARD_MAX_TASKS, NOTEBOOK_MAX_CELLS } from '../app/slides/liveData.ts'
 import { copyElements, decodeClip, encodeClip, pasteElements } from '../app/slides/clipboard.ts'
@@ -52,6 +52,10 @@ test('the calendar period defaults to the next 7 days and only accepts week or m
   assert.equal(readPeriod('month'), 'month')
   assert.equal(embedLive({ kind: 'calendar', ws: WS, period: 'month' })!.kind, 'calendar')
   assert.deepEqual(embedLive({ kind: 'calendar', ws: WS, period: 'decade' }), { kind: 'calendar', ws: WS, period: 'week' })
+})
+
+test('live refresh: every 30 s', () => {
+  assert.equal(LIVE_REFRESH_MS, 30_000)
 })
 
 test('calendar range: 7 days from today, or the calendar month', () => {

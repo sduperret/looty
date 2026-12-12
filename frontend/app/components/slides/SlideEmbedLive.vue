@@ -4,12 +4,12 @@ import { useQuery } from '@tanstack/vue-query'
 import { CalendarDays, SquareKanban, NotebookText, Lock, Check } from 'lucide-vue-next'
 import { api } from '~/composables/api'
 import { useI18n } from '~/composables/useI18n'
-import { calendarRange, liveSource, livePath, type LiveRef } from '~/slides/embed'
+import { LIVE_REFRESH_MS, calendarRange, liveSource, livePath, type LiveRef } from '~/slides/embed'
 import { agendaView, boardView, mainNotebook, notebookCells } from '~/slides/liveData'
 
 /**
  * Élément vivant en lecture seule (#541) : tableau de tâches, calendrier ou notebook de l'espace.
- * Aperçu statique relu à chaque affichage de la diapositive (éditeur, présentation), avec les droits de la personne
+ * Aperçu en direct, relu toutes les 30 s tant que la diapositive est affichée (éditeur, présentation), avec les droits de la personne
  * qui regarde : sans accès (403/404, élément supprimé) ou sans compte (lien public), un cadre neutre « Pas d'accès »,
  * jamais le contenu. Rien n'est écrit dans la présentation ; les miniatures et exports n'utilisent pas ce composant.
  * En présentation, un clic ouvre l'élément dans un nouvel onglet.
@@ -39,8 +39,12 @@ const { data, isError, isPending } = useQuery({
   },
   enabled: computed(() => source.value.type !== 'none'),
   retry: false,
-  staleTime: 30_000,
-  refetchOnWindowFocus: false,
+  // Données en direct : relues toutes les 30 s tant que la diapositive est affichée (TanStack suspend le rafraîchissement
+  // onglet masqué et l'arrête au démontage), et au retour sur l'onglet. Lecture seule, droits de la personne qui regarde.
+  refetchInterval: LIVE_REFRESH_MS,
+  refetchIntervalInBackground: false,
+  refetchOnWindowFocus: true,
+  staleTime: 5_000,
 })
 const denied = computed(() => source.value.type === 'none' || isError.value)
 

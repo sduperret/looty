@@ -27,7 +27,7 @@ export default {
         tasks: 'Tableau de tâches', calendar: 'Calendrier', notebook: 'Notebook', thisMonth: 'Ce mois-ci', next7: 'Les 7 prochains jours',
         taskCount: { one: '1 tâche', other: '{count} tâches' }, more: { one: '+1 autre', other: '+{count} autres' }, moreColumns: { one: '+1 autre colonne', other: '+{count} autres colonnes' },
         allDay: 'Journée', noEvents: 'Rien de prévu sur cette période.', emptyNotebook: 'Ce notebook n’a aucune cellule à montrer.',
-        hint: 'Vue en lecture seule, lue à l’affichage de la diapositive avec les droits de la personne qui regarde. Rien n’est enregistré dans la présentation hormis la référence.',
+        hint: 'Vue en direct en lecture seule, rafraîchie tant que la diapositive est affichée, avec les droits de la personne qui regarde. Rien n’est enregistré dans la présentation hormis la référence.',
         boards: 'Tableaux de tâches', notebooks: 'Notebooks', noBoards: 'Aucun tableau de tâches disponible.', noNotebooks: 'Aucun notebook disponible.',
         period: 'Période', addCalendar: 'Ajouter le calendrier',
       },

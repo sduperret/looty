@@ -73,6 +73,9 @@ export type LiveRef =
   | { kind: 'calendar'; ws: string; period: CalendarPeriod }
   | { kind: 'notebook'; ws: string; pageId: string }
 
+/** Rafraîchissement des données d'un élément vivant affiché (éditeur, présentation) : toutes les 30 s, suspendu onglet masqué. */
+export const LIVE_REFRESH_MS = 30_000
+
 export const isLiveKind = (k: unknown): k is LiveKind => k === 'tasks' || k === 'calendar' || k === 'notebook'
 
 /** Période lue d'une propriété : toute valeur inconnue (autre version, autre client) retombe sur la valeur par défaut. */

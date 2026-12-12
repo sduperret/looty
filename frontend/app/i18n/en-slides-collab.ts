@@ -27,7 +27,7 @@ export default {
         tasks: 'Task board', calendar: 'Calendar', notebook: 'Notebook', thisMonth: 'This month', next7: 'Next 7 days',
         taskCount: { one: '1 task', other: '{count} tasks' }, more: { one: '+1 more', other: '+{count} more' }, moreColumns: { one: '+1 more column', other: '+{count} more columns' },
         allDay: 'All day', noEvents: 'Nothing planned in this period.', emptyNotebook: 'This notebook has no cells to show.',
-        hint: 'A read-only view, read when the slide is shown with the rights of whoever is looking. Nothing is saved in the presentation except the link.',
+        hint: 'A live read-only view, refreshed while the slide is shown, with the rights of whoever is looking. Nothing is saved in the presentation except the link.',
         boards: 'Task boards', notebooks: 'Notebooks', noBoards: 'No task board available.', noNotebooks: 'No notebook available.',
         period: 'Period', addCalendar: 'Add the calendar',
       },
