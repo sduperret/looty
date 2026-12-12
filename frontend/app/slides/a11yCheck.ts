@@ -2,6 +2,7 @@ import type * as Y from 'yjs'
 import { fragmentText, readSource, readTable, textOf, type Slide, type SlideElement } from './model.ts'
 import { chartLabel } from './chart.ts'
 import { slideColor } from './render.ts'
+import { boxFill, isBoxed } from './textBoxStyle.ts'
 
 /**
  * Vérificateur d'accessibilité et de lisibilité (ADR 0023, issue #306) : règles locales et pures,
@@ -93,6 +94,8 @@ const CONTENT: ReadonlySet<string> = new Set(['text', 'image', 'embed', 'chart',
 
 /** Fond réel d'un texte : la forme pleine la plus haute qui le couvre en son centre, sinon l'arrière-plan. */
 function backgroundOf(e: SlideElement, els: readonly SlideElement[], slide: Slide, color: (c: string) => RGB | null): RGB | null {
+  // Une zone de texte en boîte (nœud de diagramme, #537) a son propre fond.
+  if (e.type === 'text' && isBoxed(e.props)) { const own = boxFill(e.props); if (own !== 'transparent') return color(own) }
   const cx = e.x + e.w / 2
   const cy = e.y + e.h / 2
   for (let i = els.length - 1; i >= 0; i--) {

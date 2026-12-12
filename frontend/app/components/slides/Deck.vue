@@ -3,7 +3,7 @@ import * as Y from 'yjs'
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import type { Editor as TEditor } from '@tiptap/vue-3'
 import {
-  Circle, ChartColumn, Code, ChevronDown, Hexagon, Spline, Clapperboard, ChevronRight, ChevronUp, Copy, FolderPlus, Grid3x3, Image as ImageIcon, LayoutTemplate, MessageSquare, MessageSquarePlus, Minus, MoveRight, Pencil, Plus, Redo2, Shapes, Sigma, Square, Table as TableIcon, Trash2, Type, Undo2, X, ZoomIn, ZoomOut,
+  Circle, ChartColumn, Code, ChevronDown, Hexagon, Network, Spline, Workflow, Clapperboard, ChevronRight, ChevronUp, Copy, FolderPlus, Grid3x3, Image as ImageIcon, LayoutTemplate, MessageSquare, MessageSquarePlus, Minus, MoveRight, Pencil, Plus, Redo2, Shapes, Sigma, Square, Table as TableIcon, Trash2, Type, Undo2, X, ZoomIn, ZoomOut,
 } from 'lucide-vue-next'
 import { useDebounceFn, useLocalStorage } from '@vueuse/core'
 import { socketBase } from '~/composables/useRealtime'
@@ -24,6 +24,8 @@ import { shouldReloadOnce } from '~/slides/reloadGuard'
 import { keyAction, nextElementId, nudgeOf } from '~/slides/keyboard'
 import { SIDES, nearestSide, sidePoint, type Side } from '~/slides/connectors'
 import { SHAPE_SIZE, type ShapeKind } from '~/slides/shapes'
+import { addNeighbour, autoLayout, createDiagram, isNode } from '~/slides/diagramModel'
+import type { DiagramKind } from '~/slides/diagram'
 import { anchorCounts, anchorTarget, elementAnchor, parseAnchor, slideAnchor } from '~/slides/comments'
 import { GRID, midpoint, distance, pinchZoom, snapMove, snapRect, stepZoom, wheelZoom, clampZoom } from '~/slides/view'
 import type { AlignMode } from '~/slides/geometry'
@@ -522,6 +524,25 @@ const addArrow = () => insert({ type: 'arrow', ...place(600, 64), props: { strok
 /** Bibliothèque de formes (#500) : la forme choisie est posée au centre de la diapositive. */
 const shapeOpen = ref(false)
 const addShape = (kind: ShapeKind) => insert({ type: 'shape', ...place(SHAPE_SIZE[kind].w, SHAPE_SIZE[kind].h), props: { kind, fill: 'indigo', stroke: 'none', strokeWidth: 0 } })
+/** Diagrammes (#537) : trois nœuds reliés au centre de la diapositive, puis ajout de voisins et disposition automatique. */
+function addDiagram(kind: DiagramKind) {
+  if (!canWrite.value || !curSlide.value) return
+  undo.stopCapturing()
+  const ids = createDiagram(ydoc, curSlide.value.id, kind, { x: size.value.w / 2, y: size.value.h / 2 }, [t('slides.diagram.start'), t('slides.diagram.stepA'), t('slides.diagram.stepB')])
+  undo.stopCapturing()
+  if (ids) sel.value = [ids[0]!]
+  else toastLimit()
+}
+function diagramOp(op: 'child' | 'sibling' | 'layout' | 'tree' | 'flow') {
+  const node = single.value
+  if (!canWrite.value || !curSlide.value || !isNode(node)) return
+  undo.stopCapturing()
+  if (op === 'child' || op === 'sibling') {
+    const id = addNeighbour(ydoc, curSlide.value.id, node.id, op, t('slides.diagram.newNode'))
+    if (id) { sel.value = [id]; editingId.value = id } else toastLimit()
+  } else autoLayout(ydoc, curSlide.value.id, node.id, op === 'layout' ? undefined : op)
+  undo.stopCapturing()
+}
 /** Deux éléments sélectionnés (hors connecteurs) peuvent être reliés. */
 const canConnect = computed(() => selected.value.length === 2 && selected.value.every((e) => e.type !== 'connector'))
 function connectSel() {
@@ -1089,6 +1110,8 @@ defineExpose({ undo: doUndo, redo: doRedo })
         <button type="button" class="tb" :title="t('slides.addLine')" :aria-label="t('slides.addLine')" @click="addLine"><Minus :size="16" /></button>
         <button type="button" class="tb" :title="t('slides.collab.addArrow')" :aria-label="t('slides.collab.addArrow')" data-add-arrow @click="addArrow"><MoveRight :size="16" /></button>
         <button type="button" class="tb" :title="t('slides.shapes.add')" :aria-label="t('slides.shapes.add')" data-add-shape aria-haspopup="dialog" @click="shapeOpen = true"><Hexagon :size="16" /></button>
+        <button type="button" class="tb" :title="t('slides.diagram.addTree')" :aria-label="t('slides.diagram.addTree')" data-add-diagram="tree" @click="addDiagram('tree')"><Network :size="16" /></button>
+        <button type="button" class="tb" :title="t('slides.diagram.addFlow')" :aria-label="t('slides.diagram.addFlow')" data-add-diagram="flow" @click="addDiagram('flow')"><Workflow :size="16" /></button>
         <button type="button" class="tb" :title="canConnect ? t('slides.connector.add') : t('slides.connector.addNeed')" :aria-label="t('slides.connector.add')" :disabled="!canConnect" data-add-connector @click="connectSel"><Spline :size="16" /></button>
         <button type="button" class="tb" :title="t('slides.collab.addIcon')" :aria-label="t('slides.collab.addIcon')" data-add-icon @click="iconOpen = true"><Shapes :size="16" /></button>
         <button type="button" class="tb" :title="t('slides.blocks.addTable')" :aria-label="t('slides.blocks.addTable')" data-add-table @click="addTable"><TableIcon :size="16" /></button>
@@ -1124,7 +1147,7 @@ defineExpose({ undo: doUndo, redo: doRedo })
             <template #editor="{ el, textStyle }">
               <TextEdit
                 v-if="frag(el.id)" :key="`${el.id}:${el.id === editingId ? 'w' : 'r'}:${fragKey(frag(el.id))}`" :fragment="frag(el.id)!" :provider="provider" :user="user" :readonly="el.id !== editingId"
-                :text-style="{ ...textStyle, ...textStyleOf(el) }" @done="endEdit" @editor="textEditor = $event"
+                :text-style="{ ...textStyle, ...textStyleOf(el) }" :fit="el.props.fit === true" :size="typeof el.props.fontSize === 'number' ? el.props.fontSize : 48" @done="endEdit" @editor="textEditor = $event"
               />
             </template>
             <template #edit="{ el }">
@@ -1182,7 +1205,7 @@ defineExpose({ undo: doUndo, redo: doRedo })
 
     <Inspector
       v-if="curSlide" :slide="curSlide" :selected="selected" :can-write="canWrite" :text-editor="editingId ? textEditor : null"
-      :theme="deckTheme" @theme="onTheme" @patch="patchSel" @patch-images="patchImages" @background="onBackground" @z="onZ" @align="onAlign" @distribute="onDistribute" @group="onGroup" @ungroup="onUngroup" @duplicate="dupSel" @delete="removeSel" @table="onTable" @chart="openChart(single?.id ?? null)" @crop="startCrop" @replace="replaceOpen = true"
+      :theme="deckTheme" @theme="onTheme" @patch="patchSel" @patch-images="patchImages" @background="onBackground" @z="onZ" @align="onAlign" @distribute="onDistribute" @group="onGroup" @ungroup="onUngroup" @duplicate="dupSel" @delete="removeSel" @table="onTable" @chart="openChart(single?.id ?? null)" @diagram="diagramOp" @crop="startCrop" @replace="replaceOpen = true"
     >
       <MasterPanel :doc="ydoc" :slide="curSlide" :tick="tick" :can-write="canWrite" :size="size" @layout="onLayout" @reset="onResetLayout" />
       <PresentPanel :doc="ydoc" :slide="curSlide" :selected="selected" :tick="tick" :can-write="canWrite" />

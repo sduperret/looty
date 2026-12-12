@@ -406,6 +406,10 @@ _Avoid_: diapo maîtresse, modèle
 Ligne d'une *diapositive* dont chaque bout est accroché à un *élément de diapositive* et qui le suit quand il bouge ou change de taille. Si l'élément relié disparaît, le bout reste en place, libre. Ne pas confondre avec une flèche libre, simple ligne posée sans lien avec les éléments.
 _Avoid_: lien, trait de liaison
 
+**Diagramme**:
+Ensemble de cases (des zones de texte avec fond et bordure) reliées par des *connecteurs* sur une *diapositive* : organigramme (arbre de haut en bas) ou schéma de flux (colonnes de gauche à droite). Ce n'est pas un élément à part : chaque case et chaque trait restent des *éléments de diapositive* ordinaires. La disposition automatique les replace en une seule annulation.
+_Avoid_: schéma (trop vague), graphe
+
 **Graphique**:
 *Élément de diapositive* dessiné à partir d'un petit tableau de données (barres, lignes, secteurs…). Il se met à jour quand les données changent.
 _Avoid_: chart
