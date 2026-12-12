@@ -10,6 +10,7 @@ import { toast, dismissToast } from '~/composables/useToast'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { pickPresenter, type Presenter } from '~/slides/presentSync'
 import { useI18n } from '~/composables/useI18n'
+import { isDesktop } from '~/composables/useDesktop'
 import { printReady } from '~/slides/printReady'
 import PresentShow from './PresentShow.vue'
 import PresentPrint from './PresentPrint.vue'
@@ -49,10 +50,28 @@ function readPresenter() {
 props.provider.on('awarenessUpdate', readPresenter)
 onBeforeUnmount(() => props.provider.off('awarenessUpdate', readPresenter))
 
-function start(withPresenter = false, following = false) {
+// Application de bureau : le public s'ouvre en plein écran sur le second écran, la vue présentateur sur
+// le premier (fenêtres natives ; les popups du navigateur n'y existent pas). Un seul écran : repli sur
+// le diaporama en place + vue présentateur en fenêtre, avec un message.
+async function startDesktop(): Promise<boolean> {
+  try {
+    const r = await fetch('/__looty/present/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ audience: `${base.value}?win=second`, presenter: `${presenterUrl.value}&win=second` }) })
+    if (!r.ok) return false
+    const { dual } = await r.json() as { dual: boolean }
+    toast(t(dual ? 'present.secondScreen' : 'present.oneScreen'), { duration: 6000 })
+    return dual
+  } catch { return false }
+}
+
+async function start(withPresenter = false, following = false) {
   startId.value = props.currentId
   follow.value = following
-  if (withPresenter) window.open(presenterUrl.value, 'looty-presenter', 'popup,width=1200,height=800')
+  if (withPresenter) {
+    if (isDesktop) {
+      // Public sur le second écran : rien à afficher ici (la page reste l'éditeur).
+      if (await startDesktop()) return
+    } else window.open(presenterUrl.value, 'looty-presenter', 'popup,width=1200,height=800')
+  }
   open.value = true
 }
 
