@@ -2,9 +2,11 @@
 import type * as Y from 'yjs'
 import type { HocuspocusProvider } from '@hocuspocus/provider'
 import { useQueryClient } from '@tanstack/vue-query'
-import { Download, FileCode2, FileImage, FileText, FileUp, Images, MonitorPlay, Play, Printer, Radio } from 'lucide-vue-next'
+import { Download, FileCode2, FileImage, FileText, FileUp, Images, MonitorPlay, Play, Presentation, Printer, Radio } from 'lucide-vue-next'
 import { MAX_SLIDES, isNewerThanClient, slideIds, slidesOf } from '~/slides/model'
 import { loadDeckFonts } from '~/slides/fontLoader'
+import type { ConversionReport } from '~/slides/interchange'
+import ConversionReportDialog from './ConversionReport.vue'
 import { deckToMarkdown, hasTruncation, importMarkdown, type ImportReport } from '~/slides/markdown'
 import { toast, dismissToast } from '~/composables/useToast'
 import type { MenuItem } from '~/components/ui/Menu.vue'
@@ -30,6 +32,9 @@ const printing = ref(false)
 const menuOpen = ref(false)
 const busy = ref(false)
 const fileEl = ref<HTMLInputElement | null>(null)
+const pptxEl = ref<HTMLInputElement | null>(null)
+const report = ref<ConversionReport | null>(null)
+const reportOpen = ref(false)
 const appContext = getCurrentInstance()!.appContext
 const queryClient = useQueryClient()
 const deckTitle = () => queryClient.getQueryData<{ title?: string }>(['page', props.pageId])?.title || t('slides.untitled')
@@ -96,6 +101,42 @@ const exportMd = () => run(async () => {
   return { blob: new Blob([deckToMarkdown(props.doc)], { type: 'text/markdown;charset=utf-8' }), filename: `${fileSlug(deckTitle())}.md`, warnings: [] }
 })
 
+// PowerPoint (issues #498 et #499) : tout se fait dans le navigateur, les convertisseurs sont chargés à la demande.
+function showReport(r: ConversionReport) {
+  report.value = r
+  reportOpen.value = true
+}
+const exportPptx = () => run(async () => {
+  const [{ exportPptx: build, PPTX_MIME }, { fetchSlideImage }, { fileSlug }] = await Promise.all([import('~/slides/pptx'), import('~/slides/pptxBrowser'), import('~/slides/exportImage')])
+  const { bytes, report: r } = await build(props.doc, deckTitle(), fetchSlideImage)
+  if (r.issues.length) toast(t('present.convert.exportIntro', { count: r.slides }), { duration: 10000, action: { label: t('present.convert.seeReport'), run: () => showReport(r) } })
+  return { blob: new Blob([bytes as BlobPart], { type: PPTX_MIME }), filename: `${fileSlug(deckTitle())}.pptx`, warnings: [] }
+})
+const MAX_PPTX_BYTES = 50 * 1024 * 1024
+async function onImportPptx(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || busy.value) return
+  if (file.size > MAX_PPTX_BYTES) { toast.error(t('present.convert.errors.tooBig')); return }
+  if (isNewerThanClient(props.doc)) { toast.error(t('slides.newerFormat')); return }
+  busy.value = true
+  const id = toast(t('present.convert.importing'), { duration: 0 })
+  try {
+    const [{ importPptx }, { uploadSlideImage }] = await Promise.all([import('~/slides/pptx'), import('~/slides/pptxBrowser')])
+    const r = await importPptx(props.doc, new Uint8Array(await file.arrayBuffer()), uploadSlideImage, deckTitle())
+    dismissToast(id)
+    toast.success(t('present.convert.importDone', { count: r.slides }))
+    if (r.issues.length) showReport(r)
+  } catch (err) {
+    dismissToast(id)
+    const { ConvertError } = await import('~/slides/interchange')
+    toast.error(err instanceof ConvertError ? t(`present.convert.errors.${err.code}`) : t('present.export.importFailed'))
+  } finally {
+    busy.value = false
+  }
+}
+
 const MAX_IMPORT_BYTES = 1024 * 1024
 function limitsMessage(r: ImportReport): string {
   const parts: string[] = []
@@ -127,10 +168,12 @@ const exportItems = computed<MenuItem[]>(() => [
   { label: t('present.export.svgAll'), icon: Images, onSelect: () => images('svg', true) },
   { label: t('present.export.markdown'), icon: FileText, onSelect: exportMd },
   { label: t('present.export.html'), icon: FileCode2, onSelect: exportHtml },
+  { label: t('present.export.pptx'), icon: Presentation, onSelect: exportPptx },
   { label: t('present.export.print'), icon: Printer, onSelect: () => print(false) },
   { label: t('present.export.printNotes'), icon: Printer, onSelect: () => print(true) },
   { divider: true },
   { label: t('present.export.importOutline'), icon: FileUp, disabled: !props.canEdit, onSelect: () => fileEl.value?.click() },
+  { label: t('present.export.importPptx'), icon: FileUp, disabled: !props.canEdit, onSelect: () => pptxEl.value?.click() },
 ])
 
 function beforePrint() { printing.value = true }
@@ -147,11 +190,13 @@ onBeforeUnmount(() => { window.removeEventListener('beforeprint', beforePrint); 
       <button type="button" class="pb" data-export-menu :disabled="!hasSlides || busy" :title="t('present.export.menu')" :aria-label="t('present.export.menu')" aria-haspopup="menu" :aria-expanded="menuOpen"><Download :size="15" /><span>{{ t('present.export.menu') }}</span></button>
     </UiMenu>
     <input ref="fileEl" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden data-import-outline @change="onImportFile" />
+    <input ref="pptxEl" type="file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden data-import-pptx @change="onImportPptx" />
     <button type="button" class="pb" :disabled="!hasSlides" :title="t('present.print')" :aria-label="t('present.print')" @click="print(false)"><Printer :size="15" /></button>
     <span v-if="presenter && !open" class="pf" role="status">
       <Radio :size="14" /> {{ t('present.presenting', { name: presenter.name }) }}
       <button type="button" class="pb" data-present-follow @click="start(false, true)">{{ t('present.follow') }}</button>
     </span>
+    <ConversionReportDialog v-model:open="reportOpen" :report="report" />
     <Teleport to="body">
       <PresentShow v-if="open" :doc="doc" :page-id="pageId" :provider="provider" :can-share="canEdit" :start-slide-id="startId" :start-following="follow" :presenter-url="presenterUrl" @close="open = false" />
       <PresentPrint v-if="printing" :doc="doc" :notes="printNotes" />
