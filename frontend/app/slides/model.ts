@@ -29,6 +29,8 @@ export const MAX_TABLE_ROWS = 40
 export const MAX_TABLE_COLS = 12
 export const MAX_CELL_TEXT = 500
 export const LOCAL = 'looty-slides-local'
+/** Clés `meta` de la maîtresse (numéro, pied de page, logo : #531, additives, voir slides/master.ts). */
+export const MASTER_META_KEYS = ['masterNumber', 'masterFooter', 'masterFooterText', 'masterLogo', 'masterLogoSrc', 'masterLogoAlt'] as const
 /**
  * Identifiant de la première diapositive d'un document neuf : le même pour tout le monde (et pour le
  * serveur de collaboration, qui initialise les documents vides). Deux personnes qui ouvrent une
@@ -63,6 +65,10 @@ export interface Slide {
   notes: string
   /** Titre de la section qui commence à cette diapositive (vide : elle continue la précédente). */
   section: string
+  /** Éléments de maîtresse masqués sur cette diapositive (numéro, pied de page, logo : #531). */
+  hideNumber: boolean
+  hideFooter: boolean
+  hideLogo: boolean
   elements: SlideElement[]
 }
 
@@ -128,7 +134,8 @@ export function readSlide(doc: Y.Doc, id: string): Slide | null {
   const notes = s.get('notes')
   return {
     id, pos: num(s.get('pos')), layout: str(s.get('layout'), 'blank'), background: str(s.get('background'), 'default'),
-    notes: notes instanceof Y.Text ? notes.toString() : str(notes), section: str(s.get('section')), elements: liveConnectors(elements),
+    notes: notes instanceof Y.Text ? notes.toString() : str(notes), section: str(s.get('section')),
+    hideNumber: s.get('hideNumber') === true, hideFooter: s.get('hideFooter') === true, hideLogo: s.get('hideLogo') === true, elements: liveConnectors(elements),
   }
 }
 
@@ -277,6 +284,7 @@ export function duplicateSlide(doc: Y.Doc, id: string): string | null {
     s.set('pos', pos)
     s.set('layout', str(src.get('layout'), 'blank'))
     s.set('background', str(src.get('background'), 'default'))
+    for (const k of ['hideNumber', 'hideFooter', 'hideLogo']) if (src.get(k) === true) s.set(k, true)
     const notes = new Y.Text()
     s.set('notes', notes)
     const sn = src.get('notes')
@@ -393,6 +401,13 @@ function writePatch(m: Y.Map<any>, patch: ElementPatch, raw = false): void {
       const old = readElement(m)
       const free = moveFreeEnds(old, { x: patch.x ?? old.x, y: patch.y ?? old.y, w: patch.w ?? old.w, h: patch.h ?? old.h })
       patch.props = { ...free, ...patch.props }
+    }
+  }
+  // Un espace réservé déplacé ou redimensionné à la main garde sa boîte : il ne suit plus la disposition (#529).
+  if (!raw && ['x', 'y', 'w', 'h', 'rotation'].some((k) => (patch as Record<string, unknown>)[k] !== undefined && (patch as Record<string, unknown>)[k] !== m.get(k))) {
+    const cur = m.get('props')
+    if (cur instanceof Y.Map && typeof cur.get('placeholder') === 'string' && cur.get('placeholder') && cur.get('placeholderDetached') !== true && patch.props?.placeholderDetached === undefined) {
+      patch = { ...patch, props: { ...patch.props, placeholderDetached: true } }
     }
   }
   for (const [k, v] of Object.entries(patch)) {
@@ -838,7 +853,7 @@ export function slideSignature(doc: Y.Doc, slideId: string): string {
   const s = readSlide(doc, slideId)
   if (!s) return ''
   return JSON.stringify([
-    s.layout, s.background, s.notes, s.section,
+    s.layout, s.background, s.notes, s.section, s.hideNumber, s.hideFooter, s.hideLogo,
     s.elements.map((e) => [
       e.id, e.type, e.x, e.y, e.w, e.h, e.rotation, e.z, e.locked, e.groupId, e.alt,
       Object.entries(e.props).sort(([a], [b]) => (a < b ? -1 : 1)),
@@ -897,7 +912,8 @@ export function restoreFrom(doc: Y.Doc, snapshot: Y.Doc): boolean {
     })
     const meta = metaOf(doc)
     const sm = metaOf(snapshot)
-    for (const k of ['width', 'height', 'theme', 'themeMode']) if (sm.has(k) && meta.get(k) !== sm.get(k)) meta.set(k, sm.get(k))
+    for (const k of ['width', 'height', 'theme', 'themeMode', ...MASTER_META_KEYS]) if (sm.has(k) && meta.get(k) !== sm.get(k)) meta.set(k, sm.get(k))
+    for (const k of MASTER_META_KEYS) if (!sm.has(k) && meta.has(k)) meta.delete(k)
     // Une version d'avant les thèmes n'en avait pas : on n'en invente pas, la présentation suit de nouveau l'application.
     if (!sm.has('theme') && meta.has('theme')) meta.delete('theme')
     // Une version sans aucune diapositive : on garde au moins une diapositive vide.

@@ -111,7 +111,8 @@ export function checkSlide(doc: Y.Doc, slide: Slide, opts: A11yOptions = {}): A1
   const warn = (elementId: string, rule: A11yRule, severity: A11ySeverity, params: A11yWarning['params'] = {}) => out.push({ slideId: slide.id, elementId, rule, severity, params })
   const resolve = opts.resolve ?? ((c: string) => c)
   const color = (css: string) => parseColor(resolve(css))
-  const els = slide.elements // ordre du DOM = ordre de lecture des lecteurs d'écran (du fond vers le dessus)
+  // Un espace réservé image resté vide n'est pas du contenu (#529) ; un texte réservé vide est ignoré plus bas.
+  const els = slide.elements.filter((e) => !(e.type === 'image' && e.props.placeholder && !e.props.src)) // ordre du DOM = ordre de lecture des lecteurs d'écran (du fond vers le dessus)
   const text = new Map<string, string>()
   for (const e of els) text.set(e.id, contentOf(doc, slide.id, e))
 
@@ -138,7 +139,7 @@ export function checkSlide(doc: Y.Doc, slide: Slide, opts: A11yOptions = {}): A1
     if (e.type === 'image' && (!e.alt.trim() || FILE_NAME.test(e.alt.trim()))) warn(e.id, 'imageAlt', 'error', { alt: e.alt.trim() })
     if (e.type === 'embed' && e.props.kind === 'video' && !e.alt.trim()) warn(e.id, 'embedTitle', 'error')
     if (e.type === 'chart' && !chartLabel(e)) warn(e.id, 'chartTitle', 'error')
-    if (e.type === 'text' && !t) { warn(e.id, 'emptyText', 'warning'); continue }
+    if (e.type === 'text' && !t) { if (!e.props.placeholder) warn(e.id, 'emptyText', 'warning'); continue }
     if (!t || !(e.type in DEFAULT_FONT)) continue
     const size = fontOf(e, DEFAULT_FONT[e.type]!)
     if (size < MIN_FONT) warn(e.id, 'smallText', 'warning', { size: Math.round(size), min: MIN_FONT })
