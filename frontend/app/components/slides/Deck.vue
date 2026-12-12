@@ -1036,7 +1036,7 @@ defineExpose({ undo: doUndo, redo: doRedo })
         <button type="button" class="rb primary" data-new-slide @click="addSlide"><Plus :size="15" /> {{ t('slides.newSlide') }}</button>
         <UiPopover v-model:open="layoutMenuOpen" :width="360" placement="bottom-start">
           <template #trigger>
-            <button type="button" class="rb" :title="t('slides.layouts.newWith')" :aria-label="t('slides.layouts.newWith')" aria-haspopup="dialog" :aria-expanded="layoutMenuOpen" data-new-slide-layout><LayoutTemplate :size="15" /></button>
+            <UiTooltip :text="t('slides.layouts.newWith')"><button type="button" class="rb" :aria-label="t('slides.layouts.newWith')" aria-haspopup="dialog" :aria-expanded="layoutMenuOpen" data-new-slide-layout><LayoutTemplate :size="15" /></button></UiTooltip>
           </template>
           <LayoutGrid :size="size" @pick="addSlideWithLayout" />
         </UiPopover>
