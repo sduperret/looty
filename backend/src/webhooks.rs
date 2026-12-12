@@ -32,7 +32,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
 /// Événements qu'un webhook peut recevoir.
-pub const EVENTS: &[&str] = &["task.created", "task.updated", "task.completed", "page.updated", "event.created", "announcement.published"];
+pub const EVENTS: &[&str] = &["task.created", "task.updated", "task.completed", "page.updated", "event.created", "announcement.published", "slides.created", "slides.updated", "slides.deleted"];
 const MAX_HOOKS: i64 = 20;
 const MAX_PENDING: i64 = 1000;
 /// Délais avant la nouvelle tentative, après la 1re, 2e… livraison ratée (donc 6 tentatives au plus).

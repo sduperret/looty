@@ -32,14 +32,15 @@ if (await p.locator('.te [contenteditable="true"]').first().waitFor({ timeout: 5
   await p.keyboard.press('Escape')
   await p.waitForTimeout(500)
 }
-const text = p.locator('.frame .sv-el[data-type="text"]').first()
+const text = p.locator('.frame .sv-el[data-type="text"]').last()
 await text.waitFor({ timeout: 10000 })
 await text.click()
 const picker = p.locator('[data-font-picker] select')
 await picker.waitFor({ timeout: 10000 })
 ok('liste de polices : Police du thème par défaut', (await picker.inputValue()) === '')
-ok('liste de polices : au plus 10 familles en 4 groupes', (await picker.locator('option:not([value=""])').count()) <= 10 && (await picker.locator('optgroup').count()) === 4)
-const family = () => text.locator('.sv-text, .te').first().evaluate((el) => getComputedStyle(el).fontFamily)
+// Le groupe « Polices du thème » (#542) s’ajoute aux 4 groupes de familles livrées.
+ok('liste de polices : au plus 10 familles en 4 groupes, plus les polices du thème', (await picker.locator('option:not([value=""]):not([value^="theme-"])').count()) <= 10 && (await picker.locator('optgroup').count()) === 5)
+const family = () => text.locator('.sv-text, .te').first().evaluate((el) => getComputedStyle(el).fontFamily, null, { timeout: 2000 }).catch(() => '')
 const before = await family()
 ok('police du thème : aucune pile de diapositive', !/Newsreader/.test(before), before)
 

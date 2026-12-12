@@ -55,6 +55,7 @@ function textState(text) {
 }
 
 const { SLIDES_SCHEMA, slidesId, slidesSummary, initialSlidesState } = require('./slides')
+const { slidesExport } = require('./slidesExport')
 const { isNotebookPath, notebookText, notebookFromRow } = require('./notebook')
 
 function stateText(state) {
@@ -521,9 +522,11 @@ async function storeDocument({ documentName, state, context, lastContext }) {
   const sid = slidesId(documentName)
   if (sid) {
     const { count, text } = slidesSummary(state)
+    // Plan, notes et Markdown pour l'API publique (#550) : calculés ici pour que le backend ne lise jamais du Yjs.
+    const { outline, markdown } = slidesExport(state)
     await retry(() => pool.query(
-      'UPDATE pages SET slides_state = $1, slides_count = $2, slides_text = $3, slides_updated_at = NOW(), updated_by = COALESCE($5::uuid, updated_by) WHERE id = $4',
-      [state, count, pgText(text), sid, userId],
+      'UPDATE pages SET slides_state = $1, slides_count = $2, slides_text = $3, slides_updated_at = NOW(), slides_outline = $6::jsonb, slides_markdown = $7, updated_by = COALESCE($5::uuid, updated_by) WHERE id = $4',
+      [state, count, pgText(text), sid, userId, pgText(JSON.stringify(outline)), pgText(markdown)],
     ))
     // Versions (historique) : même mécanisme que les pages, l'état des diapositives à la place du texte.
     await recordRevision(sid, state, userId)

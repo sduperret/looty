@@ -75,10 +75,10 @@ export function usePages() {
     qc.setQueryData<Page>(['page', id], (old) => (old ? { ...old, ...patch } : old))
   }
 
-  async function createPage(opts: { parentId?: string | null; title?: string; content?: string; icon?: string; project?: NewPageProject; defaultView?: 'doc' | 'canvas' | 'slides'; personal?: boolean; templateId?: string; copySlidesFrom?: string } = {}) {
+  async function createPage(opts: { parentId?: string | null; title?: string; content?: string; icon?: string; project?: NewPageProject; defaultView?: 'doc' | 'canvas' | 'slides'; personal?: boolean; templateId?: string; copySlidesFrom?: string; slidesState?: string; slidesCount?: number; slidesText?: string } = {}) {
     const page = await api<Page>(`/api/workspaces/${wsId.value}/pages`, {
       method: 'POST',
-      body: { title: opts.title ?? '', parent_id: opts.parentId ?? null, content: opts.content, icon: opts.icon, project: opts.project, default_view: opts.defaultView, personal: opts.personal ?? false, template_id: opts.templateId, copy_slides_from: opts.copySlidesFrom },
+      body: { title: opts.title ?? '', parent_id: opts.parentId ?? null, content: opts.content, icon: opts.icon, project: opts.project, default_view: opts.defaultView, personal: opts.personal ?? false, template_id: opts.templateId, copy_slides_from: opts.copySlidesFrom, slides_state: opts.slidesState, slides_count: opts.slidesCount, slides_text: opts.slidesText },
     })
     qc.setQueryData<Page[]>(wsKeys.pages(wsId.value), (old) => (old && !old.some((p) => p.id === page.id) ? [...old, { ...page, content: null, can_edit: true }] : old))
     // Droits calculés par le serveur (sous-pages permises par un partage…).
@@ -93,7 +93,7 @@ export function usePages() {
     return page
   }
 
-  async function updatePage(id: string, data: Partial<Pick<Page, 'title' | 'icon' | 'parent_id' | 'position' | 'content' | 'default_view'>>) {
+  async function updatePage(id: string, data: Partial<Pick<Page, 'title' | 'icon' | 'parent_id' | 'position' | 'content' | 'default_view' | 'is_template'>>) {
     const prev = (pages.data.value ?? []).find((p) => p.id === id)
     const { content, ...meta } = data
     patchLocal(id, meta)

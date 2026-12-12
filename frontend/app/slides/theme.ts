@@ -1,6 +1,6 @@
 import type * as Y from 'yjs'
 import { LOCAL, metaOf } from './model.ts'
-import { PALETTE_KEYS } from './render.ts'
+import { PALETTE_KEYS, THEME_COLOR_KEYS } from './render.ts'
 
 /**
  * Thème de présentation (issue #526, ADR 0023) : une propriété du document (`meta.theme` et
@@ -200,3 +200,46 @@ export function themeVars(id: unknown, mode: unknown): Record<string, string> {
 
 /** Rayon par défaut des rectangles pour ce thème. */
 export const themeRadius = (id: unknown): number => (id === null ? 0 : themeOf(id).radius)
+
+// --- Palette et polices du thème dans les sélecteurs (#542) ---
+
+export interface ThemeColor {
+  /** Valeur stockée dans l'élément : clé de palette ou clé du thème, jamais le code couleur. */
+  key: string
+  /** Couleur actuelle de cette clé dans le thème (pour l'afficher). Vide sans thème. */
+  color: string
+  /** Vrai pour les couleurs propres au thème (accent, surface), faux pour les 11 de la palette. */
+  theme: boolean
+}
+
+/**
+ * Couleurs proposées par les sélecteurs, dans l'ordre : d'abord celles du thème (accent, surface), puis la
+ * palette de 11, chacune avec sa valeur dans le thème et la variante en cours. Les éléments gardent la clé, pas
+ * la couleur : changer de thème recolore donc tout ce qui utilise une clé. Sans thème (`id` null), les
+ * couleurs de l'application s'appliquent : la liste ne porte alors que les clés (couleur vide).
+ */
+export function themePalette(id: unknown, mode: unknown): ThemeColor[] {
+  const v = id === null ? null : themeOf(id)[normalizeThemeMode(mode)]
+  const own: ThemeColor[] = THEME_COLOR_KEYS.map((key) => ({ key, color: v ? (key === 'accent' ? v.accent : v.surface) : '', theme: true }))
+  return [...own, ...PALETTE_KEYS.map((key, i) => ({ key: key as string, color: v ? v.pal[i]! : '', theme: false }))]
+}
+
+export interface ThemeFontChoice {
+  /** Valeur de `props.font` : '' (texte du thème), `theme-display` ou `theme-mono`. */
+  id: '' | 'theme-display' | 'theme-mono'
+  role: 'body' | 'display' | 'mono'
+  /** Pile CSS de la police dans ce thème. */
+  stack: string
+  /** Nom de la première famille, sans guillemets ni « Variable ». */
+  name: string
+}
+
+const familyName = (stack: string) => (stack.split(',')[0] ?? '').trim().replace(/^["']|["']$/g, '').replace(/ Variable$/, '')
+
+/** Les trois polices du thème (texte, titres, code), dans l'ordre des sélecteurs ; vide sans thème. */
+export function themeFontChoices(id: unknown): ThemeFontChoice[] {
+  if (id === null) return []
+  const t = themeOf(id)
+  const row = (fid: ThemeFontChoice['id'], role: ThemeFontChoice['role'], stack: string): ThemeFontChoice => ({ id: fid, role, stack, name: familyName(stack) })
+  return [row('', 'body', t.font), row('theme-display', 'display', t.fontDisplay), row('theme-mono', 'mono', t.fontMono)]
+}

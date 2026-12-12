@@ -1,5 +1,6 @@
 export default {
   slides: {
+    touch: { menu: 'Element actions' },
     types: { arrow: 'Arrow', icon: 'Icon', table: 'Table', code: 'Code block', math: 'Formula', embed: 'Embed', chart: 'Chart', shape: 'Shape', connector: 'Connector' },
     chart: {
       button: 'Chart', add: 'Add a chart', title: 'Chart', edit: 'Edit the chart data', save: 'Save', type: 'Chart type',
@@ -22,6 +23,15 @@ export default {
       noAccess: 'No access', noAccessHint: 'You do not have access to this page, or it no longer exists.', loading: 'Loading…',
       open: 'Open the page', openPage: 'Open {title} in a new tab',
       kind: { doc: 'Page', slides: 'Presentation', canvas: 'Canvas', project: 'Project' },
+      tabTasks: 'Tasks', tabCalendar: 'Calendar', tabNotebook: 'Notebook',
+      live: {
+        tasks: 'Task board', calendar: 'Calendar', notebook: 'Notebook', thisMonth: 'This month', next7: 'Next 7 days',
+        taskCount: { one: '1 task', other: '{count} tasks' }, more: { one: '+1 more', other: '+{count} more' }, moreColumns: { one: '+1 more column', other: '+{count} more columns' },
+        allDay: 'All day', noEvents: 'Nothing planned in this period.', emptyNotebook: 'This notebook has no cells to show.',
+        hint: 'A live read-only view, refreshed while the slide is shown, with the rights of whoever is looking. Nothing is saved in the presentation except the link.',
+        boards: 'Task boards', notebooks: 'Notebooks', noBoards: 'No task board available.', noNotebooks: 'No notebook available.',
+        period: 'Period', addCalendar: 'Add the calendar',
+      },
     },
     blocks: {
       addTable: 'Add a table', addCode: 'Add a code block', addMath: 'Add a formula (LaTeX)',
@@ -75,8 +85,13 @@ export default {
       cropLabel: 'Crop the image', cropHint: 'Use the arrow keys on a handle to move an edge by 1%, Shift and arrows by 5%. Press Enter or Escape to finish.',
       cropStatus: 'Cropped: top {top}%, right {right}%, bottom {bottom}%, left {left}%',
       handle: { nw: 'Top left corner', n: 'Top edge', ne: 'Top right corner', e: 'Right edge', se: 'Bottom right corner', s: 'Bottom edge', sw: 'Bottom left corner', w: 'Left edge' },
-      replaceTitle: 'Replace the image', replaceHint: 'Pick an image already in this presentation, or upload a new one. Crop, mask and filters are kept except the crop, which restarts.',
-      pageFiles: 'Images of this presentation', noOtherFiles: 'No image in this presentation yet.', upload: 'Upload an image',
+      replaceTitle: 'Replace the image', replaceHint: 'Pick an image of this presentation or of the drive, or upload a new one. Position, crop, mask and filters are kept.',
+      insertTitle: 'Insert an image from files', insertHint: 'Pick an image already in this presentation or in the files you can read, or upload a new one. You can also drop or paste images on the slide.',
+      files: 'Files', search: 'Search images', up: 'Back', driveFolders: 'Folders of the drive', originPage: 'This presentation', originDrive: 'Drive',
+      pageFiles: 'Available images', noOtherFiles: 'No image available yet.', noMatch: 'No image matches.', upload: 'Upload an image',
+      driveFailed: '“{name}” could not be copied from the drive.',
+      skipped: { one: '1 file was ignored (not an image, over 10 MB, or too many at once).', other: '{count} files were ignored (not images, over 10 MB, or too many at once).' },
+      altAsk: 'Describe this image for people who cannot see it', altSave: 'Save', altSkip: 'Later',
     },
   },
 }

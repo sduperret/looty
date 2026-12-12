@@ -4,6 +4,7 @@
 mod config;
 mod latex;
 mod offline;
+mod present;
 mod proxy;
 #[cfg(windows)]
 mod selfupdate;
@@ -294,6 +295,62 @@ fn open_moodle_window(app: &AppHandle, url: &str, login: bool) {
         .build();
     if let Ok(w) = built {
         enable_spellcheck(&w);
+    }
+}
+
+/// Moniteurs du système et plan de répartition (présentateur sur l'écran de la fenêtre principale).
+fn present_plan(app: &AppHandle) -> Option<(Vec<tauri::Monitor>, present::Plan)> {
+    let monitors = app.available_monitors().ok()?;
+    let mons: Vec<present::Mon> = monitors.iter().map(|m| present::Mon { x: m.position().x, y: m.position().y, w: m.size().width, h: m.size().height }).collect();
+    let current = app.get_webview_window("main").and_then(|w| {
+        let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
+        present::monitor_at(&mons, p.x + (s.width / 2) as i32, p.y + (s.height / 2) as i32)
+    });
+    let primary = app.primary_monitor().ok().flatten().and_then(|pm| mons.iter().position(|m| m.x == pm.position().x && m.y == pm.position().y));
+    let plan = present::plan(&mons, current, primary)?;
+    Some((monitors, plan))
+}
+
+/// Ouvre le public (plein écran sur un second écran) et la vue présentateur. Renvoie `true` si le public
+/// est sur un second écran ; sinon seule la vue présentateur s'ouvre (en fenêtre) et la page affiche le
+/// diaporama sur place.
+fn open_present_windows(app: &AppHandle, audience: &str, presenter: &str) -> bool {
+    close_present_windows(app);
+    let origin = app.state::<proxy::Shared>().local_origin();
+    let plan = present_plan(app);
+    let build = |label: &str, path: &str, title: &str| {
+        let url = Url::parse(&format!("{origin}{path}")).ok()?;
+        let nav = app.clone();
+        WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+            .title(title)
+            .inner_size(1200.0, 800.0)
+            .min_inner_size(380.0, 300.0)
+            .on_navigation(move |u| u.origin().ascii_serialization() == nav.state::<proxy::Shared>().local_origin())
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+            .build()
+            .ok()
+    };
+    let Some(pw) = build("present-presenter", presenter, tr("Vue présentateur — Looty", "Presenter view — Looty")) else { return false };
+    let mut dual = false;
+    if let Some((monitors, p)) = &plan {
+        let _ = pw.set_position(tauri::PhysicalPosition::new(monitors[p.presenter].position().x + 40, monitors[p.presenter].position().y + 40));
+        if let Some(i) = p.audience {
+            if let Some(aw) = build("present-audience", audience, "Looty") {
+                let _ = aw.set_position(*monitors[i].position());
+                let _ = aw.set_fullscreen(true);
+                dual = true;
+            }
+        }
+    }
+    let _ = pw.set_focus();
+    dual
+}
+
+fn close_present_windows(app: &AppHandle) {
+    for label in ["present-audience", "present-presenter"] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.close();
+        }
     }
 }
 
@@ -610,6 +667,24 @@ fn main() {
                 open_moodle: Box::new(move |url, login| {
                     let h = moodle_handle.clone();
                     let _ = moodle_handle.run_on_main_thread(move || open_moodle_window(&h, &url, login));
+                }),
+                open_present: Box::new({
+                    let h = handle.clone();
+                    move |audience, presenter| {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let h2 = h.clone();
+                        let _ = h.run_on_main_thread(move || {
+                            let _ = tx.send(open_present_windows(&h2, &audience, &presenter));
+                        });
+                        rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap_or(false)
+                    }
+                }),
+                close_present: Box::new({
+                    let h = handle.clone();
+                    move || {
+                        let h2 = h.clone();
+                        let _ = h.run_on_main_thread(move || close_present_windows(&h2));
+                    }
                 }),
                 notifications_set: Box::new(move |on| {
                     let h = notif_set_handle.clone();

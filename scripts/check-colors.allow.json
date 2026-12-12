@@ -173,5 +173,23 @@
   {
     "file": "frontend/app/utils/themePreview.ts",
     "reason": "Theme picker swatches: each theme previewed in its own colours"
+  },
+  {
+    "file": "frontend/app/slides/pptxRead.ts",
+    "reason": "PowerPoint import (#498): the named colours and the black default of the OOXML format, written into the imported deck as concrete document colours"
+  },
+  {
+    "file": "frontend/app/slides/pptxWrite.ts",
+    "reason": "PowerPoint export (#499): fallback colours of the generated theme and table borders in the file, never shown in the interface"
+  },
+  {
+    "file": "frontend/app/slides/interchange.ts",
+    "match": "'#000000'",
+    "reason": "PowerPoint import (#498): black is the default text colour of an imported file, left to the presentation theme"
+  },
+  {
+    "file": "frontend/app/slides/odpRead.ts",
+    "match": "'#000000'",
+    "reason": "ODP import (#535): black is the default line colour of an OpenDocument shape, written into the imported deck as a concrete document colour"
   }
 ]

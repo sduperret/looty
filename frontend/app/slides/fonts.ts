@@ -47,8 +47,21 @@ export function slideFont(value: unknown): SlideFont | undefined {
   return typeof value === 'string' ? BY_ID.get(value) : undefined
 }
 
+/**
+ * Polices du thème de présentation (#542) : `theme-display` (titres) et `theme-mono` (code) suivent le thème
+ * (jetons `--font-display` et `--font-mono` de la diapositive) ; l'absence de valeur est la police de texte du thème.
+ */
+export const THEME_FONT_VARS: Readonly<Record<string, string>> = { 'theme-display': 'var(--font-display)', 'theme-mono': 'var(--font-mono)' }
+
+/** Choix de police valide : '' (thème), une police du thème ou une police de la liste ; sinon '' . */
+export function fontChoice(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  return Object.hasOwn(THEME_FONT_VARS, value) || BY_ID.has(value) ? value : ''
+}
+
 /** Valeur de `font-family` d'une zone de texte : la pile de la police choisie, sinon `undefined` (police du thème). */
 export function fontFamilyOf(value: unknown): string | undefined {
+  if (typeof value === 'string' && Object.hasOwn(THEME_FONT_VARS, value)) return THEME_FONT_VARS[value]
   return slideFont(value)?.stack
 }
 

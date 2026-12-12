@@ -3,7 +3,7 @@ import * as Y from 'yjs'
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import type { Editor as TEditor } from '@tiptap/vue-3'
 import {
-  Circle, ChartColumn, Code, ChevronDown, Hexagon, Spline, Clapperboard, ChevronRight, ChevronUp, Copy, FolderPlus, Grid3x3, Image as ImageIcon, MessageSquare, MessageSquarePlus, Minus, MoveRight, Pencil, Plus, Redo2, Shapes, Sigma, Square, Table as TableIcon, Trash2, Type, Undo2, X, ZoomIn, ZoomOut,
+  Circle, ChartColumn, Code, ChevronDown, Hexagon, Network, Spline, Workflow, Clapperboard, ChevronRight, ChevronUp, Copy, FolderPlus, Grid3x3, Image as ImageIcon, FolderOpen, LayoutTemplate, MessageSquare, MessageSquarePlus, Minus, MoveRight, Pencil, Plus, Redo2, Shapes, Sigma, Square, Table as TableIcon, Trash2, Type, Undo2, X, ZoomIn, ZoomOut,
 } from 'lucide-vue-next'
 import { useDebounceFn, useLocalStorage } from '@vueuse/core'
 import { socketBase } from '~/composables/useRealtime'
@@ -22,8 +22,11 @@ import {
 import { CLIP_MIME, clipImageSources, copyElements, copySlides, decodeClip, encodeClip, pasteElements, pasteSlides, remapImages, type ClipPayload } from '~/slides/clipboard'
 import { shouldReloadOnce } from '~/slides/reloadGuard'
 import { keyAction, nextElementId, nudgeOf } from '~/slides/keyboard'
+import { LONG_PRESS_MS, handleSizePx, movedTooFar } from '~/slides/touch'
 import { SIDES, nearestSide, sidePoint, type Side } from '~/slides/connectors'
 import { SHAPE_SIZE, type ShapeKind } from '~/slides/shapes'
+import { addNeighbour, autoLayout, createDiagram, isNode } from '~/slides/diagramModel'
+import type { DiagramKind } from '~/slides/diagram'
 import { anchorCounts, anchorTarget, elementAnchor, parseAnchor, slideAnchor } from '~/slides/comments'
 import { GRID, midpoint, distance, pinchZoom, snapMove, snapRect, stepZoom, wheelZoom, clampZoom } from '~/slides/view'
 import type { AlignMode } from '~/slides/geometry'
@@ -33,18 +36,27 @@ import PresentLauncher from './PresentLauncher.vue'
 import PresentPanel from './PresentPanel.vue'
 import TextEdit from './TextEdit.vue'
 import ElementEdit from './ElementEdit.vue'
-import { readTheme, setTheme, themeVars, type ThemeChoice } from '~/slides/theme'
+import { readTheme, setTheme, type ThemeChoice } from '~/slides/theme'
+import { backgroundImage, cleanBackground, parseBackground, readDeckBackground, setDeckBackground } from '~/slides/background'
 import Inspector from './Inspector.vue'
 import A11yPanel from './A11yPanel.vue'
+import SuggestPanel from './SuggestPanel.vue'
+import { applySuggestion } from '~/slides/suggestModel'
+import type { Suggestion } from '~/slides/suggest'
 import LazyThumb from './LazyThumb.vue'
 import SlidesHistory from './History.vue'
 import IconPicker from './IconPicker.vue'
 import EmbedDialog from './EmbedDialog.vue'
+import type { EmbedKind } from '~/slides/embed'
 import ChartDialog from './ChartDialog.vue'
 import ImageCrop from './ImageCrop.vue'
 import ImageReplaceDialog from './ImageReplaceDialog.vue'
 import { cropProps, fitBoxToImage, readCrop, type Insets } from '~/slides/imageEdit'
+import { DROP_STEP, MAX_IMAGE_BYTES, boxAt, dragHasFiles, driveFileUrl, insertSize, isImageMime, needsAlt, pickImageFiles, replaceBox } from '~/slides/imageSource'
 import ShapePicker from './ShapePicker.vue'
+import LayoutGrid from './LayoutGrid.vue'
+import MasterPanel from './MasterPanel.vue'
+import { applyLayout, applyLayoutToAll, createSlideWithLayout, fillImagePlaceholder, placeholderOf, readLayouts } from '~/slides/master'
 
 /**
  * Présentation d'une page (ADR 0023) : rail de miniatures, canevas et panneau de propriétés, édités
@@ -82,7 +94,8 @@ const slides = computed(() => { void tick.value; return listSlides(ydoc) })
 const size = computed(() => { void tick.value; return slideSize(ydoc) })
 // Thème de présentation (#526) : choix de l'auteur, partagé par tous ; la palette des sélecteurs de couleur en est tirée.
 const deckTheme = computed(() => { void tick.value; return readTheme(ydoc) })
-provide('slidesPalette', computed(() => Object.fromEntries(Object.entries(themeVars(deckTheme.value.id, deckTheme.value.mode)).filter(([k]) => k.startsWith('--pal-')))))
+provide('slidesTheme', deckTheme)
+const deckBackground = computed(() => { void tick.value; return readDeckBackground(ydoc) })
 const onTheme = (p: Partial<ThemeChoice>) => { if (canWrite.value) setTheme(ydoc, p) }
 const cur = ref<string>('')
 const sel = ref<string[]>([])
@@ -151,6 +164,13 @@ watch(cur, () => { sel.value = []; editingId.value = null; cropId.value = null }
 // --- Retouche d'image (#502) : recadrage sur le canevas, remplacement par choix ou envoi ---
 const cropId = ref<string | null>(null)
 const replaceOpen = ref(false)
+/** Le même dialogue sert à remplacer l'image sélectionnée et à insérer une image des fichiers (#539). */
+const imageDialog = ref<'insert' | 'replace'>('replace')
+function openImageDialog(mode: 'insert' | 'replace') {
+  if (!canWrite.value || (mode === 'replace' && single.value?.type !== 'image')) return
+  imageDialog.value = mode
+  replaceOpen.value = true
+}
 const cropEl = computed(() => (cropId.value ? curSlide.value?.elements.find((e) => e.id === cropId.value && e.type === 'image') ?? null : null))
 watch([sel, cropEl], () => { if (cropId.value && (sel.value.length !== 1 || sel.value[0] !== cropId.value || !cropEl.value)) cropId.value = null })
 async function startCrop() {
@@ -182,21 +202,76 @@ const imageChoices = computed(() => {
   for (const s of slides.value) for (const e of s.elements) if (e.type === 'image' && typeof e.props.src === 'string' && e.props.src && !seen.has(e.props.src)) seen.set(e.props.src, e.alt || e.props.src.split('/').pop() || '')
   return [...seen].map(([src, name]) => ({ src, name }))
 })
-/** Nouvelle source : recadrage remis à zéro, boîte ajustée au format de l'image dans l'ancienne, masque et filtres gardés. */
+/**
+ * Nouvelle source (#502, #539) : position, recadrage, masque, filtres et rotation restent ceux de l'image remplacée ;
+ * la fenêtre visible garde son encombrement et prend le format de la nouvelle image. Le texte alternatif est redemandé.
+ */
 async function replaceWith(src: string, name: string) {
   const el = single.value
   if (!canWrite.value || !el || el.type !== 'image') return
   const dims = await imageSize(src)
-  const k = Math.min(el.w / dims.w, el.h / dims.h)
-  const w = Math.max(8, Math.round(dims.w * k))
-  const h = Math.max(8, Math.round(dims.h * k))
+  const b = replaceBox({ x: el.x, y: el.y, w: el.w, h: el.h }, readCrop(el.props), dims)
   const oldName = typeof el.props.src === 'string' ? (el.props.src.split('/').pop() ?? '') : ''
-  patchSel({ x: Math.round(el.x + (el.w - w) / 2), y: Math.round(el.y + (el.h - h) / 2), w, h, ...(!el.alt || el.alt === oldName ? { alt: name } : {}), props: { src, cropT: undefined, cropR: undefined, cropB: undefined, cropL: undefined } })
+  // Un espace réservé garde sa boîte (l'image s'y ajuste) : il continue de suivre la disposition.
+  if (placeholderOf(el)) {
+    const palt = !el.alt || el.alt === oldName ? name : el.alt
+    patchSel({ alt: palt, props: { src } })
+    undo.stopCapturing()
+    askAlt(el.id, needsAlt(palt) ? '' : palt)
+    return
+  }
+  const alt = !el.alt || el.alt === oldName ? name : el.alt
+  patchSel({ ...b, alt, props: { src } })
   undo.stopCapturing()
+  askAlt(el.id, needsAlt(alt) ? '' : alt)
 }
 async function replaceUpload(file: File) {
   const r = await uploadFile(file)
   await replaceWith(r.url, r.name)
+}
+/** Fichier du drive : copié comme pièce jointe de cette présentation (une image ne peut viser qu'une pièce jointe de sa page). */
+async function copyDriveImage(id: string, name: string): Promise<{ url: string; name: string } | null> {
+  try {
+    const res = await fetch(driveFileUrl(wsId.value, id), { credentials: 'same-origin' })
+    if (!res.ok) throw new Error(String(res.status))
+    const blob = await res.blob()
+    if (!isImageMime(blob.type) || blob.size > MAX_IMAGE_BYTES) throw new Error('type')
+    return await uploadFile(new File([blob], name, { type: blob.type }))
+  } catch {
+    toast.error(t('slides.imageEdit.driveFailed', { name }))
+    return null
+  }
+}
+async function onPickImage(v: { src: string; name: string }) {
+  if (imageDialog.value === 'replace') await replaceWith(v.src, v.name)
+  else await addImageSrc(v.src, v.name)
+}
+async function onPickDrive(v: { id: string; name: string }) {
+  const r = await copyDriveImage(v.id, v.name)
+  if (r) await onPickImage({ src: r.url, name: v.name })
+}
+async function onUploadImage(file: File) {
+  if (imageDialog.value === 'replace') await replaceUpload(file)
+  else await addImageFile(file)
+}
+
+// --- Texte alternatif demandé après l'insertion ou le remplacement d'une image (#539), sans bloquer le travail ---
+const altQueue = ref<{ slide: string; id: string; prefill: string }[]>([])
+const altText = ref('')
+function askAlt(id: string, prefill = '') {
+  if (!curSlide.value) return
+  altQueue.value = [...altQueue.value.filter((a) => a.id !== id), { slide: curSlide.value.id, id, prefill }]
+}
+/** Première demande dont l'image existe encore sur la diapositive affichée. */
+const altCur = computed(() => altQueue.value.find((a) => a.slide === curSlide.value?.id && curSlide.value.elements.some((e) => e.id === a.id)) ?? null)
+watch(altCur, (c) => { altText.value = c?.prefill ?? '' }, { immediate: true })
+function altDone(save: boolean) {
+  const c = altCur.value
+  if (!c) return
+  const v = altText.value.trim()
+  if (save && v && canWrite.value) { undo.stopCapturing(); updateElement(ydoc, c.slide, c.id, { alt: v }); undo.stopCapturing() }
+  altQueue.value = altQueue.value.filter((a) => a !== c)
+  void nextTick(() => frameEl.value?.focus({ preventScroll: true }))
 }
 const imageSize = (src: string) => new Promise<{ w: number; h: number }>((res) => {
   const img = new window.Image()
@@ -311,6 +386,7 @@ const touches = new Map<number, { x: number; y: number }>()
 let gesture: { dist: number; zoom: number; mid: { x: number; y: number } } | null = null
 const inGesture = () => gesture !== null
 function onTouchDown(e: PointerEvent) {
+  lastPointer.value = e.pointerType
   if (e.pointerType !== 'touch') return
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
   if (touches.size === 2) {
@@ -321,6 +397,7 @@ function onTouchDown(e: PointerEvent) {
     connectPreview.value = null
     guides.value = []
     marqueeRect.value = null
+    cancelPress()
   }
 }
 function onTouchMove(e: PointerEvent) {
@@ -419,6 +496,43 @@ function addSlide() {
   if (id) cur.value = id
   else toastLimit()
 }
+// Disposition (#529, #530) : nouvelle diapositive avec disposition, changement pour une diapositive ou toutes.
+const layoutMenuOpen = ref(false)
+const layoutDefs = computed(() => { void tick.value; return readLayouts(ydoc) })
+function addSlideWithLayout(layout: string) {
+  layoutMenuOpen.value = false
+  if (!canWrite.value) return
+  undo.stopCapturing()
+  const id = createSlideWithLayout(ydoc, { afterId: curSlide.value?.id, layout })
+  undo.stopCapturing()
+  if (id) { cur.value = id; sel.value = [] } else toastLimit()
+}
+function onLayout(v: { id: string; all: boolean }) {
+  if (!canWrite.value || !curSlide.value) return
+  undo.stopCapturing()
+  const r = v.all ? applyLayoutToAll(ydoc, v.id) : applyLayout(ydoc, curSlide.value.id, v.id)
+  undo.stopCapturing()
+  if (!r) return
+  sel.value = []
+  const msg = v.all ? t('slides.layouts.changedAll') : t('slides.layouts.changed')
+  sayNow(r.orphans.length ? `${msg} ${t('slides.layouts.kept', { count: r.orphans.length })}` : msg)
+  if (r.orphans.length) toast(t('slides.layouts.kept', { count: r.orphans.length }))
+}
+function onSuggest(s: Suggestion) {
+  if (!canWrite.value || !curSlide.value) return
+  undo.stopCapturing()
+  const ok = applySuggestion(ydoc, curSlide.value.id, s)
+  undo.stopCapturing()
+  if (!ok) return
+  sel.value = []
+  sayNow(t('slides.suggest.applied'))
+}
+function onResetLayout() {
+  if (!canWrite.value || !curSlide.value) return
+  undo.stopCapturing()
+  applyLayout(ydoc, curSlide.value.id, curSlide.value.layout, { reset: true })
+  undo.stopCapturing()
+}
 function copySlide() {
   if (!canWrite.value || !curSlide.value) return
   const id = duplicateSlide(ydoc, curSlide.value.id)
@@ -486,6 +600,25 @@ const addArrow = () => insert({ type: 'arrow', ...place(600, 64), props: { strok
 /** Bibliothèque de formes (#500) : la forme choisie est posée au centre de la diapositive. */
 const shapeOpen = ref(false)
 const addShape = (kind: ShapeKind) => insert({ type: 'shape', ...place(SHAPE_SIZE[kind].w, SHAPE_SIZE[kind].h), props: { kind, fill: 'indigo', stroke: 'none', strokeWidth: 0 } })
+/** Diagrammes (#537) : trois nœuds reliés au centre de la diapositive, puis ajout de voisins et disposition automatique. */
+function addDiagram(kind: DiagramKind) {
+  if (!canWrite.value || !curSlide.value) return
+  undo.stopCapturing()
+  const ids = createDiagram(ydoc, curSlide.value.id, kind, { x: size.value.w / 2, y: size.value.h / 2 }, [t('slides.diagram.start'), t('slides.diagram.stepA'), t('slides.diagram.stepB')])
+  undo.stopCapturing()
+  if (ids) sel.value = [ids[0]!]
+  else toastLimit()
+}
+function diagramOp(op: 'child' | 'sibling' | 'layout' | 'tree' | 'flow') {
+  const node = single.value
+  if (!canWrite.value || !curSlide.value || !isNode(node)) return
+  undo.stopCapturing()
+  if (op === 'child' || op === 'sibling') {
+    const id = addNeighbour(ydoc, curSlide.value.id, node.id, op, t('slides.diagram.newNode'))
+    if (id) { sel.value = [id]; editingId.value = id } else toastLimit()
+  } else autoLayout(ydoc, curSlide.value.id, node.id, op === 'layout' ? undefined : op)
+  undo.stopCapturing()
+}
 /** Deux éléments sélectionnés (hors connecteurs) peuvent être reliés. */
 const canConnect = computed(() => selected.value.length === 2 && selected.value.every((e) => e.type !== 'connector'))
 function connectSel() {
@@ -513,8 +646,9 @@ const addMath = () => {
 }
 /** « Intégrer » (#496) : une vidéo ou une page / un projet de l'espace, posés au centre de la diapositive. */
 const embedOpen = ref(false)
-function addEmbed(v: { props: Record<string, string>; alt: string; kind: 'video' | 'page' }) {
-  insert({ type: 'embed', ...(v.kind === 'video' ? place(960, 540) : place(960, 240)), alt: v.alt, props: v.props })
+function addEmbed(v: { props: Record<string, string>; alt: string; kind: EmbedKind }) {
+  const box = v.kind === 'video' ? place(960, 540) : v.kind === 'page' ? place(960, 240) : v.kind === 'tasks' ? place(1400, 640) : place(1000, 640)
+  insert({ type: 'embed', ...box, alt: v.alt, props: v.props })
 }
 /** « Graphique » (#501) : insertion, ou modification des données du graphique sélectionné (double-clic, Entrée, panneau). */
 const chartOpen = ref(false)
@@ -552,18 +686,54 @@ async function onFile(e: Event) {
   input.value = ''
   if (file) await addImageFile(file)
 }
-/** Envoie l'image (pièce jointe de cette page) et l'insère à sa taille, bornée à la diapositive. */
-async function addImageFile(file: File) {
+/** Insère une image déjà jointe à la page, à sa taille bornée à la diapositive, au centre de celle-ci ou autour du point `at`. */
+async function addImageSrc(src: string, name: string, at?: { x: number; y: number }) {
+  if (!canWrite.value) return null
+  // Un espace réservé image vide de la diapositive reçoit l'image (la disposition garde sa place).
+  if (curSlide.value) {
+    const filled = fillImagePlaceholder(ydoc, curSlide.value.id, src, name)
+    if (filled) { sel.value = [filled]; undo.stopCapturing(); askAlt(filled, needsAlt(name) ? '' : name); return filled }
+  }
+  const sz = insertSize(await imageSize(src))
+  const id = insert({ type: 'image', ...(at ? boxAt(at, sz, size.value) : place(sz.w, sz.h)), alt: name, props: { src } })
+  if (id) askAlt(id, needsAlt(name) ? '' : name)
+  return id
+}
+/** Envoie l'image (pièce jointe de cette page) puis l'insère. */
+async function addImageFile(file: File, at?: { x: number; y: number }) {
   if (!file.type.startsWith('image/') || !canWrite.value) return
   const r = await uploadFile(file)
-  const dims = await new Promise<{ w: number; h: number }>((res) => {
-    const img = new window.Image()
-    img.onload = () => res({ w: img.naturalWidth || 640, h: img.naturalHeight || 360 })
-    img.onerror = () => res({ w: 640, h: 360 })
-    img.src = r.url
-  })
-  const k = Math.min(1, 1000 / dims.w, 700 / dims.h)
-  insert({ type: 'image', ...place(Math.round(dims.w * k), Math.round(dims.h * k)), alt: r.name, props: { src: r.url } })
+  await addImageSrc(r.url, r.name, at)
+}
+/** Plusieurs images (dépôt, collage) : refus signalés une fois, images décalées pour ne pas se superposer. */
+async function addImageFiles(list: ArrayLike<File>, at?: { x: number; y: number }) {
+  const pick = pickImageFiles(list)
+  const skipped = pick.tooBig + pick.notImage + pick.extra
+  if (skipped) toast.error(t('slides.imageEdit.skipped', { count: skipped }))
+  let i = 0
+  for (const file of pick.accepted) {
+    await addImageFile(file, at ? { x: at.x + i * DROP_STEP, y: at.y + i * DROP_STEP } : undefined)
+    i++
+  }
+}
+/** Dépôt de fichiers sur le canevas : l'image est centrée sous le pointeur. */
+const dropping = ref(false)
+function onStageDragOver(e: DragEvent) {
+  if (!canWrite.value || !dragHasFiles(e.dataTransfer?.types)) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+  dropping.value = true
+}
+function onStageDragLeave(e: DragEvent) {
+  if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) dropping.value = false
+}
+function onStageDrop(e: DragEvent) {
+  dropping.value = false
+  if (!canWrite.value || !e.dataTransfer?.files.length) return
+  e.preventDefault()
+  const r = frameRect()
+  const inside = r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+  void addImageFiles(e.dataTransfer.files, inside ? toCanvas(e) : undefined)
 }
 
 // --- Sélection et manipulation au pointeur ---
@@ -610,7 +780,38 @@ const guides = ref<Guide[]>([])
 const marqueeRect = ref<Rect | null>(null)
 const boxOf = (e: SlideElement): Box => ({ x: e.x, y: e.y, w: e.w, h: e.h, rotation: e.rotation })
 
+// Appui long au doigt sur un élément : menu d'actions (#546). La souris garde son clic droit natif.
+const ctxMenu = ref<{ x: number; y: number } | null>(null)
+let press: { at: { x: number; y: number }; timer: ReturnType<typeof setTimeout> } | null = null
+function startPress(e: PointerEvent) {
+  cancelPress()
+  const at = { x: e.clientX, y: e.clientY }
+  press = {
+    at,
+    timer: setTimeout(() => {
+      press = null
+      if (!sel.value.length || inGesture()) return
+      drag = null
+      guides.value = []
+      undo.stopCapturing()
+      ctxMenu.value = { x: Math.max(0, Math.min(at.x, window.innerWidth - 190)), y: Math.max(0, Math.min(at.y, window.innerHeight - 210)) }
+    }, LONG_PRESS_MS),
+  }
+}
+function cancelPress() {
+  if (press) clearTimeout(press.timer)
+  press = null
+}
+function onFrameContext(e: MouseEvent) {
+  if (lastPointer.value === 'touch') e.preventDefault()
+}
+function ctxDo(fn: () => void) {
+  fn()
+  ctxMenu.value = null
+}
 function onStageDown(e: PointerEvent) {
+  lastPointer.value = e.pointerType
+  ctxMenu.value = null
   if (e.button !== 0 || !curSlide.value) return
   const target = e.target as HTMLElement
   if (target.closest('[data-handle]')) return
@@ -637,6 +838,7 @@ function onStageDown(e: PointerEvent) {
       kind: 'move', start: p, boxes: new Map(moving.map((x) => [x.id, boxOf(x)])),
       others: slide.elements.filter((x) => !sel.value.includes(x.id)).map((x) => rotatedBounds(boxOf(x))), sz: size.value,
     }
+    if (e.pointerType === 'touch') startPress(e)
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   } else {
     const base = e.shiftKey ? sel.value : []
@@ -658,6 +860,7 @@ function onHandleDown(e: PointerEvent, handle: Handle | 'rotate') {
 }
 function onStageMove(e: PointerEvent) {
   if (inGesture()) return
+  if (press && e.pointerType === 'touch' && movedTooFar(press.at, { x: e.clientX, y: e.clientY })) cancelPress()
   const p = toCanvas(e)
   pointer = { x: Math.round(p.x), y: Math.round(p.y) }
   announce()
@@ -699,6 +902,7 @@ function onStageMove(e: PointerEvent) {
   }
 }
 function onStageUp() {
+  cancelPress()
   const d = drag
   drag = null
   if (d?.kind === 'connect') finishConnect(d)
@@ -855,7 +1059,7 @@ function onPaste(e: ClipboardEvent) {
   if (!clipFor(e) || !e.clipboardData) return
   const dt = e.clipboardData
   const raw = dt.getData(CLIP_MIME) || dt.getData('text/plain')
-  const image = [...dt.files].find((f) => f.type.startsWith('image/'))
+  const image = [...dt.files].some((f) => f.type.startsWith('image/')) ? [...dt.files] : null
   if (!raw && !image) return
   e.preventDefault()
   if (!canWrite.value) return
@@ -865,10 +1069,33 @@ function onPaste(e: ClipboardEvent) {
   // Venu de l'extérieur : du texte devient une zone de texte, une image est envoyée puis insérée.
   const txt = raw.trim()
   if (txt) insert({ type: 'text', ...place(800, 140), text: txt.slice(0, MAX_TEXT), props: { fontSize: 48, color: 'default', align: 'left' } })
-  else if (image) void addImageFile(image)
+  else if (image) void addImageFiles(image)
 }
 const onCut = (e: ClipboardEvent) => onCopy(e, true)
-const onBackground = (v: string) => canWrite.value && curSlide.value && setSlideBackground(ydoc, curSlide.value.id, v)
+const onBackground = (v: string) => canWrite.value && curSlide.value && setSlideBackground(ydoc, curSlide.value.id, cleanBackground(v))
+const onDeckBackground = (v: string) => canWrite.value && setDeckBackground(ydoc, v)
+
+// Image d'arrière-plan (#527) : choisie parmi les images de la présentation ou envoyée, pour la diapositive ou pour toutes.
+const bgScope = ref<'slide' | 'deck'>('slide')
+const bgOpen = ref(false)
+const bgCurrent = computed(() => backgroundImage(parseBackground(bgScope.value === 'deck' ? deckBackground.value : curSlide.value?.background)) ?? '')
+const bgChoices = computed(() => {
+  const seen = new Map(imageChoices.value.map((c) => [c.src, c.name]))
+  const add = (v: unknown) => { const s = backgroundImage(parseBackground(v)); if (s && !seen.has(s)) seen.set(s, s.split('/').pop() ?? '') }
+  add(deckBackground.value)
+  for (const s of slides.value) add(s.background)
+  return [...seen].map(([src, name]) => ({ src, name }))
+})
+function setBgImage(src: string) {
+  const v = cleanBackground(`image:${src}`)
+  if (bgScope.value === 'deck') onDeckBackground(v)
+  else onBackground(v)
+}
+const bgUpload = async (file: File) => setBgImage((await uploadFile(file)).url)
+async function bgPickDrive(v: { id: string; name: string }) {
+  const r = await copyDriveImage(v.id, v.name)
+  if (r) setBgImage(r.url)
+}
 function onRestore(snapshot: Y.Doc) {
   if (!canWrite.value) return
   editingId.value = null
@@ -963,7 +1190,10 @@ onBeforeUnmount(() => {
 // --- Géométrie de la sélection (repère logique) ---
 const single = computed(() => (selected.value.length === 1 ? selected.value[0]! : null))
 const multiBounds = computed(() => (selected.value.length > 1 ? boundsOf(selected.value.map(boxOf)) : null))
-const handleSize = computed(() => 14 / Math.max(0.1, scale.value))
+// Poignées plus grandes au doigt et au stylet (#546) ; la souris garde sa taille.
+const lastPointer = ref<string | undefined>(undefined)
+const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+const handleSize = computed(() => handleSizePx(lastPointer.value, coarse) / Math.max(0.1, scale.value))
 const hpos = (h: Handle, el: SlideElement) => {
   const x = h.includes('w') ? 0 : h.includes('e') ? el.w : el.w / 2
   const y = h.includes('n') ? 0 : h.includes('s') ? el.h : el.h / 2
@@ -992,7 +1222,13 @@ defineExpose({ undo: doUndo, redo: doRedo })
     <p :id="`kbhint-${pageId}`" class="sr">{{ t('slides.kb.hint') }}</p>
     <nav class="rail" :aria-label="t('slides.slides')">
       <div v-if="canWrite" class="rail-head">
-        <button type="button" class="rb primary" @click="addSlide"><Plus :size="15" /> {{ t('slides.newSlide') }}</button>
+        <button type="button" class="rb primary" data-new-slide @click="addSlide"><Plus :size="15" /> {{ t('slides.newSlide') }}</button>
+        <UiPopover v-model:open="layoutMenuOpen" :width="360" placement="bottom-start">
+          <template #trigger>
+            <UiTooltip :text="t('slides.layouts.newWith')"><button type="button" class="rb" :aria-label="t('slides.layouts.newWith')" aria-haspopup="dialog" :aria-expanded="layoutMenuOpen" data-new-slide-layout><LayoutTemplate :size="15" /></button></UiTooltip>
+          </template>
+          <LayoutGrid :size="size" :defs="layoutDefs" @pick="addSlideWithLayout" />
+        </UiPopover>
         <button type="button" class="rb" :title="t('slides.duplicateSlide')" :aria-label="t('slides.duplicateSlide')" @click="copySlide"><Copy :size="15" /></button>
         <button type="button" class="rb" :title="t('slides.moveUp')" :aria-label="t('slides.moveUp')" :disabled="slides[0]?.id === cur" @click="shiftSlide(cur, -1)"><ChevronUp :size="15" /></button>
         <button type="button" class="rb" :title="t('slides.moveDown')" :aria-label="t('slides.moveDown')" :disabled="slides[slides.length - 1]?.id === cur" @click="shiftSlide(cur, 1)"><ChevronDown :size="15" /></button>
@@ -1042,6 +1278,8 @@ defineExpose({ undo: doUndo, redo: doRedo })
         <button type="button" class="tb" :title="t('slides.addLine')" :aria-label="t('slides.addLine')" @click="addLine"><Minus :size="16" /></button>
         <button type="button" class="tb" :title="t('slides.collab.addArrow')" :aria-label="t('slides.collab.addArrow')" data-add-arrow @click="addArrow"><MoveRight :size="16" /></button>
         <button type="button" class="tb" :title="t('slides.shapes.add')" :aria-label="t('slides.shapes.add')" data-add-shape aria-haspopup="dialog" @click="shapeOpen = true"><Hexagon :size="16" /></button>
+        <button type="button" class="tb" :title="t('slides.diagram.addTree')" :aria-label="t('slides.diagram.addTree')" data-add-diagram="tree" @click="addDiagram('tree')"><Network :size="16" /></button>
+        <button type="button" class="tb" :title="t('slides.diagram.addFlow')" :aria-label="t('slides.diagram.addFlow')" data-add-diagram="flow" @click="addDiagram('flow')"><Workflow :size="16" /></button>
         <button type="button" class="tb" :title="canConnect ? t('slides.connector.add') : t('slides.connector.addNeed')" :aria-label="t('slides.connector.add')" :disabled="!canConnect" data-add-connector @click="connectSel"><Spline :size="16" /></button>
         <button type="button" class="tb" :title="t('slides.collab.addIcon')" :aria-label="t('slides.collab.addIcon')" data-add-icon @click="iconOpen = true"><Shapes :size="16" /></button>
         <button type="button" class="tb" :title="t('slides.blocks.addTable')" :aria-label="t('slides.blocks.addTable')" data-add-table @click="addTable"><TableIcon :size="16" /></button>
@@ -1049,6 +1287,7 @@ defineExpose({ undo: doUndo, redo: doRedo })
         <button type="button" class="tb" :title="t('slides.blocks.addMath')" :aria-label="t('slides.blocks.addMath')" data-add-math @click="addMath"><Sigma :size="16" /></button>
         <button type="button" class="tb" :title="t('slides.addImage')" @click="fileEl?.click()"><ImageIcon :size="16" /><span>{{ t('slides.image') }}</span></button>
         <input ref="fileEl" type="file" accept="image/*" hidden @change="onFile" />
+        <button type="button" class="tb" :title="t('slides.imageEdit.insertTitle')" data-add-image-files aria-haspopup="dialog" @click="openImageDialog('insert')"><FolderOpen :size="16" /><span>{{ t('slides.imageEdit.files') }}</span></button>
         <button type="button" class="tb" :title="t('slides.embed.add')" data-add-embed aria-haspopup="dialog" @click="embedOpen = true"><Clapperboard :size="16" /><span>{{ t('slides.embed.button') }}</span></button>
         <button type="button" class="tb" :title="t('slides.chart.add')" data-add-chart aria-haspopup="dialog" @click="openChart()"><ChartColumn :size="16" /><span>{{ t('slides.chart.button') }}</span></button>
         <span class="sep" />
@@ -1064,20 +1303,34 @@ defineExpose({ undo: doUndo, redo: doRedo })
         <button type="button" class="tb" :title="t('slides.collab.zoomIn')" :aria-label="t('slides.collab.zoomIn')" data-zoom-in @click="zoomBy(1)"><ZoomIn :size="16" /></button>
         <button type="button" class="tb zoom" :title="t('slides.collab.actualSize')" :aria-label="t('slides.collab.actualSize')" data-zoom-100 @click="setZoom(1)">100%</button>
       </div>
+      <div v-if="ctxMenu" class="ctx-ov" data-touch-menu @pointerdown.self="ctxMenu = null">
+        <div class="ctx" role="menu" :aria-label="t('slides.touch.menu')" :style="{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }">
+          <button type="button" role="menuitem" class="ctx-b" @click="ctxDo(dupSel)">{{ t('slides.duplicate') }}</button>
+          <button type="button" role="menuitem" class="ctx-b" @click="ctxDo(() => onZ('front'))">{{ t('slides.toFront') }}</button>
+          <button type="button" role="menuitem" class="ctx-b" @click="ctxDo(() => onZ('back'))">{{ t('slides.toBack') }}</button>
+          <button type="button" role="menuitem" class="ctx-b" data-touch-delete @click="ctxDo(removeSel)">{{ t('slides.delete') }}</button>
+        </div>
+      </div>
       <p v-if="newer" class="notice" role="status">{{ t('slides.newerFormat') }} <button type="button" class="tb" data-reload @click="reloadPage">{{ t('slides.reload') }}</button></p>
       <p v-else-if="!canEdit" class="notice" role="status">{{ t('slides.readOnly') }}</p>
-      <div ref="stageBox" class="stagebox" @wheel="onWheel" @pointerdown.capture="onTouchDown" @pointermove.capture="onTouchMove" @pointerup.capture="onTouchUp" @pointercancel.capture="onTouchUp">
+      <form v-if="altCur && canWrite" class="notice altask" data-alt-prompt role="group" :aria-label="t('slides.imageEdit.altAsk')" @submit.prevent="altDone(true)" @keydown.esc.stop="altDone(false)">
+        <label class="altask-l" for="alt-ask-input">{{ t('slides.imageEdit.altAsk') }}</label>
+        <input id="alt-ask-input" v-model="altText" type="text" maxlength="300" data-alt-input :placeholder="t('slides.altHint')" />
+        <button type="submit" class="tb" data-alt-save :disabled="!altText.trim()">{{ t('slides.imageEdit.altSave') }}</button>
+        <button type="button" class="tb" data-alt-skip @click="altDone(false)">{{ t('slides.imageEdit.altSkip') }}</button>
+      </form>
+      <div ref="stageBox" class="stagebox" :class="{ dropping }" data-stage @dragover="onStageDragOver" @dragleave="onStageDragLeave" @drop="onStageDrop" @wheel="onWheel" @pointerdown.capture="onTouchDown" @pointermove.capture="onTouchMove" @pointerup.capture="onTouchUp" @pointercancel.capture="onTouchUp">
         <div v-if="!synced" class="loading"><UiSpinner /></div>
         <p v-else-if="!curSlide" class="empty">{{ t('slides.empty') }}</p>
         <div
           v-if="curSlide" ref="frameEl" class="frame" :style="frameStyle" role="group" tabindex="0" :aria-label="t('slides.canvasLabel', { n: slides.findIndex((s) => s.id === curSlide!.id) + 1 })" :aria-describedby="`kbhint-${pageId}`"
-          @pointerdown="onStageDown" @pointermove="onStageMove" @pointerup="onStageUp" @pointercancel="onStageUp" @pointerleave="onStageLeave" @dblclick="onDouble"
+          @pointerdown="onStageDown" @pointermove="onStageMove" @pointerup="onStageUp" @pointercancel="onStageUp" @pointerleave="onStageLeave" @dblclick="onDouble" @contextmenu="onFrameContext"
         >
           <SlideView ref="view" :doc="ydoc" :slide="curSlide" :size="size" :tick="tick" mode="edit" :editing-id="editingId" :live-ids="liveIds">
             <template #editor="{ el, textStyle }">
               <TextEdit
                 v-if="frag(el.id)" :key="`${el.id}:${el.id === editingId ? 'w' : 'r'}:${fragKey(frag(el.id))}`" :fragment="frag(el.id)!" :provider="provider" :user="user" :readonly="el.id !== editingId"
-                :text-style="{ ...textStyle, ...textStyleOf(el) }" @done="endEdit" @editor="textEditor = $event"
+                :text-style="{ ...textStyle, ...textStyleOf(el) }" :fit="el.props.fit === true" :size="typeof el.props.fontSize === 'number' ? el.props.fontSize : 48" @done="endEdit" @editor="textEditor = $event"
               />
             </template>
             <template #edit="{ el }">
@@ -1134,10 +1387,12 @@ defineExpose({ undo: doUndo, redo: doRedo })
     </section>
 
     <Inspector
-      v-if="curSlide" :slide="curSlide" :selected="selected" :can-write="canWrite" :text-editor="editingId ? textEditor : null"
-      :theme="deckTheme" @theme="onTheme" @patch="patchSel" @patch-images="patchImages" @background="onBackground" @z="onZ" @align="onAlign" @distribute="onDistribute" @group="onGroup" @ungroup="onUngroup" @duplicate="dupSel" @delete="removeSel" @table="onTable" @chart="openChart(single?.id ?? null)" @crop="startCrop" @replace="replaceOpen = true"
+      v-if="curSlide" :slide="curSlide" :deck-background="deckBackground" :selected="selected" :can-write="canWrite" :text-editor="editingId ? textEditor : null"
+      :theme="deckTheme" @theme="onTheme" @patch="patchSel" @patch-images="patchImages" @background="onBackground" @deck-background="onDeckBackground" @bg-image="bgScope = $event; bgOpen = true" @z="onZ" @align="onAlign" @distribute="onDistribute" @group="onGroup" @ungroup="onUngroup" @duplicate="dupSel" @delete="removeSel" @table="onTable" @chart="openChart(single?.id ?? null)" @diagram="diagramOp" @crop="startCrop" @replace="openImageDialog('replace')"
     >
+      <MasterPanel :doc="ydoc" :slide="curSlide" :tick="tick" :can-write="canWrite" :size="size" @layout="onLayout" @reset="onResetLayout" />
       <PresentPanel :doc="ydoc" :slide="curSlide" :selected="selected" :tick="tick" :can-write="canWrite" />
+      <SuggestPanel :doc="ydoc" :slide="curSlide" :tick="tick" :can-write="canWrite" @apply="onSuggest" />
       <A11yPanel :doc="ydoc" :slides="slides" :tick="tick" :can-write="canWrite" :selected-id="selected.length === 1 ? selected[0]!.id : null" @select="onA11ySelect" />
     </Inspector>
     <SlidesHistory v-model:open="historyOpen" :page-id="pageId" :doc="ydoc" :can-edit="canWrite" @restore="onRestore" />
@@ -1145,7 +1400,8 @@ defineExpose({ undo: doUndo, redo: doRedo })
     <ChartDialog v-if="canWrite" v-model:open="chartOpen" :initial="chartInitial" @save="saveChart" />
     <ShapePicker v-if="canWrite" v-model:open="shapeOpen" @pick="addShape" />
     <EmbedDialog v-if="canWrite" v-model:open="embedOpen" :page-id="pageId" @insert="addEmbed" />
-    <ImageReplaceDialog v-if="canWrite" v-model:open="replaceOpen" :candidates="imageChoices" :current="typeof single?.props.src === 'string' ? single.props.src : ''" @pick="replaceWith($event.src, $event.name)" @upload="replaceUpload" />
+    <ImageReplaceDialog v-if="canWrite" v-model:open="bgOpen" :candidates="bgChoices" :current="bgCurrent" :title="t('slides.bg.imageTitle')" :hint="t('slides.bg.imageHint')" @pick="setBgImage($event.src)" @pick-drive="bgPickDrive" @upload="bgUpload" />
+    <ImageReplaceDialog v-if="canWrite" v-model:open="replaceOpen" :mode="imageDialog" :candidates="imageChoices" :current="imageDialog === 'replace' && typeof single?.props.src === 'string' ? single.props.src : ''" @pick="onPickImage" @pick-drive="onPickDrive" @upload="onUploadImage" />
   </div>
 </template>
 
@@ -1182,6 +1438,11 @@ defineExpose({ undo: doUndo, redo: doRedo })
 .notice { margin: 8px 16px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--fs-sm); color: var(--text-2); background: var(--bg-card); }
 .stagebox { position: relative; flex: 1; min-height: 0; display: flex; margin: 8px 16px 16px; padding: 24px; overflow: auto; border-radius: var(--r-md); background: var(--bg-column); box-shadow: inset 0 0 0 1px var(--border); }
 .stagebox > .frame { margin: auto; flex: none; }
+.stagebox.dropping { box-shadow: inset 0 0 0 2px var(--accent); }
+.altask { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.altask-l { font-size: var(--fs-sm); color: var(--text); }
+.altask input { flex: 1; min-width: 200px; height: 30px; padding: 0 10px; border-radius: var(--r-sm); background: var(--bg-input); border: 1px solid var(--border); color: var(--text); }
+.altask input:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
 .spacer { flex: 1; }
 .tb.on { background: var(--bg-selected); color: var(--accent-text); }
 .tb.zoom { min-width: 44px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
@@ -1208,6 +1469,10 @@ defineExpose({ undo: doUndo, redo: doRedo })
 .sel { position: absolute; outline: solid var(--accent); pointer-events: none; }
 .sel.thin { outline-color: var(--accent-text); opacity: 0.7; }
 .sel.multi { outline-style: dashed; }
+.ctx-ov { position: fixed; inset: 0; z-index: 10000; }
+.ctx { position: fixed; min-width: 170px; padding: 4px; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--bg-elevated); box-shadow: var(--shadow-md); display: flex; flex-direction: column; }
+.ctx-b { min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-md); text-align: left; cursor: pointer; }
+.ctx-b:hover, .ctx-b:focus-visible { background: var(--bg-hover); }
 .handle { position: absolute; pointer-events: auto; background: var(--bg-elevated); border: 2px solid var(--accent); border-radius: 3px; box-sizing: border-box; touch-action: none; }
 .handle.rot { border-radius: 50%; cursor: grab; background: var(--accent); }
 .handle.conn { border-radius: 50%; background: var(--bg-elevated); border-color: var(--accent-text); }

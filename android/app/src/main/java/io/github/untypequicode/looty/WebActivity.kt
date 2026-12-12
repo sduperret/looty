@@ -18,6 +18,7 @@ import android.os.Looper
 import android.os.Message
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.*
 import android.widget.FrameLayout
@@ -30,6 +31,7 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.github.untypequicode.looty.call.CallPolicy
@@ -96,6 +98,9 @@ class WebActivity : ComponentActivity() {
 
     /** Appel : demande micro / caméra de la page en attente de la réponse du système (une seule à la fois). */
     private var mediaRequest: PermissionRequest? = null
+    /** Vue plein écran demandée par la page (API Fullscreen : mode présentation, vidéo), sinon null. */
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var mediaNeed: CallPolicy.Need? = null
 
     private val mediaPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
@@ -132,7 +137,8 @@ class WebActivity : ComponentActivity() {
         // l'écran (animation prédictive vers l'écran natif).
         back = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
-                if (web.canGoBack()) web.goBack()
+                if (customView != null) web.webChromeClient?.onHideCustomView()
+                else if (web.canGoBack()) web.goBack()
             }
         }
         onBackPressedDispatcher.addCallback(this, back)
@@ -226,7 +232,7 @@ class WebActivity : ComponentActivity() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = intercept(request) ?: webCache.serve(request)
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-                back.isEnabled = view.canGoBack()
+                back.isEnabled = customView != null || view.canGoBack()
                 checkLoggedIn(url)
             }
 
@@ -239,6 +245,32 @@ class WebActivity : ComponentActivity() {
         }
 
         web.webChromeClient = object : WebChromeClient() {
+            // Plein écran demandé par la page (element.requestFullscreen) : sans ce rappel la WebView le refuse.
+            // La vue passe par-dessus la page et les barres système se masquent (mode immersif).
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                if (customView != null) { callback.onCustomViewHidden(); return }
+                customView = view
+                customViewCallback = callback
+                root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                web.visibility = View.GONE
+                back.isEnabled = true
+                WindowCompat.getInsetsController(window, root).apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+
+            override fun onHideCustomView() {
+                val view = customView ?: return
+                root.removeView(view)
+                customView = null
+                web.visibility = View.VISIBLE
+                back.isEnabled = web.canGoBack()
+                WindowCompat.getInsetsController(window, root).show(WindowInsetsCompat.Type.systemBars())
+                customViewCallback?.onCustomViewHidden()
+                customViewCallback = null
+            }
+
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback

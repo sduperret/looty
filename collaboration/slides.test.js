@@ -109,6 +109,22 @@ test('the server starts a new presentation with one deterministic slide, so simu
   assert.ok(model.includes(`SLIDES_SCHEMA = ${SLIDES_SCHEMA}`))
 })
 
+test('a new presentation is seeded with the built-in layouts, in the same text as the client seeds them', () => {
+  const { BUILTIN_LAYOUTS } = require('./slides')
+  const a = new Y.Doc()
+  Y.applyUpdate(a, initialSlidesState())
+  const m = a.getMap('layouts')
+  assert.deepEqual([...m.keys()].sort(), BUILTIN_LAYOUTS.map((l) => l.id).sort())
+  for (const l of BUILTIN_LAYOUTS) assert.equal(m.get(l.id), JSON.stringify(l))
+  assert.equal(m.size, 8)
+  // Un client qui sème la même clé en même temps ne crée pas de doublon.
+  const b = new Y.Doc()
+  Y.applyUpdate(b, initialSlidesState())
+  b.getMap('layouts').set('title', JSON.stringify(BUILTIN_LAYOUTS[0]))
+  Y.applyUpdate(a, Y.encodeStateAsUpdate(b))
+  assert.equal(a.getMap('layouts').size, 8)
+})
+
 test('the outline includes the text of table cells, code blocks and formulas', () => {
   const doc = new Y.Doc()
   const s = new Y.Map()

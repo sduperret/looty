@@ -138,6 +138,22 @@ function slidesSummary(state) {
 const INITIAL_SLIDE_ID = '00000000-0000-4000-8000-000000000001'
 
 /**
+ * Dispositions intégrées (ADR 0024), écrites dans le Y.Map racine `layouts` (identifiant -> JSON) d'une présentation
+ * neuve. Mêmes données que BUILTIN_LAYOUTS de frontend/app/slides/layouts.ts (coordonnées d'une diapositive de
+ * 1920 x 1080) : un test de l'interface compare les deux. Le client sème celles qui manquent à un ancien document.
+ */
+const BUILTIN_LAYOUTS = [
+  {"id":"title","boxes":[{"role":"title","x":120,"y":324,"w":1680,"h":259,"fontSize":120,"align":"left"},{"role":"subtitle","x":120,"y":626,"w":1680,"h":151,"fontSize":56,"align":"left"}]},
+  {"id":"title-content","boxes":[{"role":"title","x":120,"y":76,"w":1680,"h":173,"fontSize":80,"align":"left"},{"role":"body","x":120,"y":292,"w":1680,"h":626,"fontSize":48,"align":"left"}]},
+  {"id":"two-columns","boxes":[{"role":"title","x":120,"y":76,"w":1680,"h":173,"fontSize":80,"align":"left"},{"role":"body","x":120,"y":292,"w":811,"h":626,"fontSize":44,"align":"left"},{"role":"body2","x":989,"y":292,"w":811,"h":626,"fontSize":44,"align":"left"}]},
+  {"id":"comparison","boxes":[{"role":"title","x":120,"y":76,"w":1680,"h":173,"fontSize":80,"align":"left"},{"role":"heading","x":120,"y":292,"w":811,"h":108,"fontSize":56,"align":"left"},{"role":"body","x":120,"y":416,"w":811,"h":502,"fontSize":40,"align":"left"},{"role":"heading2","x":989,"y":292,"w":811,"h":108,"fontSize":56,"align":"left"},{"role":"body2","x":989,"y":416,"w":811,"h":502,"fontSize":40,"align":"left"}]},
+  {"id":"section","boxes":[{"role":"title","x":120,"y":389,"w":1680,"h":216,"fontSize":112,"align":"left"},{"role":"subtitle","x":120,"y":648,"w":1680,"h":130,"fontSize":48,"align":"left"}]},
+  {"id":"quote","boxes":[{"role":"quote","x":180,"y":216,"w":1560,"h":410,"fontSize":72,"align":"left"},{"role":"author","x":180,"y":691,"w":1560,"h":108,"fontSize":40,"align":"right"}]},
+  {"id":"image-full","boxes":[{"role":"image","x":0,"y":0,"w":1920,"h":1080}]},
+  {"id":"blank","boxes":[]},
+]
+
+/**
  * État d'une présentation neuve (méta et une diapositive vide), fabriqué par le serveur : tout le monde
  * reçoit le même document de départ au lieu de l'initialiser chacun de son côté (même contenu que
  * initDoc de frontend/app/slides/model.ts).
@@ -160,6 +176,8 @@ function initialSlidesState() {
       s.set('background', 'default')
       s.set('notes', new Y.Text())
       s.set('elements', new Y.Map())
+      const layouts = doc.getMap('layouts')
+      for (const l of BUILTIN_LAYOUTS) layouts.set(l.id, JSON.stringify(l))
     })
     return Buffer.from(Y.encodeStateAsUpdate(doc))
   } finally {
@@ -167,4 +185,4 @@ function initialSlidesState() {
   }
 }
 
-module.exports = { SLIDES_SCHEMA, INITIAL_SLIDE_ID, THEME_IDS, slidesId, slidesSummary, initialSlidesState, normalizeThemeId, normalizeThemeMode, slidesTheme }
+module.exports = { SLIDES_SCHEMA, INITIAL_SLIDE_ID, BUILTIN_LAYOUTS, THEME_IDS, slidesId, slidesSummary, initialSlidesState, normalizeThemeId, normalizeThemeMode, slidesTheme }

@@ -95,6 +95,8 @@ pub async fn trash_page(state: &AppState, workspace_id: Uuid, page_id: Uuid, by:
     .await?;
     // Entraînements rangés sous ces pages : ils suivent (ADR 0011).
     let sets: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM study_sets WHERE parent_id = ANY($1) AND deleted_at IS NULL").bind(&ids).fetch_all(&state.pool).await?;
+    // Présentations touchées (la page et ses sous-pages) : lues avant la corbeille, annoncées une fois.
+    let decks = crate::slides_api::decks_among(&state.pool, &ids).await;
     if retention_days(&state.pool, workspace_id).await? == 0 {
         sqlx::query("DELETE FROM study_sets WHERE id = ANY($1)").bind(&sets).execute(&state.pool).await?;
         sqlx::query("DELETE FROM pages_all WHERE id = $1").bind(page_id).execute(&state.pool).await?;
@@ -108,6 +110,7 @@ pub async fn trash_page(state: &AppState, workspace_id: Uuid, page_id: Uuid, by:
             .await?;
         sqlx::query("UPDATE study_sets SET deleted_at = NOW(), deleted_by = $2, trash_batch = $3 WHERE id = ANY($1)").bind(&sets).bind(by).bind(batch).execute(&state.pool).await?;
     }
+    crate::slides_api::announce_deleted(state, decks);
     for id in &sets {
         state.emit(workspace_id, serde_json::json!({ "type": "STUDY_DELETED", "study": { "id": id } })).await;
     }

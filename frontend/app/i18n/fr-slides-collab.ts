@@ -1,5 +1,6 @@
 export default {
   slides: {
+    touch: { menu: 'Actions sur l\'élément' },
     types: { arrow: 'Flèche', icon: 'Icône', table: 'Tableau', code: 'Bloc de code', math: 'Formule', embed: 'Intégration', chart: 'Graphique', shape: 'Forme', connector: 'Connecteur' },
     chart: {
       button: 'Graphique', add: 'Ajouter un graphique', title: 'Graphique', edit: 'Modifier les données du graphique', save: 'Enregistrer', type: 'Type de graphique',
@@ -22,6 +23,15 @@ export default {
       noAccess: 'Pas d’accès', noAccessHint: 'Vous n’avez pas accès à cette page, ou elle n’existe plus.', loading: 'Chargement…',
       open: 'Ouvrir la page', openPage: 'Ouvrir {title} dans un nouvel onglet',
       kind: { doc: 'Page', slides: 'Présentation', canvas: 'Canevas', project: 'Projet' },
+      tabTasks: 'Tâches', tabCalendar: 'Calendrier', tabNotebook: 'Notebook',
+      live: {
+        tasks: 'Tableau de tâches', calendar: 'Calendrier', notebook: 'Notebook', thisMonth: 'Ce mois-ci', next7: 'Les 7 prochains jours',
+        taskCount: { one: '1 tâche', other: '{count} tâches' }, more: { one: '+1 autre', other: '+{count} autres' }, moreColumns: { one: '+1 autre colonne', other: '+{count} autres colonnes' },
+        allDay: 'Journée', noEvents: 'Rien de prévu sur cette période.', emptyNotebook: 'Ce notebook n’a aucune cellule à montrer.',
+        hint: 'Vue en direct en lecture seule, rafraîchie tant que la diapositive est affichée, avec les droits de la personne qui regarde. Rien n’est enregistré dans la présentation hormis la référence.',
+        boards: 'Tableaux de tâches', notebooks: 'Notebooks', noBoards: 'Aucun tableau de tâches disponible.', noNotebooks: 'Aucun notebook disponible.',
+        period: 'Période', addCalendar: 'Ajouter le calendrier',
+      },
     },
     blocks: {
       addTable: 'Ajouter un tableau', addCode: 'Ajouter un bloc de code', addMath: 'Ajouter une formule (LaTeX)',
@@ -75,8 +85,13 @@ export default {
       cropLabel: 'Recadrer l’image', cropHint: 'Avec les flèches sur une poignée, un bord se déplace de 1 %, de 5 % avec Maj. Entrée ou Échap pour terminer.',
       cropStatus: 'Recadrage : haut {top} %, droite {right} %, bas {bottom} %, gauche {left} %',
       handle: { nw: 'Coin haut gauche', n: 'Bord haut', ne: 'Coin haut droit', e: 'Bord droit', se: 'Coin bas droit', s: 'Bord bas', sw: 'Coin bas gauche', w: 'Bord gauche' },
-      replaceTitle: 'Remplacer l’image', replaceHint: 'Choisissez une image déjà présente dans cette présentation, ou envoyez-en une nouvelle. Masque et filtres sont conservés ; le recadrage repart de zéro.',
-      pageFiles: 'Images de cette présentation', noOtherFiles: 'Aucune image dans cette présentation pour l’instant.', upload: 'Envoyer une image',
+      replaceTitle: 'Remplacer l’image', replaceHint: 'Choisissez une image de cette présentation ou du drive, ou envoyez-en une nouvelle. Position, recadrage, masque et filtres sont conservés.',
+      insertTitle: 'Insérer une image des fichiers', insertHint: 'Choisissez une image déjà présente dans cette présentation ou parmi les fichiers que vous pouvez lire, ou envoyez-en une nouvelle. Vous pouvez aussi déposer ou coller des images sur la diapositive.',
+      files: 'Fichiers', search: 'Rechercher une image', up: 'Retour', driveFolders: 'Dossiers du drive', originPage: 'Cette présentation', originDrive: 'Drive',
+      pageFiles: 'Images disponibles', noOtherFiles: 'Aucune image disponible pour l’instant.', noMatch: 'Aucune image ne correspond.', upload: 'Envoyer une image',
+      driveFailed: '« {name} » n’a pas pu être copiée depuis le drive.',
+      skipped: { one: '1 fichier a été ignoré (pas une image, plus de 10 Mo, ou trop nombreux à la fois).', other: '{count} fichiers ont été ignorés (pas des images, plus de 10 Mo, ou trop nombreux à la fois).' },
+      altAsk: 'Décrivez cette image pour les personnes qui ne la voient pas', altSave: 'Enregistrer', altSkip: 'Plus tard',
     },
   },
 }

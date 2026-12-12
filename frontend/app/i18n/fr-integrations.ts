@@ -41,7 +41,7 @@ export default {
       deleteTitle: 'Supprimer ce webhook ?', deleteMessage: 'Son journal de livraisons est supprimé aussi.',
       event: {
         task_created: 'Tâche créée', task_updated: 'Tâche modifiée', task_completed: 'Tâche terminée',
-        page_updated: 'Document modifié', event_created: 'Événement du calendrier créé', announcement_published: 'Annonce publiée', ping: 'Test',
+        page_updated: 'Document modifié', event_created: 'Événement du calendrier créé', announcement_published: 'Annonce publiée', slides_created: 'Présentation créée', slides_updated: 'Présentation modifiée', slides_deleted: 'Présentation supprimée', ping: 'Test',
       },
     },
   },

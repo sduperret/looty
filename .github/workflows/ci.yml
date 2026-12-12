@@ -117,6 +117,34 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npm run typecheck
 
+  # Présentations : export/import PPTX, import ODP et aller-retour sur le jeu de fichiers d'exemple
+  # (frontend/tests/fixtures/slides). LibreOffice Impress est installé pour que les tests « le fichier s'ouvre dans
+  # LibreOffice » (PDF, ODP) tournent pour de bon ; sans lui ils sont sautés. Installation minimale (sans paquets recommandés).
+  slides-interchange:
+    name: Slides import and export (LibreOffice)
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: LibreOffice Impress
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libreoffice-impress
+          soffice --version
+      - working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: PPTX and ODP tests, round trip, LibreOffice
+        working-directory: frontend
+        env:
+          REQUIRE_SOFFICE: '1'
+        run: node --test tests/slidesPptx.test.ts tests/slidesOdp.test.ts tests/slidesFixtures.test.ts
+
   collaboration:
     name: Collaboration server
     needs: changes

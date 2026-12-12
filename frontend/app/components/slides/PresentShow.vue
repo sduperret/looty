@@ -6,6 +6,7 @@ import {
 } from 'lucide-vue-next'
 import { fragmentText, listSlides, slideSize, textOf } from '~/slides/model'
 import { effectiveTransition, prefersReducedMotion } from '~/slides/present'
+import { detectSwipe } from '~/slides/touch'
 import { usePresentation } from '~/composables/usePresentation'
 import { useI18n } from '~/composables/useI18n'
 import PresentSlide from './PresentSlide.vue'
@@ -81,12 +82,30 @@ function showControls() {
 async function enterFs() {
   if (props.embedded && !props.kiosk) return
   try { await root.value?.requestFullscreen?.(); enteredFs = !!document.fullscreenElement } catch { /* plein écran refusé : le diaporama reste en surimpression */ }
+  void lockLandscape()
+}
+/**
+ * Téléphone ou tablette (pointeur tactile) : une fois en plein écran, on demande le paysage si la diapositive est plus
+ * large que haute. Le verrouillage n'existe qu'en plein écran, et pas partout (absent sur iOS Safari) : refus ignoré.
+ */
+type LockableOrientation = ScreenOrientation & { lock?: (o: string) => Promise<void> }
+let orientationLocked = false
+async function lockLandscape() {
+  if (!document.fullscreenElement || size.value.w < size.value.h) return
+  if (typeof window.matchMedia !== 'function' || !window.matchMedia('(pointer: coarse)').matches) return
+  try { await (window.screen.orientation as LockableOrientation | undefined)?.lock?.('landscape'); orientationLocked = true } catch { /* non pris en charge ou refusé */ }
+}
+function unlockOrientation() {
+  if (!orientationLocked) return
+  orientationLocked = false
+  try { window.screen.orientation?.unlock?.() } catch { /* ignoré */ }
 }
 function toggleFs() {
   if (document.fullscreenElement) void document.exitFullscreen()
   else void enterFs()
 }
 function onFsChange() {
+  if (!document.fullscreenElement) unlockOrientation()
   if (enteredFs && !document.fullscreenElement) { enteredFs = false; close() }
 }
 function close() { emit('close') }
@@ -136,11 +155,10 @@ function onMove(e: PointerEvent) {
 function onDown(e: PointerEvent) { down = { x: e.clientX, y: e.clientY, t: Date.now() }; swiped = false }
 function onUp(e: PointerEvent) {
   if (!down) return
-  const dx = e.clientX - down.x
-  const dy = e.clientY - down.y
-  if (Math.abs(dx) > 50 && Math.abs(dy) < Math.abs(dx) * 0.6 && Date.now() - down.t < 900) {
+  const dir = detectSwipe(down, { x: e.clientX, y: e.clientY, t: Date.now() })
+  if (dir) {
     swiped = true
-    if (dx < 0) P.next(); else P.prev()
+    if (dir === 'next') P.next(); else P.prev()
     restartKiosk()
   }
   down = null
@@ -208,6 +226,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', onFsChange)
   clearTimeout(hideTimer); clearTimeout(jumpTimer); clearInterval(kioskTimer); io?.disconnect()
   enteredFs = false
+  unlockOrientation()
   if (document.fullscreenElement === root.value) void document.exitFullscreen()
   if (opener instanceof HTMLElement) opener.focus()
 })
@@ -319,6 +338,9 @@ onBeforeUnmount(() => {
 .pt-slide-enter-from { transform: translateX(100%); } .pt-slide-leave-to { transform: translateX(-100%); }
 .pt-slide-back-enter-from { transform: translateX(-100%); } .pt-slide-back-leave-to { transform: translateX(100%); }
 .pt-zoom-enter-from { opacity: 0; transform: scale(0.85); } .pt-zoom-leave-to { opacity: 0; transform: scale(1.15); }
+@media (pointer: coarse) {
+  .ps-btn { min-width: 44px; height: 44px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .ps-stage, .ps-bar { transition: none; }
 }

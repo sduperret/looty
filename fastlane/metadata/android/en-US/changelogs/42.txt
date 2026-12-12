@@ -1,0 +1,1 @@
+• Presentations go fullscreen in the app (system bars hidden, Back leaves fullscreen) and can be swiped between slides.

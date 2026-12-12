@@ -74,7 +74,18 @@ Sélectionnez une image : le groupe **Image** du panneau de propriétés propose
 - **Recadrer.** Cliquez sur **Recadrer** (ou double-cliquez sur l'image, ou appuyez sur <kbd>Entrée</kbd> dessus). L'image entière apparaît estompée autour de la partie conservée. Tirez un coin ou un bord, ou placez le focus sur une poignée avec <kbd>Tab</kbd> et utilisez les flèches (1 % par appui, <kbd>Maj</kbd> + flèches pour 5 %). <kbd>Entrée</kbd> ou <kbd>Échap</kbd> termine. Les pixels visibles ne bougent pas et ne se déforment pas pendant le recadrage.
 - **Masque.** Aucun, cercle ou coins arrondis. Le masque s'applique à l'image recadrée.
 - **Filtres.** Niveaux de gris, sépia, luminosité, contraste, saturation et flou, chacun avec un curseur (les flèches fonctionnent).
-- **Remplacer.** Choisissez une autre image déjà présente dans cette présentation, ou envoyez-en une nouvelle. Le masque et les filtres sont conservés ; le recadrage repart de zéro.
+- **Remplacer.** Choisissez une autre image de cette présentation ou du drive, ou envoyez-en une nouvelle. La position, le recadrage, le masque et les filtres sont conservés : la partie visible prend le format de la nouvelle image et reste centrée là où était l'ancienne. Looty redemande alors un texte alternatif.
+
+## Insérer des images
+
+Quatre façons, qui donnent toutes une image enregistrée comme pièce jointe de la page :
+
+- **Déposer** un ou plusieurs fichiers sur la diapositive : l'image est centrée sous le pointeur (jusqu'à 8 fichiers de 10 Mo à la fois ; les autres fichiers sont ignorés avec un message).
+- **Coller** une image (<kbd>Ctrl</kbd>+<kbd>V</kbd>) copiée ailleurs.
+- **Fichiers** (barre d'outils, à côté d'Image) : choisir une image déjà dans la présentation ou dans les dossiers du drive que vous pouvez lire, avec une recherche. Une image du drive est copiée comme pièce jointe de la page : toutes les personnes qui peuvent lire la présentation la voient.
+- **Image** : envoyer depuis votre ordinateur.
+
+Après une insertion ou un remplacement, une petite barre au-dessus de la diapositive vous demande de **décrire l'image** pour les personnes qui ne la voient pas. Elle ne bloque rien : saisissez le texte et validez avec Entrée, ou choisissez **Plus tard** (le vérificateur d'accessibilité signale l'image tant qu'elle n'a pas de texte).
 
 Recadrage, masque et filtres se retrouvent dans les exports en images, en SVG et en page HTML.
 
@@ -90,6 +101,22 @@ Un **connecteur** est une ligne dont chaque bout est accroché au milieu d'un c�
 
 Si vous supprimez un élément auquel un connecteur était accroché, le connecteur reste en place, ce bout devenant libre. Copier un connecteur avec ses éléments le garde relié aux copies. Les exports montrent les formes et les connecteurs tels qu'ils sont dessinés ; le Markdown les ignore.
 
+## Diagrammes
+
+Les boutons **Organigramme** et **Schéma de flux** (icônes réseau et flux) ajoutent au milieu de la diapositive trois cases reliées. Une case est une zone de texte avec un fond et une bordure : on y écrit, on la recolore et on la déplace comme n'importe quel élément, et les traits entre les cases sont des connecteurs ordinaires qui les suivent.
+
+Avec une case sélectionnée, la section **Diagramme** du panneau de propriétés propose :
+
+- **Ajouter une case en dessous** (**Ajouter l’étape suivante** dans un schéma de flux) : une nouvelle case reliée apparaît et vous pouvez y écrire aussitôt.
+- **Ajouter une case à côté** (**Ajouter une branche**) : une nouvelle case avec le même parent.
+- **Organiser** : replace tout le diagramme, en arbre de haut en bas (**Organigramme**) ou en colonnes de gauche à droite (**Flux**). Passer de l'un à l'autre raccroche les connecteurs aux bons côtés. Les cases verrouillées ne bougent pas.
+
+Ajouter une case ou organiser compte pour une seule annulation. Le copier-coller, les commentaires, la vérification d'accessibilité et les exports traitent les cases d'un diagramme comme n'importe quelle zone de texte.
+
+## Adapter le texte à la boîte
+
+Dans la section **Texte** du panneau de propriétés, **Réduire le texte pour qu’il tienne** transforme la taille en maximum : le texte rétrécit pendant la frappe jusqu'à tenir dans la boîte, sans jamais descendre sous 24, le minimum lisible de la vérification d'accessibilité. L'éditeur, le mode présentation et les exports affichent la même taille, calculée dans votre navigateur. Les cases de diagramme l'utilisent par défaut. Le réglage **Vertical** aligne le texte en haut, au milieu ou en bas de sa boîte.
+
 ## Thème de la présentation
 
 Une présentation a son propre **thème** : une palette, des polices et un style de formes (coins vifs ou arrondis) appliqués à toutes les diapositives. Sans sélection, le panneau de propriétés montre la section **Thème**, avec six thèmes (Looty, Édition, Riso, Départs, Sumi, Grille) et deux variantes, **Clair** et **Sombre**.
@@ -101,9 +128,36 @@ Une présentation a son propre **thème** : une palette, des polices et un style
 
 Les nouvelles présentations utilisent le thème Looty en variante claire.
 
+Les sélecteurs de couleur et de police montrent le thème en premier. Dans chaque sélecteur de couleur, les deux couleurs du thème (**Accent** et **Surface**) précèdent les onze couleurs de la palette, chacune affichée avec sa valeur dans le thème et la variante en cours ; la liste des polices commence par les **polices du thème** (texte, titres, code), nommées d'après les polices du thème. Une couleur ou une police choisie dans ces listes est retenue comme couleur ou police du thème, pas comme valeur fixe : elle suit un changement de thème ultérieur.
+
+## Arrière-plans : couleur, dégradé, image
+
+Sans sélection, le panneau de propriétés a deux sections **Arrière-plan** : **Cette diapositive** et **Arrière-plan de toutes les diapositives**. Chacune propose trois types :
+
+- **Couleur** : une couleur de la palette ou du thème. « Comme toutes les diapositives » (ou « Arrière-plan du thème ») retire le choix.
+- **Dégradé** : deux couleurs et un angle (en degrés, 0 vers le haut, 90 vers la droite).
+- **Image** : une image déjà présente dans la présentation, ou une image à envoyer. Elle couvre toute la diapositive et est recadrée pour la remplir ; elle est stockée comme pièce jointe de la page, comme toute image.
+
+Une diapositive qui a son propre arrière-plan le garde ; les autres montrent l'arrière-plan de toutes les diapositives. Les couleurs et les dégradés suivent le thème ; les images sont les mêmes dans tous les thèmes. Les images, la page HTML et l'impression incluent l'arrière-plan. La vérification de lisibilité regarde les deux extrémités d'un dégradé et ne devine rien sur une image.
+
+## Ombres, dégradé de remplissage et contour du texte
+
+Sélectionnez une forme ou une zone de texte : la section **Effets** du panneau de propriétés propose une **ombre** (douce, moyenne ou nette, avec sa couleur, par défaut la couleur de texte du thème), un **remplissage en dégradé** pour les formes (une seconde couleur et un angle) et un **contour du texte** (épaisseur et couleur, par défaut la couleur de fond du thème). Ils suivent le thème, sont inclus dans les images, la page HTML et l'impression, et s'annulent comme n'importe quelle modification.
+
+## Dispositions, numéros, pied de page et logo
+
+Une **disposition** décide où vont le titre et le contenu sur une diapositive. Il y en a huit : **Titre**, **Titre et contenu**, **Deux colonnes**, **Comparaison**, **Section**, **Citation**, **Image pleine page** et **Vide**.
+
+- Le bouton de disposition à côté de **Nouvelle diapositive** ajoute une diapositive avec une disposition. Ses zones de texte et d'image s'affichent avec une invite (« Cliquez pour ajouter un titre ») ; les invites n'apparaissent qu'à l'édition, jamais en présentation, à l'impression ni dans les exports. Ajouter ou déposer une image sur une diapositive qui a une zone d'image vide remplit cette zone.
+- Sans sélection, le panneau de propriétés affiche **Disposition**. Choisissez-en une autre et votre contenu passe dans les nouvelles zones : d'abord par rôle (titre vers titre), puis dans l'ordre. Cochez **Appliquer à toutes les diapositives** pour tout changer d'un coup. Rien n'est jamais supprimé : le contenu qui n'a pas de place dans la nouvelle disposition reste où il était, et un message vous le dit. Les zones vides sans place sont retirées. Une seule annulation remet tout.
+- Une zone suit sa disposition tant que vous ne l'avez pas déplacée ou redimensionnée à la main ; elle garde alors sa propre position. **Rétablir la disposition** remet toutes les zones en place, même celles que vous aviez déplacées. Sur une diapositive vide qui contient déjà du texte, choisir une disposition range ce texte dans les zones, dans l'ordre de lecture.
+- Changer de thème ne déplace ni ne supprime jamais de contenu.
+
+Sous **Numéro, pied de page et logo**, activez pour toute la présentation le **numéro de diapositive** (il suit l'ordre des diapositives : déplacer une diapositive les renumérote toutes), un texte de **pied de page** et un **logo** (une image que vous envoyez). Ils occupent la bande du bas de chaque diapositive et s'affichent à l'écran, dans les miniatures, en présentation, à l'impression et en PDF, dans les images et le HTML exportés, et sur le lien public. Pour en retirer un d'une diapositive, cochez **Masquer sur cette diapositive**.
+
 ## Intégrer une vidéo ou une page
 
-Le bouton **Intégrer**, à côté d'Image, ouvre une petite fenêtre à deux onglets (Tab et les flèches permettent de s'y déplacer, Entrée valide).
+Le bouton **Intégrer**, à côté d'Image, ouvre une petite fenêtre à cinq onglets (Tab et les flèches permettent de s'y déplacer, Entrée valide).
 
 - **Vidéo** : envoyez un fichier vidéo (MP4, WebM ou Ogg ; c'est une pièce jointe de la page, donc il suit ses permissions) ou collez l'adresse d'une vidéo. Un lien direct vers un fichier `.mp4`, `.webm` ou `.ogv` fonctionne, ainsi que les liens YouTube et Vimeo. Donnez-lui un **titre** : il est lu par les lecteurs d'écran et sert au plan et à la recherche.
 - **Page** : choisissez une page ou un projet de l'espace. La diapositive affiche son titre, l'icône de son type et un extrait, tenus à jour.
@@ -113,6 +167,10 @@ Le bouton **Intégrer**, à côté d'Image, ouvre une petite fenêtre à deux on
 **Permissions.** Une page intégrée est lue avec les droits de la personne qui regarde la diapositive. Qui ne peut pas lire la page intégrée (ou si elle a été supprimée) ne voit qu'un cadre neutre « Pas d'accès », jamais son extrait ni son contenu ; un lien public en lecture seule n'affiche pas non plus les pages intégrées. En présentation, un clic sur une page intégrée l'ouvre dans un nouvel onglet.
 
 Les exports écrivent une intégration sous forme de lien (Markdown) ou d'image fixe (images et page web).
+
+## Éléments vivants : tâches, calendrier, notebook
+
+Les onglets **Tâches**, **Calendrier** et **Notebook** de la fenêtre Intégrer ajoutent une vue en lecture seule d'un tableau de tâches, du calendrier de l'espace (les 7 prochains jours, ou le mois en cours) ou d'un notebook (ses premières cellules). Les données sont en direct et en lecture seule : elles sont lues tant que la diapositive est affichée, dans l'éditeur comme en présentation, et rafraîchies toutes les 30 secondes (suspendu quand l'onglet est masqué), avec les droits de la personne qui regarde : seule la référence est enregistrée dans la présentation, donc rien n'est périmé et rien ne fuit. Sans accès (ou via un lien public), la diapositive montre un cadre neutre « Pas d'accès ». En présentation, un clic sur l'élément l'ouvre dans un nouvel onglet. Les miniatures, le rail, l'historique, l'impression et les exports montrent un cadre fixe avec le seul titre.
 
 ## Présenter
 
@@ -141,13 +199,15 @@ Dans le panneau de propriétés d'une diapositive, **Transition** choisit aucune
 
 Écrivez les **notes de l'orateur** de chaque diapositive dans le panneau de propriétés ; elles ne s'affichent jamais sur la diapositive. La **vue présentateur** ouvre une seconde fenêtre, pensée pour votre propre écran, avec la diapositive en cours et la suivante, les notes (texte agrandissable), un minuteur, l'horloge et une barre de progression. Les deux fenêtres restent synchronisées dans les deux sens et utilisent le même navigateur : vous pouvez avancer depuis l'une ou l'autre.
 
+Dans l'**application de bureau Looty**, la **Vue présentateur** utilise deux écrans : le diaporama s'ouvre en plein écran sur un second écran et la vue présentateur reste sur l'écran de la fenêtre principale. Avec un seul écran, le diaporama reste dans la fenêtre principale, la vue présentateur s'ouvre dans sa propre fenêtre, et un message l'indique. Fermer le diaporama (Échap) ferme les deux fenêtres.
+
 ### Laisser les autres vous suivre
 
 Pendant que vous présentez, les personnes qui ont la présentation ouverte voient **« Quelqu’un présente »** (avec son nom) et peuvent **Suivre**. Elles voient votre diapositive et votre étape au fil de vos changements. Si elles reviennent en arrière ou avancent seules, elles restent libres jusqu'à **Revenir au présentateur**, et **Ne plus suivre** quitte la vue en direct. Le bouton **partage** de la barre de commandes désactive cela pour présenter en privé. Aucun droit de plus que ceux de la page n'est nécessaire : l'état en direct passe par le canal de collaboration de la présentation.
 
 ## Export et partage
 
-Looty permet d'obtenir des images, un fichier Markdown, une page web autonome, une copie imprimée ou un PDF, et un lien en lecture seule. Tout est fabriqué dans votre navigateur : rien n'est envoyé à un serveur. PowerPoint (PPTX) est prévu (voir la section Prévu, plus bas).
+Looty permet d'obtenir des images, un fichier Markdown, une page web autonome, une copie imprimée ou un PDF, et un lien en lecture seule. Tout est fabriqué dans votre navigateur : rien n'est envoyé à un serveur. Les fichiers PowerPoint (PPTX) s'exportent et s'importent aussi, et les fichiers OpenDocument (ODP) s'importent, voir [PowerPoint](#powerpoint) et [OpenDocument](#opendocument-odp).
 
 ### Exporter en images, en Markdown ou en page web
 
@@ -168,7 +228,33 @@ Les images et la page HTML reprennent les couleurs du thème que vous utilisez �
 - Un `$…$` dans un paragraphe devient une formule dans la zone de texte (voir plus haut) ; un `\$` reste un signe dollar. Un bloc de code clôturé (avec son langage), un bloc `$$` et un tableau GFM deviennent chacun leur propre élément, dans l'ordre, de haut en bas.
 - Un commentaire `<!-- notes: ... -->` devient les notes de l'orateur de la diapositive. Les images et les autres balises HTML sont ignorées.
 
+Looty **choisit aussi une disposition pour chaque diapositive** et ajuste la taille du texte, avec des règles locales (rien n'est envoyé) : la première diapositive qui n'a qu'un titre devient une diapositive de titre, les autres titres seuls des diapositives de section, une citation (avec une ligne `— Auteur` facultative) une diapositive de citation, deux courts intertitres en gras ou de niveau 3 suivis chacun d'une liste une comparaison, une longue liste qui serait petite en une colonne passe en deux colonnes, et le reste est un titre avec du contenu. La taille du texte diminue pour tenir dans la boîte, jamais sous 24 (56 pour les titres). Le code, les formules et les tableaux se placent sous le texte. Les diapositives utilisent de vraies zones de disposition : vous pouvez ensuite changer leur disposition (voir [Dispositions](#dispositions-numéros-pied-de-page-et-logo)).
+
+**Coller un plan…**, dans le même menu **Exporter et importer**, fait de même à partir d'un texte collé. Le Markdown est lu comme ci-dessus. Un texte brut sans titres `#` fonctionne aussi : chaque ligne sans retrait ni puce ouvre une diapositive, et les lignes retirées ou à puce en dessous en sont les points. Une seule annulation retire tout.
+
 Les limites d'une présentation s'appliquent (voir [Limites](#limites)). Si le fichier est plus grand, Looty importe ce qui rentre et affiche un message qui dit ce qui a été laissé de côté : diapositives au-delà de 300, texte au-delà de 20 000 caractères, tableaux au-delà de 40 lignes, 12 colonnes ou 500 caractères par cellule.
+
+### PowerPoint
+
+**PowerPoint (.pptx)**, dans le menu **Exporter et importer**, écrit un fichier fait pour s'ouvrir dans PowerPoint et LibreOffice Impress. Il est fabriqué dans votre navigateur. Le texte garde son gras, son italique, son soulignement, son barré, ses liens, ses listes et son alignement ; les rectangles, ellipses, formes, flèches et connecteurs, les images (avec leur recadrage), les tableaux et les notes de l'intervenant suivent. Les couleurs du thème et le fond de la diapositive deviennent les couleurs concrètes du thème de la présentation : le fichier est identique quel que soit le thème que vous utilisez dans l'application. Un bloc de code devient une zone de texte en police à chasse fixe (sans coloration), une formule est écrite en texte LaTeX, un graphique devient un tableau de ses données et une intégration devient un lien ; les icônes n'ont pas d'équivalent et sont laissées de côté. Un court rapport liste ce qui a été approché ou laissé de côté.
+
+**Importer un fichier PowerPoint…** lit un fichier .pptx (50 Mo au plus) et ajoute ses diapositives à la suite de celles qui existent ; une présentation neuve et vide est remplacée, et le bouton Annuler retire tout l'import d'un coup. Le texte (avec gras, italique, liens et listes à puces ou numérotées), les images (envoyées comme pièces jointes de la page, 10 Mo au plus chacune), les formes simples, les traits et flèches, les tableaux, les notes de l'intervenant et les fonds sont importés, avec des positions mises à l'échelle de la diapositive de 1920 sur 1080 (une diapositive 4:3 est centrée). Les couleurs qui dépendent du thème PowerPoint deviennent des couleurs concrètes. Un rapport liste ensuite ce qui n'a pas pu être converti : graphiques, SmartArt, vidéos, animations, dégradés (gardés en une couleur), polices que Looty ne livre pas (remplacées par celle du thème), décor du masque des diapositives, et tout ce qui dépasse les limites d'une présentation. Un fichier qui se décompresse en bien plus de données qu'il ne devrait (une « bombe zip ») est refusé. Rien n'est envoyé à un serveur, sauf les images, qui partent comme toute image que vous ajoutez.
+
+### OpenDocument (.odp)
+
+**Importer un fichier PowerPoint ou OpenDocument…** lit aussi les fichiers **.odp**, le format de LibreOffice Impress et celui que produit Google Slides avec **Fichier, Télécharger, Présentation OpenDocument**. Cela fonctionne exactement comme l'import PowerPoint (mêmes limites, même rapport, une seule annulation pour tout l'import) : le texte avec son gras, son italique, son soulignement, son barré, ses liens, ses listes et son alignement, les images, les formes simples, les traits et flèches, les tableaux, les notes de l'intervenant et le fond des diapositives. Les tailles, polices et couleurs qu'une diapositive reprend de sa page de style sont résolues. Ce qui n'a pas d'équivalent est listé dans le rapport : graphiques et objets incorporés, vidéos, animations et transitions, dégradés (gardés en une couleur), recadrages d'image, polices que Looty ne livre pas, et décor de la page de style. Un fichier .odp est contrôlé comme un .pptx : 50 Mo au plus, un fichier qui se décompresse en bien plus de données qu'il ne devrait est refusé, et rien n'est envoyé à un serveur sauf les images.
+
+### Ce qui est gardé et ce qui est perdu
+
+Looty vérifie le chemin PowerPoint avec un jeu de fichiers d'exemple (présentation vide, texte riche, formes et traits, texte Unicode et de droite à gauche, un fichier 4:3 écrit comme PowerPoint l'écrit, et des fichiers aux limites : 42 diapositives, 400 éléments sur une diapositive, un tableau de 40 lignes sur 12 colonnes). À chaque exécution, exporter une présentation puis réimporter le fichier doit redonner les mêmes textes, formes, traits, images, tableaux, notes et fonds, comparés élément par élément, et LibreOffice Impress doit ouvrir le fichier exporté.
+
+Ce qui ne survit pas à l'aller-retour, par choix :
+
+- **Pas une fonction de PowerPoint** : les icônes sont laissées de côté ; un bloc de code devient une zone de texte en police à chasse fixe, une formule devient son texte LaTeX, un graphique devient un tableau, une intégration devient un lien. Les citations perdent leur retrait.
+- **Approché** : dégradés et remplissages par image (une couleur), connecteurs courbes et coudés (segments droits), l'en-tête d'un tableau (gardé en PPTX, que l'ODP ne porte pas), cellules fusionnées, plusieurs couleurs de texte dans une zone (une couleur par zone), filtres d'image et masques arrondis.
+- **Laissé de côté à l'import** : graphiques, SmartArt, objets incorporés, vidéos et sons, animations et transitions, décor du masque des diapositives, recadrages d'image en ODP, images liées depuis l'extérieur du fichier, et les polices que Looty ne livre pas (remplacées par celle du thème).
+- **Les limites d'une présentation** s'appliquent à l'import : 300 diapositives, 500 éléments par diapositive, 20 000 caractères par texte, tableaux de 40 lignes sur 12 colonnes, 10 Mo par image.
+
 
 ### Imprimer en PDF
 
@@ -196,6 +282,16 @@ Le panneau **Vérifier**, en bas des propriétés à droite, liste ce qui peut g
 
 La vérification se fait sur votre appareil seulement : rien n'est envoyé ailleurs. Pour la désactiver, décochez **Vérifier l'accessibilité et la lisibilité** dans le panneau ; le choix est personnel, gardé avec votre compte sur tous vos appareils.
 
+## Suggestions de disposition et d'alignement
+
+Sous **Vérifier**, la section **Suggestions** reste fermée tant que vous ne la demandez pas : choisissez **Suggérer** et Looty examine la diapositive courante, sur votre appareil, et liste des idées, chacune avec un bouton **Appliquer** :
+
+- une **disposition** pour une diapositive libre : titre seul, titre et contenu, deux colonnes, citation ou image pleine page, quand son contenu y ressemble ;
+- **remettre les zones déplacées** là où la disposition les place, quand vous avez à peine bougé une zone de texte ou d'image ;
+- **aligner** les bords (gauche, droit, haut, bas, ou centrés sur une ligne) d'éléments presque alignés, et **espacer régulièrement** trois éléments ou plus d'une même rangée ou colonne dont les écarts sont inégaux.
+
+Rien ne change avant de cliquer sur **Appliquer**, et une seule annulation revient en arrière. Les éléments verrouillés, groupés ou pivotés sont laissés de côté. Les suggestions ne sont ni calculées ni affichées tant que vous ne choisissez pas **Suggérer**. Pour les désactiver, décochez **Proposer des suggestions de disposition et d'alignement** ; comme pour la vérification, le choix est le vôtre, conservé avec votre compte sur tous vos appareils.
+
 ## Commentaires
 
 Sélectionnez un élément (ou rien, pour toute la diapositive) et pressez le bouton **commentaire** de la barre d'outils : le panneau des commentaires de la page s'ouvre à droite avec une pastille qui dit ce que concerne le commentaire. Écrivez-le, mentionnez des personnes avec @, répondez, résolvez un fil, comme sur n'importe quelle page. Les fils ouverts apparaissent en pastilles jaunes sur les miniatures et sur les éléments ; cliquer un fil dans le panneau mène à sa diapositive et sélectionne l'élément. Si un élément est supprimé, ses fils restent dans le panneau, marqués comme concernant un élément supprimé. Les personnes en lecture seule ne commentent pas ; celles qui ont le droit de commenter le peuvent, et les mentions et notifications n'atteignent que les personnes qui peuvent lire la page.
@@ -216,6 +312,12 @@ Le menu de la page contient **Historique**. Les versions sont enregistrées auto
 - **Flèche et icônes** : la barre d'outils ajoute une **flèche** (avec une pointe à la fin, aux deux bouts ou sans) et n'importe quelle **icône** du jeu Lucide déjà inclus dans Looty, recherchée par nom.
 - **Tableau, code et formule** : la barre d'outils ajoute un **tableau**, un **bloc de code** et une **formule LaTeX**. Double-cliquez dessus (ou appuyez sur <kbd>Entrée</kbd>) pour y écrire. Dans un tableau, chaque cellule se saisit séparément : deux personnes peuvent remplir des cellules différentes en même temps ; le panneau de propriétés ajoute ou supprime une ligne ou une colonne à côté de la cellule où vous êtes, et active ou non la ligne d'en-tête. Un tableau compte jusqu'à 40 lignes et 12 colonnes. Le code est coloré comme dans les documents (langage choisi dans le panneau) et la formule est rendue comme dans les documents. Les versions plus anciennes de Looty montrent ces éléments comme un cadre vide.
 
+## Modèles
+
+**Nouveau → Présentation** ouvre une liste : une présentation vide, cinq modèles prêts à l’emploi (**Rapport**, **Pitch**, **Cours**, **Réunion**, **Portfolio**) et les modèles de votre espace de travail. Chaque modèle prêt à l’emploi apporte un thème, quelques dispositions et des diapositives d’exemple à remplacer, dans la langue de votre interface.
+
+Pour partager les vôtres, ouvrez une présentation et choisissez **Utiliser comme modèle** dans le menu **…** (administrateurs de l’espace seulement). Elle est alors proposée à toutes les personnes de l’espace qui peuvent créer des documents. La copie part des diapositives, du thème, du numéro et du pied de page ; elle ne reprend ni les commentaires, ni l’historique des versions, ni les images et vidéos que vous avez envoyées (un espace image vide reste à remplir), ni le logo, ni les contenus intégrés. Elle reflète le dernier état enregistré du modèle. **Ne plus utiliser comme modèle** la retire de la liste ; les présentations déjà créées ne changent pas.
+
 ## Aperçu dans les listes
 
 Dans **Tous les documents** (vues liste et grille) et dans la palette de recherche, une présentation montre un petit aperçu de sa **première diapositive**, comme les canevas. L'aperçu est enregistré quand une personne qui peut modifier change la première diapositive (quelques secondes après la modification) et n'est chargé que lorsque l'élément arrive à l'écran, pour que les longues listes restent légères. Les changements des autres diapositives ne le modifient pas. Une présentation dont la première diapositive est vide, ou que personne n'a modifiée depuis l'arrivée de cette fonction, montre une icône de présentation à la place. L'aperçu est une image prise avec le thème de la personne qui modifiait : il peut différer du vôtre ; ouvrez la page pour voir la diapositive en direct. Il suit les droits de la page : sans accès à la page, on ne le voit pas.
@@ -223,6 +325,10 @@ Dans **Tous les documents** (vues liste et grille) et dans la palette de recherc
 ## Droits
 
 Les droits sont ceux de la page : les personnes qui peuvent seulement lire voient les diapositives sans rien pouvoir changer, et une présentation partagée par lien suit le partage de la page. Sur téléphone la présentation est faite pour la lecture ; la modification est plus confortable sur tablette ou ordinateur.
+
+## API et webhooks
+
+Un script peut lire le plan, les notes du présentateur et l’export Markdown d’une présentation par l’API publique, et un webhook peut annoncer qu’une présentation a été créée, modifiée ou supprimée (au plus une fois par minute pour les modifications). Voir [API, jetons d’accès et webhooks](/fr/docs/use/features/api-webhooks/).
 
 ## Limites
 
@@ -237,9 +343,25 @@ Une présentation contient :
 
 La flèche est une forme : elle n'est pas encore collée aux autres formes.
 
+## Sur une tablette ou un téléphone
+
+Vous pouvez modifier une présentation au doigt sur une tablette.
+
+- Touchez un élément pour le sélectionner, puis faites-le glisser pour le déplacer. Glissez sur un espace vide pour sélectionner plusieurs éléments.
+- Les poignées de redimensionnement et de rotation sont plus grandes au doigt et au stylet. À la souris, elles gardent leur taille habituelle.
+- Pincez à deux doigts pour zoomer sur la diapositive, et déplacez les deux doigts ensemble pour la faire glisser.
+- Appuyez longuement (une demi-seconde) sur un élément pour ouvrir un menu : dupliquer, premier plan, arrière-plan, supprimer.
+
+En mode présentation sur téléphone ou tablette, balayez vers la gauche pour la diapositive suivante et vers la droite pour la précédente, ou touchez la diapositive. Les boutons de la barre sont plus grands sur un écran tactile.
+
+Limites :
+
+- Sur un téléphone Android, la présentation passe en plein écran et demande l'orientation paysage quand la diapositive est plus large que haute. Un navigateur peut refuser : si l'écran ne tourne pas, tournez l'appareil vous-même.
+- iPhone et iPad : Safari n'autorise ni le plein écran d'une page web ni le verrouillage de l'orientation. La présentation recouvre la page, et vous tournez l'appareil vous-même.
+- Dans l'application Android de Looty, le plein écran masque les barres système (glissez depuis le bord pour les afficher), et le geste Retour quitte la présentation. Le verrouillage de l'orientation dépend de la version de la WebView du système : s'il n'est pas disponible, tournez l'appareil vous-même.
+
 ## Prévu
 
 Ces fonctions sont prévues. Aucune date n'est fixée.
 
-- Import et export au format PowerPoint (PPTX).
-- Mises en page pour les présentations, et vos propres couleurs et polices dans un thème.
+- Vos propres couleurs et polices dans un thème, et vos propres dispositions.

@@ -2,6 +2,9 @@ import type * as Y from 'yjs'
 import { fragmentText, readSource, readTable, textOf, type Slide, type SlideElement } from './model.ts'
 import { chartLabel } from './chart.ts'
 import { slideColor } from './render.ts'
+import { backgroundColors, readDeckBackground, resolveBackground } from './background.ts'
+import { boxFill, isBoxed } from './textBoxStyle.ts'
+import { fillGradient } from './effects.ts'
 
 /**
  * Vérificateur d'accessibilité et de lisibilité (ADR 0023, issue #306) : règles locales et pures,
@@ -75,6 +78,8 @@ const fontOf = (e: SlideElement, d: number) => (typeof e.props.fontSize === 'num
 const DEFAULT_FONT: Record<string, number> = { text: 48, table: 32, code: 28, math: 56 }
 const words = (s: string) => (s.trim() ? s.trim().split(/\s+/).length : 0)
 const FILE_NAME = /\.(png|jpe?g|gif|webp|svg|avif|bmp|heic)$/i
+/** Une image sans texte alternatif, ou dont il n'est que le nom du fichier (#539 : demandé à l'insertion). */
+export const missingImageAlt = (alt: string | null | undefined): boolean => { const a = (alt ?? '').trim(); return !a || FILE_NAME.test(a) }
 
 /** Ordre visuel : de haut en bas, puis de gauche à droite (les éléments proches en hauteur forment une ligne). */
 export function visualOrder(els: readonly SlideElement[]): SlideElement[] {
@@ -92,7 +97,9 @@ function contentOf(doc: Y.Doc, slideId: string, e: SlideElement): string {
 const CONTENT: ReadonlySet<string> = new Set(['text', 'image', 'embed', 'chart', 'table', 'code', 'math'])
 
 /** Fond réel d'un texte : la forme pleine la plus haute qui le couvre en son centre, sinon l'arrière-plan. */
-function backgroundOf(e: SlideElement, els: readonly SlideElement[], slide: Slide, color: (c: string) => RGB | null): RGB | null {
+function backgroundsOf(e: SlideElement, els: readonly SlideElement[], slide: Slide, deckBackground: string, color: (c: string) => RGB | null): RGB[] {
+  // Une zone de texte en boîte (nœud de diagramme, #537) a son propre fond.
+  if (e.type === 'text' && isBoxed(e.props)) { const own = boxFill(e.props); if (own !== 'transparent') { const c = color(own); return c ? [c] : [] } }
   const cx = e.x + e.w / 2
   const cy = e.y + e.h / 2
   for (let i = els.length - 1; i >= 0; i--) {
@@ -100,9 +107,10 @@ function backgroundOf(e: SlideElement, els: readonly SlideElement[], slide: Slid
     if (s.z >= e.z || (s.type !== 'rect' && s.type !== 'ellipse' && s.type !== 'shape')) continue
     const fill = slideColor(s.props.fill, 'none')
     if (fill === 'none' || fill === 'transparent') continue
-    if (cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h) return color(fill)
+    if (cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h) { const g = fillGradient(s.props); const cs = (g ? [slideColor(g.from, 'none'), slideColor(g.to, 'none')] : [fill]).map(color).filter((c): c is RGB => !!c); return cs }
   }
-  return color(slideColor(slide.background, 'var(--bg-elevated)'))
+  // Dégradé : chaque extrémité est vérifiée (la pire compte) ; image : fond inconnu, on ne devine pas.
+  return backgroundColors(resolveBackground(slide.background, deckBackground), 'var(--bg-elevated)').map(color).filter((c): c is RGB => !!c)
 }
 
 /** Avertissements d'une diapositive. */
@@ -111,7 +119,9 @@ export function checkSlide(doc: Y.Doc, slide: Slide, opts: A11yOptions = {}): A1
   const warn = (elementId: string, rule: A11yRule, severity: A11ySeverity, params: A11yWarning['params'] = {}) => out.push({ slideId: slide.id, elementId, rule, severity, params })
   const resolve = opts.resolve ?? ((c: string) => c)
   const color = (css: string) => parseColor(resolve(css))
-  const els = slide.elements // ordre du DOM = ordre de lecture des lecteurs d'écran (du fond vers le dessus)
+  const deckBg = readDeckBackground(doc)
+  // Un espace réservé image resté vide n'est pas du contenu (#529) ; un texte réservé vide est ignoré plus bas.
+  const els = slide.elements.filter((e) => !(e.type === 'image' && e.props.placeholder && !e.props.src)) // ordre du DOM = ordre de lecture des lecteurs d'écran (du fond vers le dessus)
   const text = new Map<string, string>()
   for (const e of els) text.set(e.id, contentOf(doc, slide.id, e))
 
@@ -135,10 +145,10 @@ export function checkSlide(doc: Y.Doc, slide: Slide, opts: A11yOptions = {}): A1
   let total = 0
   for (const e of els) {
     const t = text.get(e.id) ?? ''
-    if (e.type === 'image' && (!e.alt.trim() || FILE_NAME.test(e.alt.trim()))) warn(e.id, 'imageAlt', 'error', { alt: e.alt.trim() })
+    if (e.type === 'image' && missingImageAlt(e.alt)) warn(e.id, 'imageAlt', 'error', { alt: e.alt.trim() })
     if (e.type === 'embed' && e.props.kind === 'video' && !e.alt.trim()) warn(e.id, 'embedTitle', 'error')
     if (e.type === 'chart' && !chartLabel(e)) warn(e.id, 'chartTitle', 'error')
-    if (e.type === 'text' && !t) { warn(e.id, 'emptyText', 'warning'); continue }
+    if (e.type === 'text' && !t) { if (!e.props.placeholder) warn(e.id, 'emptyText', 'warning'); continue }
     if (!t || !(e.type in DEFAULT_FONT)) continue
     const size = fontOf(e, DEFAULT_FONT[e.type]!)
     if (size < MIN_FONT) warn(e.id, 'smallText', 'warning', { size: Math.round(size), min: MIN_FONT })
@@ -149,9 +159,9 @@ export function checkSlide(doc: Y.Doc, slide: Slide, opts: A11yOptions = {}): A1
     }
     if (e.type === 'text' || e.type === 'table' || e.type === 'math') {
       const fg = color(slideColor(e.props.color, 'var(--text)'))
-      const bg = backgroundOf(e, els, slide, color)
-      if (fg && bg) {
-        const ratio = contrastRatio(fg, bg)
+      const bgs = backgroundsOf(e, els, slide, deckBg, color)
+      if (fg && bgs.length) {
+        const ratio = Math.min(...bgs.map((bg) => contrastRatio(fg, bg)))
         const need = size >= LARGE_FONT ? CONTRAST_LARGE : CONTRAST_NORMAL
         if (ratio < need) warn(e.id, 'contrast', 'error', { ratio: Math.round(ratio * 10) / 10, min: need })
       }

@@ -148,6 +148,8 @@ export interface Page {
   /** Éléments du canevas de la page. */
   canvas_count?: number
   slides_preview_at?: string | null
+  /** Présentation marquée « modèle » : proposée à tout l'espace à la création d'une présentation (#533). */
+  is_template?: boolean
   /** Permissions particulières (membres ou invités). */
   has_permissions?: boolean
   is_favorite?: boolean

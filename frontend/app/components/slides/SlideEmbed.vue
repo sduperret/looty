@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { Play, FileText, ExternalLink } from 'lucide-vue-next'
+import { Play, FileText, ExternalLink, SquareKanban, CalendarDays, NotebookText } from 'lucide-vue-next'
 import type { SlideElement } from '~/slides/model'
-import { embedLabel, embedPage, embedVideo } from '~/slides/embed'
+import { embedLabel, embedLive, embedPage, embedVideo } from '~/slides/embed'
 import { withShare } from '~/utils/uploadContext'
 import { useI18n } from '~/composables/useI18n'
 import SlideEmbedPage from './SlideEmbedPage.vue'
+import SlideEmbedLive from './SlideEmbedLive.vue'
 
 /**
  * Intégration d'une diapositive (ADR 0023, #496). Trois niveaux de rendu :
@@ -19,6 +20,8 @@ const { t } = useI18n()
 
 const video = computed(() => embedVideo(props.el.props))
 const page = computed(() => embedPage(props.el.props))
+const live = computed(() => embedLive(props.el.props))
+const LIVE_ICONS = { tasks: SquareKanban, calendar: CalendarDays, notebook: NotebookText }
 const label = computed(() => embedLabel(props.el))
 const snapshotTitle = computed(() => (typeof props.el.props.title === 'string' ? props.el.props.title.trim() : ''))
 const loaded = ref(false)
@@ -38,12 +41,19 @@ const sub = computed(() => {
 </script>
 
 <template>
-  <div ref="root" class="se" :data-embed="page ? 'page' : video ? 'video' : 'invalid'" :data-mode="mode">
+  <div ref="root" class="se" :data-embed="page ? 'page' : live ? live.kind : video ? 'video' : 'invalid'" :data-mode="mode">
     <!-- Page ou projet : aperçu vivant côté éditeur et présentation, jamais pour une miniature ou un export. -->
     <SlideEmbedPage v-if="page && mode !== 'inert'" :page="page" :title="snapshotTitle" :label="label" :mode="mode" :share-token="shareToken" />
     <div v-else-if="page" class="se-card" role="img" :aria-label="label || t('slides.embed.page')">
       <span class="se-ico"><FileText :size="72" aria-hidden="true" /></span>
       <span class="se-txt"><b class="se-title">{{ snapshotTitle || t('slides.embed.page') }}</b><span class="se-sub">{{ t('slides.embed.page') }}</span></span>
+    </div>
+
+    <!-- Tâches, calendrier, notebook (#541) : aperçu en lecture seule sous les droits de la personne qui regarde ; cadre statique dans les miniatures et exports. -->
+    <SlideEmbedLive v-else-if="live && mode !== 'inert'" :live="live" :title="snapshotTitle" :label="label" :mode="mode" :share-token="shareToken" />
+    <div v-else-if="live" class="se-card" role="img" :aria-label="label || snapshotTitle || t(`slides.embed.live.${live.kind}`)">
+      <span class="se-ico"><component :is="LIVE_ICONS[live.kind]" :size="72" aria-hidden="true" /></span>
+      <span class="se-txt"><b class="se-title">{{ snapshotTitle || t(`slides.embed.live.${live.kind}`) }}</b><span class="se-sub">{{ t(`slides.embed.live.${live.kind}`) }}</span></span>
     </div>
 
     <!-- Vidéo : lecteur natif d'un fichier envoyé à Looty, ou chargement sur clic d'une adresse extérieure. -->

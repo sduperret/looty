@@ -64,6 +64,11 @@ pub struct Hooks {
     pub open_moodle: Box<dyn Fn(String, bool) + Send + Sync>,
     /// Notifications de l'application activées ou coupées depuis les réglages de la page.
     pub notifications_set: Box<dyn Fn(bool) + Send + Sync>,
+    /// Présentation sur deux écrans : (chemin du public, chemin du présentateur) ; renvoie `true` si
+    /// le public a pu être placé sur un second écran.
+    pub open_present: Box<dyn Fn(String, String) -> bool + Send + Sync>,
+    /// Ferme les fenêtres de présentation.
+    pub close_present: Box<dyn Fn() + Send + Sync>,
 }
 
 struct PendingSso {
@@ -568,6 +573,25 @@ async fn local_route(p: &Shared, rest: &str, req: Request) -> Response {
                 Ok(bundle) => axum::Json(crate::latex::compile(bundle).await).into_response(),
                 Err(_) => StatusCode::BAD_REQUEST.into_response(),
             }
+        }
+        // Présentation : public en plein écran sur le second écran, vue présentateur sur le premier.
+        (Method::POST, "present/open") => {
+            let body = axum::body::to_bytes(req.into_body(), 16 * 1024).await.unwrap_or_default();
+            let v = serde_json::from_slice::<serde_json::Value>(&body).unwrap_or_default();
+            let ok = |k: &str| v[k].as_str().filter(|s| s.starts_with("/w/") && !s.contains("//") && !s.contains("..") && s.len() < 512).map(str::to_string);
+            match (ok("audience"), ok("presenter"), p.hooks.get()) {
+                (Some(a), Some(pr), Some(h)) => {
+                    let dual = (h.open_present)(a, pr);
+                    axum::Json(serde_json::json!({ "dual": dual })).into_response()
+                }
+                _ => StatusCode::BAD_REQUEST.into_response(),
+            }
+        }
+        (Method::POST, "present/close") => {
+            if let Some(h) = p.hooks.get() {
+                (h.close_present)();
+            }
+            StatusCode::NO_CONTENT.into_response()
         }
         (Method::POST, "moodle/open") => {
             let body = axum::body::to_bytes(req.into_body(), 16 * 1024).await.unwrap_or_default();
