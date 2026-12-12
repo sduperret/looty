@@ -75,6 +75,8 @@ const fontOf = (e: SlideElement, d: number) => (typeof e.props.fontSize === 'num
 const DEFAULT_FONT: Record<string, number> = { text: 48, table: 32, code: 28, math: 56 }
 const words = (s: string) => (s.trim() ? s.trim().split(/\s+/).length : 0)
 const FILE_NAME = /\.(png|jpe?g|gif|webp|svg|avif|bmp|heic)$/i
+/** Une image sans texte alternatif, ou dont il n'est que le nom du fichier (#539 : demandé à l'insertion). */
+export const missingImageAlt = (alt: string | null | undefined): boolean => { const a = (alt ?? '').trim(); return !a || FILE_NAME.test(a) }
 
 /** Ordre visuel : de haut en bas, puis de gauche à droite (les éléments proches en hauteur forment une ligne). */
 export function visualOrder(els: readonly SlideElement[]): SlideElement[] {
@@ -135,7 +137,7 @@ export function checkSlide(doc: Y.Doc, slide: Slide, opts: A11yOptions = {}): A1
   let total = 0
   for (const e of els) {
     const t = text.get(e.id) ?? ''
-    if (e.type === 'image' && (!e.alt.trim() || FILE_NAME.test(e.alt.trim()))) warn(e.id, 'imageAlt', 'error', { alt: e.alt.trim() })
+    if (e.type === 'image' && missingImageAlt(e.alt)) warn(e.id, 'imageAlt', 'error', { alt: e.alt.trim() })
     if (e.type === 'embed' && e.props.kind === 'video' && !e.alt.trim()) warn(e.id, 'embedTitle', 'error')
     if (e.type === 'chart' && !chartLabel(e)) warn(e.id, 'chartTitle', 'error')
     if (e.type === 'text' && !t) { warn(e.id, 'emptyText', 'warning'); continue }
