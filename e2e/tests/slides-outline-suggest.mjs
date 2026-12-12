@@ -65,8 +65,12 @@ ok('rien n\'est calculé ni affiché avant le clic', (await count('[data-suggest
 const left = async () => p.locator('.frame .sv-el[data-type="text"]').nth(1).evaluate((e) => Math.round(parseFloat(e.style.left)))
 const before = await left()
 await p.locator('.frame .sv-el[data-type="text"]').nth(1).click({ position: { x: 4, y: 4 } })
-for (let i = 0; i < 3; i++) await p.keyboard.press('Shift+ArrowRight')
-await p.waitForTimeout(500)
+// Une touche à la fois : chaque déplacement est appliqué avant la suivante.
+for (let i = 0; i < 3; i++) {
+  const at = await left()
+  await p.keyboard.press('Shift+ArrowRight')
+  await until(async () => (await left()) > at, 30, 100)
+}
 await until(async () => (await left()) >= before + 20, 40, 100)
 const moved = await left()
 ok('le texte a été déplacé à la main', moved >= before + 20, `${before} -> ${moved}`)
