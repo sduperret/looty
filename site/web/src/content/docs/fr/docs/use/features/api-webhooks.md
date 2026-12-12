@@ -35,8 +35,27 @@ Les administrateurs d’un espace ajoutent des webhooks dans **Réglages > Webho
 | `page.updated` | le titre, l’icône, la place ou le contenu d’un document est enregistré par l’application ou l’API (pas chaque frappe de l’édition en direct) |
 | `event.created` | un événement du calendrier est créé |
 | `announcement.published` | une annonce est publiée |
+| `presentation.created` | une présentation est créée |
+| `presentation.updated` | une présentation a été modifiée : envoyé au plus une fois toutes les 5 minutes par présentation, et une modification faite pendant l’attente part quand les 5 minutes sont écoulées |
 
-Les éléments personnels ne sont jamais envoyés, et un espace perso n’a pas de webhooks.
+Les éléments personnels ne sont jamais envoyés, et un espace perso n’a pas de webhooks. Les événements de présentation ne portent que `id` (la page), `workspace_id`, `title`, `slide_count` et `updated_at`, jamais le contenu des diapositives : récupérez-le avec l’API ci-dessous.
+
+## Présentations par l’API
+
+Une présentation est une page ouverte en diapositives. Trois routes en lecture seule (tout jeton, y compris en lecture seule) la renvoient à toute personne qui peut lire la page ; sans accès, ou pour une page qui n’est pas une présentation, elles répondent `404`.
+
+| Route | Renvoie |
+| --- | --- |
+| `GET /api/workspaces/{espace}/pages/{page}/presentation` | le plan en JSON : `id`, `title`, `slide_count`, `updated_at` et `slides` (`index`, `title`, `text` en Markdown) |
+| `GET /api/workspaces/{espace}/pages/{page}/presentation/notes` | la liste JSON `{ index, title, notes }`, les notes du présentateur de chaque diapositive |
+| `GET /api/workspaces/{espace}/pages/{page}/presentation/export.md` | toute la présentation en Markdown (`text/markdown`), comme **Exporter > Markdown** dans l’éditeur ; les notes sont des commentaires `<!-- notes: ... -->` |
+
+```sh
+curl -H "Authorization: Bearer looty_..." \
+  https://looty.example.org/api/workspaces/$WS/pages/$PAGE/presentation/export.md
+```
+
+Le plan est mis à jour à chaque enregistrement de la présentation par l’éditeur en direct. Une présentation non rouverte depuis l’ajout de cette fonction renvoie un plan vide tant que personne ne l’a ouverte et modifiée.
 
 Chaque livraison est un `POST` avec un corps JSON `{ "id", "event", "workspace_id", "created_at", "data" }` et ces en-têtes :
 

@@ -157,6 +157,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{page_id}/slides-preview", get(get_slides_preview).put(save_slides_preview))
         .route("/{page_id}/move", post(move_to_workspace))
         .route("/{page_id}/move-preview", get(move_preview))
+        .merge(crate::slides_api::routes())
 }
 
 /// Routes hors workspace : contrôle d'accès pour le serveur de collaboration.
@@ -396,7 +397,7 @@ async fn create_page(
     // Copie d'une présentation : l'état des diapositives de la page source (version enregistrée).
     if let Some(src) = payload.copy_slides_from {
         let copied = sqlx::query(
-            "UPDATE pages_all d SET default_view = 'slides', slides_state = s.slides_state, slides_count = s.slides_count, slides_text = s.slides_text, slides_preview = s.slides_preview, slides_preview_at = s.slides_preview_at, slides_updated_at = NOW()
+            "UPDATE pages_all d SET default_view = 'slides', slides_state = s.slides_state, slides_count = s.slides_count, slides_text = s.slides_text, slides_preview = s.slides_preview, slides_preview_at = s.slides_preview_at, slides_outline = s.slides_outline, slides_markdown = s.slides_markdown, slides_updated_at = NOW()
              FROM pages s WHERE d.id = $1 AND s.id = $2 AND s.default_view = 'slides'",
         )
         .bind(page.id)
@@ -421,6 +422,9 @@ async fn create_page(
     let mut lite = page.clone();
     lite.content = None;
     state.emit(workspace_id, serde_json::json!({ "type": "PAGE_CREATED", "page": lite })).await;
+    if page.default_view == "slides" {
+        crate::slides_api::announce_created(&state, page.id).await;
+    }
     Ok((StatusCode::CREATED, Json(page)))
 }
 
