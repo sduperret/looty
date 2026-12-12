@@ -11,7 +11,9 @@ import SlideCode from './SlideCode.vue'
 import SlideMath from './SlideMath.vue'
 import SlideEmbed from './SlideEmbed.vue'
 import SlideChart from './SlideChart.vue'
-import { metaOf, readSource, readTable, textOf, type Slide, type SlideElement } from '~/slides/model'
+import { fragmentText, metaOf, readSource, readTable, textOf, type Slide, type SlideElement } from '~/slides/model'
+import { placeholderOf, slideMasterItems } from '~/slides/master'
+import { useI18n } from '~/composables/useI18n'
 import { readTheme, themeOf, themeRadius, themeVars } from '~/slides/theme'
 import { loadThemeFonts } from '~/utils/themeFonts'
 import { withShare } from '~/utils/uploadContext'
@@ -49,6 +51,21 @@ watchEffect(() => loadThemeFonts(themeOf(theme.value.id).fonts as Parameters<typ
 // Charge les polices des textes affichés (hors du rendu) : au montage puis quand la liste change.
 watch(() => fontsUsed(props.slide.elements).join(','), (ids) => { if (ids) void loadSlideFonts(ids.split(',')) }, { immediate: true })
 defineExpose({ root, scale })
+const { t } = useI18n()
+
+// Maîtresse (#531) : numéro, pied de page et logo sont dessinés ici, donc identiques dans l'éditeur, les miniatures,
+// la présentation, le lien public, l'impression et les exports. Le numéro suit l'ordre courant des diapositives.
+const masterList = computed(() => { void props.tick; void themeTick.value; return slideMasterItems(props.doc, props.slide) })
+const masterStyle = (b: { x: number; y: number; w: number; h: number }) => ({ left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` })
+// Espaces réservés (#529) : en édition seulement, un espace vide montre son invite ; ni la présentation ni les exports ne le dessinent.
+const phLabel = (el: SlideElement): string => {
+  void props.tick
+  if (props.mode !== 'edit' || el.type !== 'text') return ''
+  const ph = placeholderOf(el)
+  if (!ph) return ''
+  const f = textOf(props.doc, props.slide.id, el.id)
+  return !f || fragmentText(f) === '' ? t(`slides.layouts.roles.${ph.role}`) : ''
+}
 
 function html(el: SlideElement): string {
   void props.tick
@@ -82,6 +99,7 @@ const label = (el: SlideElement) => el.alt || (el.type === 'text' ? '' : el.type
       <div v-for="el in slide.elements" :key="el.id" class="sv-el" :data-el="el.id" :data-type="el.type" :style="boxStyle(el)">
         <template v-if="el.type === 'text'">
           <slot v-if="editingId === el.id || liveIds?.includes(el.id)" name="editor" :el="el" :text-style="textStyle(el)" />
+          <div v-else-if="phLabel(el)" class="sv-ph" :style="textStyle(el)" data-placeholder-hint>{{ phLabel(el) }}</div>
           <div v-else class="sv-text slide-text" :style="textStyle(el)" :aria-label="el.alt || undefined" v-html="html(el)" />
         </template>
         <svg v-else-if="el.type === 'rect'" class="sv-svg" :viewBox="`0 0 ${el.w} ${el.h}`" role="img" :aria-label="label(el)">
@@ -116,6 +134,7 @@ const label = (el: SlideElement) => el.alt || (el.type === 'text' ? '' : el.type
         <div v-else-if="el.type === 'image' && typeof el.props.src === 'string' && /^(\/|https?:)/.test(el.props.src)" class="sv-imgbox" :style="imageStyles(el.props, el.w, el.h).box">
           <img class="sv-img" :src="imgSrc(el.props.src)" :alt="el.alt" draggable="false" :style="imageStyles(el.props, el.w, el.h).img" />
         </div>
+        <div v-else-if="el.type === 'image' && mode === 'edit' && placeholderOf(el)" class="sv-ph sv-ph-img" data-placeholder-hint>{{ t('slides.layouts.roles.image') }}</div>
         <SlideEmbed v-else-if="el.type === 'embed'" :el="el" :mode="mode ?? 'inert'" :share-token="shareToken" />
         <template v-else-if="el.type === 'table' || el.type === 'code' || el.type === 'math'">
           <slot v-if="editingId === el.id" name="edit" :el="el" />
@@ -131,6 +150,10 @@ const label = (el: SlideElement) => el.alt || (el.type === 'text' ? '' : el.type
         </template>
         <!-- Type écrit par une version plus récente : conservé dans le document, affiché comme un cadre inerte. -->
         <div v-else-if="!KNOWN.includes(el.type) && el.type !== 'group'" class="sv-unknown" role="img" :aria-label="label(el)" />
+      </div>
+      <div v-for="m in masterList" :key="m.kind" class="sv-m" :class="`sv-m-${m.kind}`" :data-master="m.kind" :style="masterStyle(m.box)">
+        <img v-if="m.kind === 'logo'" class="sv-m-logo" :src="imgSrc(m.src)" :alt="m.alt" draggable="false" />
+        <span v-else :style="{ fontSize: `${m.fontSize}px` }">{{ m.text }}</span>
       </div>
     </div>
     <!-- Repères d'édition : même géométrie que la scène mais hors du thème de la présentation, ils gardent les jetons de l'application. -->
@@ -148,6 +171,14 @@ const label = (el: SlideElement) => el.alt || (el.type === 'text' ? '' : el.type
 .sv-el[data-type='connector'] { pointer-events: none; }
 .sv-hit { pointer-events: stroke; }
 .sv-text { width: 100%; height: 100%; overflow: hidden; line-height: 1.2; overflow-wrap: anywhere; }
+/* Invite d'un espace réservé vide : cadre en tirets et libellé, seulement à l'édition. */
+.sv-ph { width: 100%; height: 100%; box-sizing: border-box; border: 2px dashed var(--border-strong); border-radius: var(--r-sm); color: var(--text-2); font-size: 36px; line-height: 1.2; padding: 12px 20px; overflow: hidden; }
+.sv-ph-img { display: grid; place-items: center; padding: 0; }
+/* Maîtresse : au-dessus des éléments, sans capter le pointeur ; le texte reprend le jeton secondaire du thème. */
+.sv-m { position: absolute; z-index: 1000; pointer-events: none; display: flex; align-items: center; color: var(--text-2); font-family: var(--font); line-height: 1; white-space: nowrap; overflow: hidden; }
+.sv-m-number { justify-content: flex-end; font-variant-numeric: tabular-nums; }
+.sv-m-footer span { overflow: hidden; text-overflow: ellipsis; }
+.sv-m-logo { width: 100%; height: 100%; object-fit: contain; object-position: left center; display: block; }
 .sv-svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .sv-icon { width: 100%; height: 100%; }
 .sv-unknown { width: 100%; height: 100%; box-sizing: border-box; border: 2px dashed var(--border-strong); border-radius: var(--r-sm); }

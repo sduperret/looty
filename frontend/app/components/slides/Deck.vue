@@ -3,7 +3,7 @@ import * as Y from 'yjs'
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import type { Editor as TEditor } from '@tiptap/vue-3'
 import {
-  Circle, ChartColumn, Code, ChevronDown, Hexagon, Spline, Clapperboard, ChevronRight, ChevronUp, Copy, FolderPlus, Grid3x3, Image as ImageIcon, MessageSquare, MessageSquarePlus, Minus, MoveRight, Pencil, Plus, Redo2, Shapes, Sigma, Square, Table as TableIcon, Trash2, Type, Undo2, X, ZoomIn, ZoomOut,
+  Circle, ChartColumn, Code, ChevronDown, Hexagon, Spline, Clapperboard, ChevronRight, ChevronUp, Copy, FolderPlus, Grid3x3, Image as ImageIcon, LayoutTemplate, MessageSquare, MessageSquarePlus, Minus, MoveRight, Pencil, Plus, Redo2, Shapes, Sigma, Square, Table as TableIcon, Trash2, Type, Undo2, X, ZoomIn, ZoomOut,
 } from 'lucide-vue-next'
 import { useDebounceFn, useLocalStorage } from '@vueuse/core'
 import { socketBase } from '~/composables/useRealtime'
@@ -45,6 +45,9 @@ import ImageCrop from './ImageCrop.vue'
 import ImageReplaceDialog from './ImageReplaceDialog.vue'
 import { cropProps, fitBoxToImage, readCrop, type Insets } from '~/slides/imageEdit'
 import ShapePicker from './ShapePicker.vue'
+import LayoutGrid from './LayoutGrid.vue'
+import MasterPanel from './MasterPanel.vue'
+import { applyLayout, applyLayoutToAll, createSlideWithLayout, fillImagePlaceholder, placeholderOf } from '~/slides/master'
 
 /**
  * Présentation d'une page (ADR 0023) : rail de miniatures, canevas et panneau de propriétés, édités
@@ -191,6 +194,12 @@ async function replaceWith(src: string, name: string) {
   const w = Math.max(8, Math.round(dims.w * k))
   const h = Math.max(8, Math.round(dims.h * k))
   const oldName = typeof el.props.src === 'string' ? (el.props.src.split('/').pop() ?? '') : ''
+  // Un espace réservé garde sa boîte (l'image s'y ajuste) : il continue de suivre la disposition.
+  if (placeholderOf(el)) {
+    patchSel({ ...(!el.alt || el.alt === oldName ? { alt: name } : {}), props: { src, cropT: undefined, cropR: undefined, cropB: undefined, cropL: undefined } })
+    undo.stopCapturing()
+    return
+  }
   patchSel({ x: Math.round(el.x + (el.w - w) / 2), y: Math.round(el.y + (el.h - h) / 2), w, h, ...(!el.alt || el.alt === oldName ? { alt: name } : {}), props: { src, cropT: undefined, cropR: undefined, cropB: undefined, cropL: undefined } })
   undo.stopCapturing()
 }
@@ -419,6 +428,33 @@ function addSlide() {
   if (id) cur.value = id
   else toastLimit()
 }
+// Disposition (#529, #530) : nouvelle diapositive avec disposition, changement pour une diapositive ou toutes.
+const layoutMenuOpen = ref(false)
+function addSlideWithLayout(layout: string) {
+  layoutMenuOpen.value = false
+  if (!canWrite.value) return
+  undo.stopCapturing()
+  const id = createSlideWithLayout(ydoc, { afterId: curSlide.value?.id, layout })
+  undo.stopCapturing()
+  if (id) { cur.value = id; sel.value = [] } else toastLimit()
+}
+function onLayout(v: { id: string; all: boolean }) {
+  if (!canWrite.value || !curSlide.value) return
+  undo.stopCapturing()
+  const r = v.all ? applyLayoutToAll(ydoc, v.id) : applyLayout(ydoc, curSlide.value.id, v.id)
+  undo.stopCapturing()
+  if (!r) return
+  sel.value = []
+  const msg = v.all ? t('slides.layouts.changedAll') : t('slides.layouts.changed')
+  sayNow(r.orphans.length ? `${msg} ${t('slides.layouts.kept', { count: r.orphans.length })}` : msg)
+  if (r.orphans.length) toast(t('slides.layouts.kept', { count: r.orphans.length }))
+}
+function onResetLayout() {
+  if (!canWrite.value || !curSlide.value) return
+  undo.stopCapturing()
+  applyLayout(ydoc, curSlide.value.id, curSlide.value.layout, { reset: true })
+  undo.stopCapturing()
+}
 function copySlide() {
   if (!canWrite.value || !curSlide.value) return
   const id = duplicateSlide(ydoc, curSlide.value.id)
@@ -562,6 +598,11 @@ async function addImageFile(file: File) {
     img.onerror = () => res({ w: 640, h: 360 })
     img.src = r.url
   })
+  // Un espace réservé image vide de la diapositive reçoit l'image (la disposition garde sa place).
+  if (curSlide.value) {
+    const filled = fillImagePlaceholder(ydoc, curSlide.value.id, r.url, r.name)
+    if (filled) { sel.value = [filled]; undo.stopCapturing(); return }
+  }
   const k = Math.min(1, 1000 / dims.w, 700 / dims.h)
   insert({ type: 'image', ...place(Math.round(dims.w * k), Math.round(dims.h * k)), alt: r.name, props: { src: r.url } })
 }
@@ -992,7 +1033,13 @@ defineExpose({ undo: doUndo, redo: doRedo })
     <p :id="`kbhint-${pageId}`" class="sr">{{ t('slides.kb.hint') }}</p>
     <nav class="rail" :aria-label="t('slides.slides')">
       <div v-if="canWrite" class="rail-head">
-        <button type="button" class="rb primary" @click="addSlide"><Plus :size="15" /> {{ t('slides.newSlide') }}</button>
+        <button type="button" class="rb primary" data-new-slide @click="addSlide"><Plus :size="15" /> {{ t('slides.newSlide') }}</button>
+        <UiPopover v-model:open="layoutMenuOpen" :width="360" placement="bottom-start">
+          <template #trigger>
+            <button type="button" class="rb" :title="t('slides.layouts.newWith')" :aria-label="t('slides.layouts.newWith')" aria-haspopup="dialog" :aria-expanded="layoutMenuOpen" data-new-slide-layout><LayoutTemplate :size="15" /></button>
+          </template>
+          <LayoutGrid :size="size" @pick="addSlideWithLayout" />
+        </UiPopover>
         <button type="button" class="rb" :title="t('slides.duplicateSlide')" :aria-label="t('slides.duplicateSlide')" @click="copySlide"><Copy :size="15" /></button>
         <button type="button" class="rb" :title="t('slides.moveUp')" :aria-label="t('slides.moveUp')" :disabled="slides[0]?.id === cur" @click="shiftSlide(cur, -1)"><ChevronUp :size="15" /></button>
         <button type="button" class="rb" :title="t('slides.moveDown')" :aria-label="t('slides.moveDown')" :disabled="slides[slides.length - 1]?.id === cur" @click="shiftSlide(cur, 1)"><ChevronDown :size="15" /></button>
@@ -1137,6 +1184,7 @@ defineExpose({ undo: doUndo, redo: doRedo })
       v-if="curSlide" :slide="curSlide" :selected="selected" :can-write="canWrite" :text-editor="editingId ? textEditor : null"
       :theme="deckTheme" @theme="onTheme" @patch="patchSel" @patch-images="patchImages" @background="onBackground" @z="onZ" @align="onAlign" @distribute="onDistribute" @group="onGroup" @ungroup="onUngroup" @duplicate="dupSel" @delete="removeSel" @table="onTable" @chart="openChart(single?.id ?? null)" @crop="startCrop" @replace="replaceOpen = true"
     >
+      <MasterPanel :doc="ydoc" :slide="curSlide" :tick="tick" :can-write="canWrite" :size="size" @layout="onLayout" @reset="onResetLayout" />
       <PresentPanel :doc="ydoc" :slide="curSlide" :selected="selected" :tick="tick" :can-write="canWrite" />
       <A11yPanel :doc="ydoc" :slides="slides" :tick="tick" :can-write="canWrite" :selected-id="selected.length === 1 ? selected[0]!.id : null" @select="onA11ySelect" />
     </Inspector>
