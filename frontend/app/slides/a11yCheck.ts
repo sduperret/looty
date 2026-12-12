@@ -3,6 +3,8 @@ import { fragmentText, readSource, readTable, textOf, type Slide, type SlideElem
 import { chartLabel } from './chart.ts'
 import { slideColor } from './render.ts'
 import { backgroundColors, readDeckBackground, resolveBackground } from './background.ts'
+import { boxFill, isBoxed } from './textBoxStyle.ts'
+import { fillGradient } from './effects.ts'
 
 /**
  * Vérificateur d'accessibilité et de lisibilité (ADR 0023, issue #306) : règles locales et pures,
@@ -94,6 +96,8 @@ const CONTENT: ReadonlySet<string> = new Set(['text', 'image', 'embed', 'chart',
 
 /** Fond réel d'un texte : la forme pleine la plus haute qui le couvre en son centre, sinon l'arrière-plan. */
 function backgroundsOf(e: SlideElement, els: readonly SlideElement[], slide: Slide, deckBackground: string, color: (c: string) => RGB | null): RGB[] {
+  // Une zone de texte en boîte (nœud de diagramme, #537) a son propre fond.
+  if (e.type === 'text' && isBoxed(e.props)) { const own = boxFill(e.props); if (own !== 'transparent') { const c = color(own); return c ? [c] : [] } }
   const cx = e.x + e.w / 2
   const cy = e.y + e.h / 2
   for (let i = els.length - 1; i >= 0; i--) {
@@ -101,7 +105,7 @@ function backgroundsOf(e: SlideElement, els: readonly SlideElement[], slide: Sli
     if (s.z >= e.z || (s.type !== 'rect' && s.type !== 'ellipse' && s.type !== 'shape')) continue
     const fill = slideColor(s.props.fill, 'none')
     if (fill === 'none' || fill === 'transparent') continue
-    if (cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h) { const c = color(fill); return c ? [c] : [] }
+    if (cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h) { const g = fillGradient(s.props); const cs = (g ? [slideColor(g.from, 'none'), slideColor(g.to, 'none')] : [fill]).map(color).filter((c): c is RGB => !!c); return cs }
   }
   // Dégradé : chaque extrémité est vérifiée (la pire compte) ; image : fond inconnu, on ne devine pas.
   return backgroundColors(resolveBackground(slide.background, deckBackground), 'var(--bg-elevated)').map(color).filter((c): c is RGB => !!c)

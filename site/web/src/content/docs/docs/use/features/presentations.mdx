@@ -90,6 +90,22 @@ A **connector** is a line whose two ends are attached to the middle of a side of
 
 If you delete an element a connector was attached to, the connector stays where it was, with that end free. Copying a connector together with its elements keeps it linked to the copies. Exports show shapes and connectors as drawn; Markdown ignores them.
 
+## Diagrams
+
+The **Org chart** and **Flow chart** buttons (network and workflow icons) add three linked boxes in the middle of the slide. A box is a text box with a fill and a border, so you type in it, recolor it and move it like any other element, and the lines between boxes are normal connectors that follow them.
+
+With a box selected, the **Diagram** section of the properties panel offers:
+
+- **Add a box below** (**Add the next step** in a flow chart): a new linked box appears and you can type in it right away.
+- **Add a box beside** (**Add a branch**): a new box with the same parent.
+- **Arrange**: lay the whole diagram out again, as a tree from top to bottom (**Org chart**) or in columns from left to right (**Flow**). Switching between the two re-links the connectors to the right sides. Locked boxes stay where they are.
+
+Adding a box or arranging is a single undo step. Copy and paste, comments, accessibility checks and exports treat diagram boxes like any text box.
+
+## Fit text to the box
+
+In the **Text** section of the properties panel, **Shrink text to fit the box** turns the size into a maximum: the text gets smaller as you type until it fits the box, and never goes below 24, the readable minimum used by the accessibility check. The editor, the presentation mode and the exports show the same size, and the computation is done in your browser. Diagram boxes use it by default. The **Vertical** setting aligns the text to the top, middle or bottom of its box.
+
 ## Theme of the presentation
 
 A presentation has its own **theme**: a palette, fonts and a shape style (sharp or rounded corners) applied to every slide. With nothing selected, the properties panel shows the **Theme** section with six themes (Looty, Edition, Riso, Departures, Sumi, Grid) and two variants, **Light** and **Dark**.

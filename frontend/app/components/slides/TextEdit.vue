@@ -6,6 +6,7 @@ import { Collaboration } from '@tiptap/extension-collaboration'
 import { CollaborationCaret } from '@tiptap/extension-collaboration-caret'
 import { SlideMathBlock, SlideMathInline } from '~/editor/slideMath'
 import { MathScope } from '~/editor/mathScope'
+import { vSlideFit } from '~/slides/textBox'
 
 /**
  * Édition du texte d'une zone de texte : TipTap lié au fragment Yjs de l'élément (même schéma que
@@ -13,7 +14,7 @@ import { MathScope } from '~/editor/mathScope'
  * `provider`, les curseurs et sélections des autres personnes qui écrivent dans la même zone sont affichés
  * (comme dans les pages) ; `readonly` : vue en direct d'une zone qu'une autre personne est en train de modifier.
  */
-const props = defineProps<{ fragment: Y.XmlFragment; textStyle: Record<string, string | undefined>; provider?: unknown; user?: { name: string; color: string }; readonly?: boolean }>()
+const props = defineProps<{ fragment: Y.XmlFragment; textStyle: Record<string, string | undefined>; fit?: boolean; size?: number; provider?: unknown; user?: { name: string; color: string }; readonly?: boolean }>()
 const emit = defineEmits<{ (e: 'done'): void; (e: 'editor', ed: Editor | null): void }>()
 const editor = new Editor({
   extensions: [
@@ -52,13 +53,15 @@ function onKey(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="te slide-text" :class="{ live: readonly }" :style="textStyle" @keydown="onKey" @focusout="onFocusOut" @pointerdown.stop="!readonly">
+  <div v-slide-fit="{ fit: fit === true, size: size ?? 48 }" class="te slide-text" :class="{ live: readonly, valign: textStyle.display === 'flex' }" :style="textStyle" @keydown="onKey" @focusout="onFocusOut" @pointerdown.stop="!readonly">
     <EditorContent :editor="editor" class="te-c" />
   </div>
 </template>
 
 <style scoped>
 .te { width: 100%; height: 100%; line-height: 1.2; outline: 2px solid var(--accent); outline-offset: 0; cursor: text; }
+.te.valign .te-c { height: auto; flex: 0 0 auto; }
+.te.valign .te-c :deep(.ProseMirror) { height: auto; min-height: 1.2em; }
 .te.live { outline: none; pointer-events: none; cursor: inherit; }
 .te :deep(.collaboration-carets__caret) { position: relative; margin-left: -1px; margin-right: -1px; border-left: 0.07em solid; border-right: 0.07em solid; border-color: currentcolor; word-break: normal; pointer-events: none; }
 .te :deep(.collaboration-carets__label) { position: absolute; top: -1.5em; left: -0.07em; padding: 0 0.35em; border-radius: 0.2em 0.2em 0.2em 0; font-size: 0.32em; font-weight: 600; font-style: normal; line-height: 1.6; color: var(--text-on-accent); white-space: nowrap; user-select: none; }

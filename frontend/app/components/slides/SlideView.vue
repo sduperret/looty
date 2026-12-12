@@ -20,6 +20,7 @@ import { withShare } from '~/utils/uploadContext'
 import { imageStyles } from '~/slides/imageEdit'
 import { backgroundCss, backgroundImage, readDeckBackground, resolveBackground } from '~/slides/background'
 import { dropShadowCss, fillGradient, gradientVector, textOutline, textShadowCss } from '~/slides/effects'
+import { boxStyle as textBoxStyle, vSlideFit } from '~/slides/textBox'
 
 /**
  * Une diapositive rendue en DOM et SVG (ADR 0023) : une boîte de taille logique (1920 x 1080) mise
@@ -100,6 +101,7 @@ function textStyle(el: SlideElement) {
     fontFamily: fontFamilyOf(el.props.font),
     color: slideColor(el.props.color, 'var(--text)'),
     textAlign: (typeof el.props.align === 'string' ? el.props.align : 'left') as 'left',
+    ...textBoxStyle(el.props),
   }
 }
 const stroke = (el: SlideElement) => slideColor(el.props.stroke, 'none')
@@ -115,7 +117,7 @@ const label = (el: SlideElement) => el.alt || (el.type === 'text' ? '' : el.type
         <template v-if="el.type === 'text'">
           <slot v-if="editingId === el.id || liveIds?.includes(el.id)" name="editor" :el="el" :text-style="textStyle(el)" />
           <div v-else-if="phLabel(el)" class="sv-ph" :style="textStyle(el)" data-placeholder-hint>{{ phLabel(el) }}</div>
-          <div v-else class="sv-text slide-text" :style="textStyle(el)" :aria-label="el.alt || undefined" v-html="html(el)" />
+          <div v-else v-slide-fit="{ fit: el.props.fit === true, size: num(el.props.fontSize, 48), rev: `${el.w}x${el.h}` }" class="sv-text slide-text" :style="textStyle(el)" :aria-label="el.alt || undefined" v-html="html(el)" />
         </template>
         <svg v-else-if="el.type === 'rect'" class="sv-svg" :viewBox="`0 0 ${el.w} ${el.h}`" :style="shapeFx(el)" role="img" :aria-label="label(el)">
           <defs v-if="gradient(el)"><linearGradient :id="gradId(el)" gradientUnits="userSpaceOnUse" v-bind="gradientVector(gradient(el)!.angle, el.w, el.h)"><stop offset="0" :style="{ stopColor: slideColor(gradient(el)!.from, 'none') }" /><stop offset="1" :style="{ stopColor: slideColor(gradient(el)!.to, 'none') }" /></linearGradient></defs>
