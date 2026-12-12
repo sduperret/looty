@@ -386,6 +386,10 @@ _Avoid_: diaporama, deck, slideshow, PowerPoint
 Une vue d'une *présentation* : un canevas de taille fixe (16:9, 1920 x 1080 unités logiques, mis à l'échelle à l'affichage) qui porte un arrière-plan, des notes et des *éléments*. Elle est ordonnée par un indice fractionnaire.
 _Avoid_: slide (dans l'interface française), page (réservé aux pages de documents)
 
+**Arrière-plan de diapositive**:
+Fond d'une *diapositive* : une couleur, un dégradé de deux couleurs avec un angle, ou une image téléversée recadrée pour couvrir la diapositive. Il se règle pour une diapositive ou, par défaut, pour toute la *présentation* ; celui de la diapositive l'emporte. Il est enregistré en clés de palette ou en #rrggbb, jamais en CSS du thème.
+_Avoid_: fond d'écran, wallpaper
+
 **Élément de diapositive**:
 Objet positionné sur une *diapositive* : texte (texte riche), formes, lignes et flèches, *connecteurs*, icônes, images, tableaux, code, formules, intégrations, *graphiques* ou groupes. Il a une position, une taille, une rotation et un rang d'empilement (z).
 _Avoid_: objet, calque, bloc (réservé aux blocs de l'éditeur de pages)

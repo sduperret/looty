@@ -101,6 +101,22 @@ A presentation has its own **theme**: a palette, fonts and a shape style (sharp 
 
 New presentations use the Looty theme in its light variant.
 
+The colour and font pickers show the theme first. In every colour picker the two colours of the theme (**Accent** and **Surface**) come before the eleven palette colours, each shown with its value in the current theme and variant; the font list starts with the **theme fonts** (text, titles, code), named after the fonts of the theme. A colour or font you pick from these lists is remembered as a theme colour or font, not as a fixed value, so it follows a later theme change.
+
+## Backgrounds: colour, gradient, image
+
+With nothing selected, the properties panel has two **Background** sections: **This slide**, and **Background of all slides**. Each offers three types:
+
+- **Colour**: a palette or theme colour. "Same as all slides" (or "Theme background") removes the choice.
+- **Gradient**: two colours and an angle (in degrees, 0 is upwards, 90 towards the right).
+- **Image**: pick one of the images already in the presentation, or upload one. It covers the whole slide and is cropped to fit; it is stored as an attachment of the page, like any image.
+
+A slide with its own background keeps it; every other slide shows the background of all slides. Colours and gradients follow the theme; images are the same in every theme. Images, the HTML page and printing include the background. The readability check looks at both ends of a gradient and does not guess on an image.
+
+## Shadows, gradient fill and text outline
+
+Select a shape or a text box: the **Effects** section of the properties panel offers a **shadow** (soft, medium or hard, with its colour, by default the text colour of the theme), a **gradient fill** for shapes (a second colour and an angle) and a **text outline** (width and colour, by default the background colour of the theme). They follow the theme, are part of images, the HTML page and printing, and can be undone like any other edit.
+
 ## Embed a video or a page
 
 The **Embed** button next to Image opens a small dialog with two tabs (Tab and the arrow keys move around it, Enter confirms).
