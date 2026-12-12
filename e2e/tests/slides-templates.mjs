@@ -12,7 +12,7 @@ const pages = async () => (await api(`/api/workspaces/${WS}/pages`)).filter((x) 
 
 // 1. « Nouveau » → Présentation : la liste propose la présentation vide et les cinq modèles.
 await p.goto(`${B}/w/${WS}/docs`, { waitUntil: 'networkidle' })
-await p.getByRole('button', { name: /^(New|Nouveau)$/ }).first().click()
+await p.getByRole('button', { name: /^(New document|Nouveau document)$/ }).first().click()
 await p.locator('.ui-menu [role=menuitem]').filter({ hasText: /^(Presentation|Présentation)$/ }).click()
 await p.waitForSelector('[data-new-deck]')
 const ids = await p.locator('[data-new-deck] [data-template]').evaluateAll((els) => els.map((e) => e.getAttribute('data-template')))
@@ -48,7 +48,7 @@ ok('la page est marquée modèle', (await api(`/api/workspaces/${WS}/pages/${src
 
 // 4. La liste propose ce modèle ; la copie garde le texte, pas l'identifiant des diapositives, et n'est pas un modèle.
 await p.goto(`${B}/w/${WS}/docs`, { waitUntil: 'networkidle' })
-await p.getByRole('button', { name: /^(New|Nouveau)$/ }).first().click()
+await p.getByRole('button', { name: /^(New document|Nouveau document)$/ }).first().click()
 await p.locator('.ui-menu [role=menuitem]').filter({ hasText: /^(Presentation|Présentation)$/ }).click()
 await p.waitForSelector('[data-new-deck] [data-template="saved"]')
 await p.locator(`[data-new-deck] [data-template-id="${src.id}"]`).click()
