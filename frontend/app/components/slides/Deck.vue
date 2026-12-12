@@ -3,7 +3,11 @@ import * as Y from 'yjs'
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import type { Editor as TEditor } from '@tiptap/vue-3'
 import {
+<<<<<<< HEAD
   Circle, ChartColumn, Code, ChevronDown, Hexagon, Network, Spline, Workflow, Clapperboard, ChevronRight, ChevronUp, Copy, FolderPlus, Grid3x3, Image as ImageIcon, FolderOpen, LayoutTemplate, MessageSquare, MessageSquarePlus, Minus, MoveRight, Pencil, Plus, Redo2, Shapes, Sigma, Square, Table as TableIcon, Trash2, Type, Undo2, X, ZoomIn, ZoomOut,
+=======
+  Circle, ChartColumn, Code, ChevronDown, Hexagon, Network, Spline, Workflow, Clapperboard, ChevronRight, ChevronUp, Copy, FolderPlus, Grid3x3, Image as ImageIcon, LayoutTemplate, MessageSquare, MessageSquarePlus, Minus, MoveRight, Pencil, Plus, Redo2, Shapes, Sigma, Square, Table as TableIcon, Trash2, Type, Undo2, X, ZoomIn, ZoomOut,
+>>>>>>> slides/544-545
 } from 'lucide-vue-next'
 import { useDebounceFn, useLocalStorage } from '@vueuse/core'
 import { socketBase } from '~/composables/useRealtime'
@@ -39,6 +43,9 @@ import { readTheme, setTheme, type ThemeChoice } from '~/slides/theme'
 import { backgroundImage, cleanBackground, parseBackground, readDeckBackground, setDeckBackground } from '~/slides/background'
 import Inspector from './Inspector.vue'
 import A11yPanel from './A11yPanel.vue'
+import SuggestPanel from './SuggestPanel.vue'
+import { applySuggestion } from '~/slides/suggestModel'
+import type { Suggestion } from '~/slides/suggest'
 import LazyThumb from './LazyThumb.vue'
 import SlidesHistory from './History.vue'
 import IconPicker from './IconPicker.vue'
@@ -511,6 +518,15 @@ function onLayout(v: { id: string; all: boolean }) {
   const msg = v.all ? t('slides.layouts.changedAll') : t('slides.layouts.changed')
   sayNow(r.orphans.length ? `${msg} ${t('slides.layouts.kept', { count: r.orphans.length })}` : msg)
   if (r.orphans.length) toast(t('slides.layouts.kept', { count: r.orphans.length }))
+}
+function onSuggest(s: Suggestion) {
+  if (!canWrite.value || !curSlide.value) return
+  undo.stopCapturing()
+  const ok = applySuggestion(ydoc, curSlide.value.id, s)
+  undo.stopCapturing()
+  if (!ok) return
+  sel.value = []
+  sayNow(t('slides.suggest.applied'))
 }
 function onResetLayout() {
   if (!canWrite.value || !curSlide.value) return
@@ -1332,6 +1348,7 @@ defineExpose({ undo: doUndo, redo: doRedo })
     >
       <MasterPanel :doc="ydoc" :slide="curSlide" :tick="tick" :can-write="canWrite" :size="size" @layout="onLayout" @reset="onResetLayout" />
       <PresentPanel :doc="ydoc" :slide="curSlide" :selected="selected" :tick="tick" :can-write="canWrite" />
+      <SuggestPanel :doc="ydoc" :slide="curSlide" :tick="tick" :can-write="canWrite" @apply="onSuggest" />
       <A11yPanel :doc="ydoc" :slides="slides" :tick="tick" :can-write="canWrite" :selected-id="selected.length === 1 ? selected[0]!.id : null" @select="onA11ySelect" />
     </Inspector>
     <SlidesHistory v-model:open="historyOpen" :page-id="pageId" :doc="ydoc" :can-edit="canWrite" @restore="onRestore" />

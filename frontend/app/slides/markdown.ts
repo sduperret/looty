@@ -456,7 +456,7 @@ function textHeight(blocks: TextBlock[], size: number, width: number): number {
   return Math.ceil(lines * size * 1.2 + paras * size * 0.35) + 8
 }
 
-function fillPara(para: Y.XmlElement, runs: Run[]): void {
+export function fillPara(para: Y.XmlElement, runs: Run[]): void {
   let t: Y.XmlText | null = null
   let at = 0
   for (const r of runs) {
@@ -477,12 +477,12 @@ function fillPara(para: Y.XmlElement, runs: Run[]): void {
   }
   if (!runs.length) para.push([new Y.XmlText()])
 }
-function fillRuns(parent: Y.XmlElement, runs: Run[]): void {
+export function fillRuns(parent: Y.XmlElement, runs: Run[]): void {
   const para = new Y.XmlElement('paragraph')
   parent.push([para])
   fillPara(para, runs)
 }
-function fillList(parent: Y.XmlFragment | Y.XmlElement, list: ListNode): void {
+export function fillList(parent: Y.XmlFragment | Y.XmlElement, list: ListNode): void {
   const ul = new Y.XmlElement(list.ordered ? 'orderedList' : 'bulletList')
   parent.push([ul])
   for (const it of list.items) {
@@ -494,7 +494,7 @@ function fillList(parent: Y.XmlFragment | Y.XmlElement, list: ListNode): void {
 }
 
 /** Coupe les runs au-delà de `budget.left` caractères (limite de texte) ; renvoie true si quelque chose a été coupé. */
-function clipRuns(runs: Run[], budget: { left: number }): boolean {
+export function clipRuns(runs: Run[], budget: { left: number }): boolean {
   let cut = false
   for (const r of runs) {
     if (r.text.length > budget.left) { r.text = r.text.slice(0, Math.max(0, budget.left)); cut = true }
@@ -502,7 +502,7 @@ function clipRuns(runs: Run[], budget: { left: number }): boolean {
   }
   return cut
 }
-function clipBlocks(blocks: TextBlock[]): boolean {
+export function clipBlocks(blocks: TextBlock[]): boolean {
   const budget = { left: MAX_TEXT }
   let cut = false
   const walk = (l: ListNode) => { for (const it of l.items) { cut = clipRuns(it.runs, budget) || cut; it.children.forEach(walk) } }
@@ -569,22 +569,29 @@ function writeSlide(doc: Y.Doc, id: string, s: OutlineSlide, report: ImportRepor
         if (b.t === 'list') fillList(f, b.list)
         else if (b.t === 'quote') { const q = new Y.XmlElement('blockquote'); f.push([q]); fillRuns(q, b.runs) } else { const p = new Y.XmlElement('paragraph'); f.push([p]); fillPara(p, b.runs) }
       }
-    } else if (item.kind === 'code') {
-      const lines = item.source.split('\n').length
-      if (item.source.length > MAX_TEXT) report.truncatedTexts++
-      const lang = /^[\w+#.-]{1,32}$/.test(item.language) ? item.language.toLowerCase() : 'plaintext'
-      addElement(doc, id, { type: 'code', ...place(Math.ceil(lines * 28 * 1.45 + 56)), props: { fontSize: 28, language: lang }, text: item.source })
-    } else if (item.kind === 'math') {
-      if (item.source.length > MAX_TEXT) report.truncatedTexts++
-      addElement(doc, id, { type: 'math', ...place(Math.max(140, 150 * item.source.split('\n').length)), props: { fontSize: 56 }, text: item.source })
     } else {
-      let cut = item.rows.length > MAX_TABLE_ROWS || (item.rows[0]?.length ?? 0) > MAX_TABLE_COLS
-      const rows = item.rows.slice(0, MAX_TABLE_ROWS).map((r) => r.slice(0, MAX_TABLE_COLS).map((c) => { if (c.length > MAX_CELL_TEXT) cut = true; return c.slice(0, MAX_CELL_TEXT) }))
-      if (cut) report.truncatedTables++
-      const eid = addElement(doc, id, { type: 'table', ...place(rows.length * 68 + 8), rows: rows.length, cols: rows[0]?.length ?? 1, props: { fontSize: 32, header: true } })
-      const t = eid ? readTable(doc, id, eid) : null
-      if (eid && t) rows.forEach((r, ri) => r.forEach((c, ci) => { if (c) setCell(doc, id, eid, t.rowIds[ri]!, t.colIds[ci]!, c) }))
+      writeNonText(doc, id, item, place, report)
     }
+  }
+}
+
+/** Écrit un élément qui n'est pas du texte (code, formule, tableau) dans la boîte que `place(h)` réserve pour une hauteur voulue. */
+export function writeNonText(doc: Y.Doc, id: string, item: Exclude<OutlineItem, { kind: 'text' }>, place: (h: number) => { x: number; y: number; w: number; h: number }, report: ImportReport): void {
+  if (item.kind === 'code') {
+    const lines = item.source.split('\n').length
+    if (item.source.length > MAX_TEXT) report.truncatedTexts++
+    const lang = /^[\w+#.-]{1,32}$/.test(item.language) ? item.language.toLowerCase() : 'plaintext'
+    addElement(doc, id, { type: 'code', ...place(Math.ceil(lines * 28 * 1.45 + 56)), props: { fontSize: 28, language: lang }, text: item.source })
+  } else if (item.kind === 'math') {
+    if (item.source.length > MAX_TEXT) report.truncatedTexts++
+    addElement(doc, id, { type: 'math', ...place(Math.max(140, 150 * item.source.split('\n').length)), props: { fontSize: 56 }, text: item.source })
+  } else {
+    let cut = item.rows.length > MAX_TABLE_ROWS || (item.rows[0]?.length ?? 0) > MAX_TABLE_COLS
+    const rows = item.rows.slice(0, MAX_TABLE_ROWS).map((r) => r.slice(0, MAX_TABLE_COLS).map((c) => { if (c.length > MAX_CELL_TEXT) cut = true; return c.slice(0, MAX_CELL_TEXT) }))
+    if (cut) report.truncatedTables++
+    const eid = addElement(doc, id, { type: 'table', ...place(rows.length * 68 + 8), rows: rows.length, cols: rows[0]?.length ?? 1, props: { fontSize: 32, header: true } })
+    const t = eid ? readTable(doc, id, eid) : null
+    if (eid && t) rows.forEach((r, ri) => r.forEach((c, ci) => { if (c) setCell(doc, id, eid, t.rowIds[ri]!, t.colIds[ci]!, c) }))
   }
 }
 
