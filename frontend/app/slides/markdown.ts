@@ -197,7 +197,7 @@ export function deckToMarkdown(doc: Y.Doc): string {
 // ---------------------------------------------------------------------------------------------
 
 /** `math` : `text` est la source LaTeX d'une formule en ligne (`$…$`), sans mise en forme. */
-export interface Run { text: string; bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string; math?: boolean }
+export interface Run { text: string; underline?: boolean; bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string; math?: boolean }
 export interface ListItem { runs: Run[]; children: ListNode[] }
 export interface ListNode { ordered: boolean; items: ListItem[] }
 export type TextBlock = { t: 'p'; runs: Run[] } | { t: 'quote'; runs: Run[] } | { t: 'list'; list: ListNode }
@@ -283,7 +283,7 @@ function splitRow(line: string): string[] {
   return cells.map((c) => c.replace(/<br\s*\/?>/gi, ' '))
 }
 
-function buildList(flat: { indent: number; ordered: boolean; runs: Run[] }[]): ListNode {
+export function buildList(flat: { indent: number; ordered: boolean; runs: Run[] }[]): ListNode {
   const root: ListNode = { ordered: flat[0]!.ordered, items: [] }
   const stack: { indent: number; node: ListNode }[] = [{ indent: flat[0]!.indent, node: root }]
   for (const it of flat) {
@@ -456,7 +456,7 @@ function textHeight(blocks: TextBlock[], size: number, width: number): number {
   return Math.ceil(lines * size * 1.2 + paras * size * 0.35) + 8
 }
 
-function fillPara(para: Y.XmlElement, runs: Run[]): void {
+export function fillPara(para: Y.XmlElement, runs: Run[]): void {
   let t: Y.XmlText | null = null
   let at = 0
   for (const r of runs) {
@@ -472,7 +472,7 @@ function fillPara(para: Y.XmlElement, runs: Run[]): void {
     }
     if (!t) { t = new Y.XmlText(); para.push([t]); at = 0 }
     // Les marques absentes sont écrites à null : sans cela le texte hériterait de celles du précédent.
-    t.insert(at, r.text, { bold: r.bold ? {} : null, italic: r.italic ? {} : null, strike: r.strike ? {} : null, code: r.code ? {} : null, link: r.href ? { href: r.href } : null })
+    t.insert(at, r.text, { bold: r.bold ? {} : null, italic: r.italic ? {} : null, underline: r.underline ? {} : null, strike: r.strike ? {} : null, code: r.code ? {} : null, link: r.href ? { href: r.href } : null })
     at += r.text.length
   }
   if (!runs.length) para.push([new Y.XmlText()])
@@ -482,7 +482,7 @@ function fillRuns(parent: Y.XmlElement, runs: Run[]): void {
   parent.push([para])
   fillPara(para, runs)
 }
-function fillList(parent: Y.XmlFragment | Y.XmlElement, list: ListNode): void {
+export function fillList(parent: Y.XmlFragment | Y.XmlElement, list: ListNode): void {
   const ul = new Y.XmlElement(list.ordered ? 'orderedList' : 'bulletList')
   parent.push([ul])
   for (const it of list.items) {
@@ -494,7 +494,7 @@ function fillList(parent: Y.XmlFragment | Y.XmlElement, list: ListNode): void {
 }
 
 /** Coupe les runs au-delà de `budget.left` caractères (limite de texte) ; renvoie true si quelque chose a été coupé. */
-function clipRuns(runs: Run[], budget: { left: number }): boolean {
+export function clipRuns(runs: Run[], budget: { left: number }): boolean {
   let cut = false
   for (const r of runs) {
     if (r.text.length > budget.left) { r.text = r.text.slice(0, Math.max(0, budget.left)); cut = true }
