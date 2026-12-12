@@ -48,6 +48,7 @@ mod trash;
 mod templates;
 mod openapi;
 mod token_guard;
+mod slides_api;
 mod webhooks;
 mod file_access;
 mod storage;
@@ -166,6 +167,7 @@ async fn main() {
         jupyter::start_reaper();
         account::start_deletion_loop(state.clone());
         webhooks::start_worker(state.clone());
+        slides_api::start_worker(state.clone());
     }
     {
         let pool = state.pool.clone();
@@ -355,6 +357,8 @@ mod file_access_tests;
 
 #[cfg(test)]
 mod slides_collab_tests;
+#[cfg(test)]
+mod slides_api_tests;
 
 #[cfg(test)]
 mod tests {
