@@ -17,8 +17,15 @@ export default {
       changed: 'Disposition changée.', changedAll: 'Disposition changée sur toutes les diapositives.',
       kept: { one: '1 élément n’a pas de place dans la nouvelle disposition. Il est resté où il était.', other: '{count} éléments n’ont pas de place dans la nouvelle disposition. Ils sont restés où ils étaient.' },
     },
+    templates: {
+      title: 'Nouvelle présentation', blank: 'Présentation vide', blankHint: 'Une diapositive vide, le thème par défaut.',
+      provided: 'Modèles prêts à l’emploi', workspace: 'Modèles de cet espace', slideCount: { one: '1 diapositive', other: '{count} diapositives' },
+      unavailable: 'Ce modèle n’a pas pu être ouvert.',
+      mark: 'Utiliser comme modèle', unmark: 'Ne plus utiliser comme modèle',
+      marked: 'Cette présentation est maintenant un modèle pour tout l’espace de travail.', unmarked: 'Cette présentation n’est plus un modèle.',
+    },
     master: {
-      title: 'Numéro, pied de page et logo', hint: 'Affichés en bas de chaque diapositive de la présentation. Le numéro suit l’ordre des diapositives.',
+      title:'Numéro, pied de page et logo', hint: 'Affichés en bas de chaque diapositive de la présentation. Le numéro suit l’ordre des diapositives.',
       number: 'Numéro de diapositive', footer: 'Pied de page', footerText: 'Texte du pied de page', footerPlaceholder: 'Nom, date, confidentialité...', logo: 'Logo', logoChoose: 'Choisir un logo', logoReplace: 'Remplacer le logo', logoRemove: 'Retirer le logo', logoAlt: 'Description du logo',
       logoNone: 'Pas encore de logo. Choisissez une image pour l’afficher.', hideHere: 'Masquer sur cette diapositive', hideNumber: 'Numéro', hideFooter: 'Pied de page', hideLogo: 'Logo', thisSlide: 'Sur cette diapositive',
     },
