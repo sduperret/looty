@@ -74,7 +74,18 @@ Sélectionnez une image : le groupe **Image** du panneau de propriétés propose
 - **Recadrer.** Cliquez sur **Recadrer** (ou double-cliquez sur l'image, ou appuyez sur <kbd>Entrée</kbd> dessus). L'image entière apparaît estompée autour de la partie conservée. Tirez un coin ou un bord, ou placez le focus sur une poignée avec <kbd>Tab</kbd> et utilisez les flèches (1 % par appui, <kbd>Maj</kbd> + flèches pour 5 %). <kbd>Entrée</kbd> ou <kbd>Échap</kbd> termine. Les pixels visibles ne bougent pas et ne se déforment pas pendant le recadrage.
 - **Masque.** Aucun, cercle ou coins arrondis. Le masque s'applique à l'image recadrée.
 - **Filtres.** Niveaux de gris, sépia, luminosité, contraste, saturation et flou, chacun avec un curseur (les flèches fonctionnent).
-- **Remplacer.** Choisissez une autre image déjà présente dans cette présentation, ou envoyez-en une nouvelle. Le masque et les filtres sont conservés ; le recadrage repart de zéro.
+- **Remplacer.** Choisissez une autre image de cette présentation ou du drive, ou envoyez-en une nouvelle. La position, le recadrage, le masque et les filtres sont conservés : la partie visible prend le format de la nouvelle image et reste centrée là où était l'ancienne. Looty redemande alors un texte alternatif.
+
+## Insérer des images
+
+Quatre façons, qui donnent toutes une image enregistrée comme pièce jointe de la page :
+
+- **Déposer** un ou plusieurs fichiers sur la diapositive : l'image est centrée sous le pointeur (jusqu'à 8 fichiers de 10 Mo à la fois ; les autres fichiers sont ignorés avec un message).
+- **Coller** une image (<kbd>Ctrl</kbd>+<kbd>V</kbd>) copiée ailleurs.
+- **Fichiers** (barre d'outils, à côté d'Image) : choisir une image déjà dans la présentation ou dans les dossiers du drive que vous pouvez lire, avec une recherche. Une image du drive est copiée comme pièce jointe de la page : toutes les personnes qui peuvent lire la présentation la voient.
+- **Image** : envoyer depuis votre ordinateur.
+
+Après une insertion ou un remplacement, une petite barre au-dessus de la diapositive vous demande de **décrire l'image** pour les personnes qui ne la voient pas. Elle ne bloque rien : saisissez le texte et validez avec Entrée, ou choisissez **Plus tard** (le vérificateur d'accessibilité signale l'image tant qu'elle n'a pas de texte).
 
 Recadrage, masque et filtres se retrouvent dans les exports en images, en SVG et en page HTML.
 
@@ -146,7 +157,7 @@ Sous **Numéro, pied de page et logo**, activez pour toute la présentation le *
 
 ## Intégrer une vidéo ou une page
 
-Le bouton **Intégrer**, à côté d'Image, ouvre une petite fenêtre à deux onglets (Tab et les flèches permettent de s'y déplacer, Entrée valide).
+Le bouton **Intégrer**, à côté d'Image, ouvre une petite fenêtre à cinq onglets (Tab et les flèches permettent de s'y déplacer, Entrée valide).
 
 - **Vidéo** : envoyez un fichier vidéo (MP4, WebM ou Ogg ; c'est une pièce jointe de la page, donc il suit ses permissions) ou collez l'adresse d'une vidéo. Un lien direct vers un fichier `.mp4`, `.webm` ou `.ogv` fonctionne, ainsi que les liens YouTube et Vimeo. Donnez-lui un **titre** : il est lu par les lecteurs d'écran et sert au plan et à la recherche.
 - **Page** : choisissez une page ou un projet de l'espace. La diapositive affiche son titre, l'icône de son type et un extrait, tenus à jour.
@@ -156,6 +167,10 @@ Le bouton **Intégrer**, à côté d'Image, ouvre une petite fenêtre à deux on
 **Permissions.** Une page intégrée est lue avec les droits de la personne qui regarde la diapositive. Qui ne peut pas lire la page intégrée (ou si elle a été supprimée) ne voit qu'un cadre neutre « Pas d'accès », jamais son extrait ni son contenu ; un lien public en lecture seule n'affiche pas non plus les pages intégrées. En présentation, un clic sur une page intégrée l'ouvre dans un nouvel onglet.
 
 Les exports écrivent une intégration sous forme de lien (Markdown) ou d'image fixe (images et page web).
+
+## Éléments vivants : tâches, calendrier, notebook
+
+Les onglets **Tâches**, **Calendrier** et **Notebook** de la fenêtre Intégrer ajoutent une vue en lecture seule d'un tableau de tâches, du calendrier de l'espace (les 7 prochains jours, ou le mois en cours) ou d'un notebook (ses premières cellules). Les données sont en direct et en lecture seule : elles sont lues tant que la diapositive est affichée, dans l'éditeur comme en présentation, et rafraîchies toutes les 30 secondes (suspendu quand l'onglet est masqué), avec les droits de la personne qui regarde : seule la référence est enregistrée dans la présentation, donc rien n'est périmé et rien ne fuit. Sans accès (ou via un lien public), la diapositive montre un cadre neutre « Pas d'accès ». En présentation, un clic sur l'élément l'ouvre dans un nouvel onglet. Les miniatures, le rail, l'historique, l'impression et les exports montrent un cadre fixe avec le seul titre.
 
 ## Présenter
 

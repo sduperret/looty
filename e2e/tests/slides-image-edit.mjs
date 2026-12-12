@@ -65,7 +65,7 @@ ok('filtres : sépia et flou en CSS', await until(async () => { const s = await 
 await p.waitForTimeout(3500) // laisse l'état collaboratif partir
 await p.screenshot({ path: `${OUT}slides-image-edit.png` })
 
-// 4. Remplacement : masque et filtres restent, le recadrage repart.
+// 4. Remplacement : masque, filtres et recadrage restent (#539).
 await props.locator('[data-image-replace]').click()
 const dialog = p.locator('[role=dialog]').filter({ has: p.locator('[data-replace-file]') })
 await dialog.waitFor({ timeout: 10000 })
@@ -74,7 +74,7 @@ const oldSrc = await imgEl.locator('img').getAttribute('src')
 await dialog.locator('[data-replace-file]').setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: await png(300, 300, '#aa3322') })
 ok('remplacement : nouvelle source', await until(async () => (await imgEl.locator('img').getAttribute('src')) !== oldSrc, 40, 150))
 ok('remplacement : masque et filtres conservés', /ellipse/.test(await boxStyle()) && /sepia\(60%\)/.test(await imgStyle()))
-ok('remplacement : recadrage remis à zéro, format de la nouvelle image', !/left:/.test(await imgStyle()) && Math.abs((await box()).w - (await box()).h) <= 2, JSON.stringify(await box()))
+ok('remplacement : recadrage conservé, fenêtre visible au format de la nouvelle image (#539)', /width: 111/.test(await imgStyle()) && Math.abs((await box()).w / (await box()).h - 270 / 285) <= 0.03, `${await imgStyle()} ${JSON.stringify(await box())}`)
 
 // 5. Export HTML : le fichier contient le masque et les filtres.
 const menu = p.locator('[data-export-menu]')
