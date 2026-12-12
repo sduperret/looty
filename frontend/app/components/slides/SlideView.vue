@@ -16,6 +16,7 @@ import { readTheme, themeOf, themeRadius, themeVars } from '~/slides/theme'
 import { loadThemeFonts } from '~/utils/themeFonts'
 import { withShare } from '~/utils/uploadContext'
 import { imageStyles } from '~/slides/imageEdit'
+import { boxStyle as textBoxStyle, vSlideFit } from '~/slides/textBox'
 
 /**
  * Une diapositive rendue en DOM et SVG (ADR 0023) : une boîte de taille logique (1920 x 1080) mise
@@ -68,6 +69,7 @@ function textStyle(el: SlideElement) {
     fontFamily: fontFamilyOf(el.props.font),
     color: slideColor(el.props.color, 'var(--text)'),
     textAlign: (typeof el.props.align === 'string' ? el.props.align : 'left') as 'left',
+    ...textBoxStyle(el.props),
   }
 }
 const stroke = (el: SlideElement) => slideColor(el.props.stroke, 'none')
@@ -82,7 +84,7 @@ const label = (el: SlideElement) => el.alt || (el.type === 'text' ? '' : el.type
       <div v-for="el in slide.elements" :key="el.id" class="sv-el" :data-el="el.id" :data-type="el.type" :style="boxStyle(el)">
         <template v-if="el.type === 'text'">
           <slot v-if="editingId === el.id || liveIds?.includes(el.id)" name="editor" :el="el" :text-style="textStyle(el)" />
-          <div v-else class="sv-text slide-text" :style="textStyle(el)" :aria-label="el.alt || undefined" v-html="html(el)" />
+          <div v-else v-slide-fit="{ fit: el.props.fit === true, size: num(el.props.fontSize, 48), rev: `${el.w}x${el.h}` }" class="sv-text slide-text" :style="textStyle(el)" :aria-label="el.alt || undefined" v-html="html(el)" />
         </template>
         <svg v-else-if="el.type === 'rect'" class="sv-svg" :viewBox="`0 0 ${el.w} ${el.h}`" role="img" :aria-label="label(el)">
           <rect :x="sw(el) / 2" :y="sw(el) / 2" :width="Math.max(0, el.w - sw(el))" :height="Math.max(0, el.h - sw(el))" :rx="num(el.props.radius, themeRadius(theme.id))" :fill="fill(el)" :stroke="stroke(el)" :stroke-width="sw(el)" />
