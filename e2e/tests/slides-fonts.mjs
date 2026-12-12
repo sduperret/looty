@@ -32,7 +32,7 @@ if (await p.locator('.te [contenteditable="true"]').first().waitFor({ timeout: 5
   await p.keyboard.press('Escape')
   await p.waitForTimeout(500)
 }
-const text = p.locator('.frame .sv-el[data-type="text"]').first()
+const text = p.locator('.frame .sv-el[data-type="text"]').last()
 await text.waitFor({ timeout: 10000 })
 await text.click()
 const picker = p.locator('[data-font-picker] select')
