@@ -108,9 +108,9 @@ ok('changer de thème : le sélecteur suit aussi', await until(async () => (awai
 
 // 6. Polices du thème d'abord dans le sélecteur de police.
 await deselect()
+await p.locator('.bar .tb').first().click()
 await p.waitForSelector('.te [contenteditable="true"]')
 await p.keyboard.type('Polices')
-await p.keyboard.press('Escape')
 await p.keyboard.press('Escape')
 await p.locator('.frame .sv-el[data-type="text"]').first().click()
 const themeFonts = p.locator('[data-font-picker] [data-theme-fonts] option')
