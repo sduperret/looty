@@ -2,12 +2,13 @@
 import type * as Y from 'yjs'
 import type { HocuspocusProvider } from '@hocuspocus/provider'
 import { useQueryClient } from '@tanstack/vue-query'
-import { Download, FileCode2, FileImage, FileText, FileUp, Images, MonitorPlay, Play, Presentation, Printer, Radio } from 'lucide-vue-next'
+import { ClipboardPaste, Download, FileCode2, FileImage, FileText, FileUp, Images, MonitorPlay, Play, Presentation, Printer, Radio } from 'lucide-vue-next'
 import { MAX_SLIDES, isNewerThanClient, slideIds, slidesOf } from '~/slides/model'
 import { loadDeckFonts } from '~/slides/fontLoader'
 import type { ConversionReport } from '~/slides/interchange'
 import ConversionReportDialog from './ConversionReport.vue'
-import { deckToMarkdown, hasTruncation, importMarkdown, type ImportReport } from '~/slides/markdown'
+import { deckToMarkdown, hasTruncation, type ImportReport } from '~/slides/markdown'
+import { importOutlineText } from '~/slides/outlineApply'
 import { toast, dismissToast } from '~/composables/useToast'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { pickPresenter, type Presenter } from '~/slides/presentSync'
@@ -15,6 +16,7 @@ import { useI18n } from '~/composables/useI18n'
 import { printReady } from '~/slides/printReady'
 import PresentShow from './PresentShow.vue'
 import PresentPrint from './PresentPrint.vue'
+import OutlinePaste from './OutlinePaste.vue'
 
 /**
  * Boutons de présentation du bandeau de l'éditeur (issue #303) : lancer le diaporama (depuis la
@@ -155,11 +157,17 @@ async function onImportFile(e: Event) {
   if (isNewerThanClient(props.doc)) { toast.error(t('slides.newerFormat')); return }
   let text: string
   try { text = await file.text() } catch { toast.error(t('present.export.importFailed')); return }
-  const report = importMarkdown(props.doc, text)
+  importText(text)
+}
+/** Plan importé ou collé : une disposition est choisie pour chaque diapositive et la taille du texte est ajustée (#545). */
+function importText(text: string) {
+  if (isNewerThanClient(props.doc)) { toast.error(t('slides.newerFormat')); return }
+  const report = importOutlineText(props.doc, text)
   if (!report) { toast.error(t('present.export.importEmpty')); return }
   toast.success(t('present.export.importDone', { count: report.slides }))
   if (hasTruncation(report)) toast(limitsMessage(report), { duration: 10000 })
 }
+const pasteOpen = ref(false)
 
 const exportItems = computed<MenuItem[]>(() => [
   { label: t('present.export.png'), icon: FileImage, onSelect: () => images('png', false) },
@@ -174,6 +182,7 @@ const exportItems = computed<MenuItem[]>(() => [
   { divider: true },
   { label: t('present.export.importOutline'), icon: FileUp, disabled: !props.canEdit, onSelect: () => fileEl.value?.click() },
   { label: t('present.export.importPptx'), icon: FileUp, disabled: !props.canEdit, onSelect: () => pptxEl.value?.click() },
+  { label: t('slides.outline.menu'), icon: ClipboardPaste, disabled: !props.canEdit, onSelect: () => { pasteOpen.value = true } },
 ])
 
 function beforePrint() { printing.value = true }
@@ -197,6 +206,7 @@ onBeforeUnmount(() => { window.removeEventListener('beforeprint', beforePrint); 
       <button type="button" class="pb" data-present-follow @click="start(false, true)">{{ t('present.follow') }}</button>
     </span>
     <ConversionReportDialog v-model:open="reportOpen" :report="report" />
+    <OutlinePaste v-if="canEdit" v-model:open="pasteOpen" @create="importText" />
     <Teleport to="body">
       <PresentShow v-if="open" :doc="doc" :page-id="pageId" :provider="provider" :can-share="canEdit" :start-slide-id="startId" :start-following="follow" :presenter-url="presenterUrl" @close="open = false" />
       <PresentPrint v-if="printing" :doc="doc" :notes="printNotes" />

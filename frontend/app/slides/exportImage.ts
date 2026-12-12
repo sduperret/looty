@@ -64,7 +64,7 @@ function defaultsOf(el: Element): Map<string, string> {
 }
 
 /** Propriétés qui comptent pour une forme SVG (les autres viennent de ses attributs). */
-const SVG_PROPS = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'opacity', 'color', 'visibility', 'display']
+const SVG_PROPS = ['stop-color', 'stop-opacity', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'opacity', 'color', 'visibility', 'display']
 
 /** Propriétés de la retouche d'image : recopiées dès qu'elles ont une valeur, quoi qu'en disent les valeurs par défaut. */
 const FORCED = new Set(['filter', 'clip-path'])

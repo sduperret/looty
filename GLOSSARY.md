@@ -306,7 +306,7 @@ Adresse qui reçoit, pour un espace, un message signé (HMAC) à chaque événem
 _Avoid_: callback, notification (réservé aux notifications de la boîte de réception)
 
 **Modèle**:
-Tableau (colonnes, étiquettes, tâches types) ou document enregistré par un administrateur d'un espace, proposé aux membres qui peuvent créer. Looty en fournit quelques-uns (suivi de projet, rétrospective, compte rendu de réunion, notes de cours, compte rendu de TP). Un élément personnel ne devient jamais un modèle.
+Tableau (colonnes, étiquettes, tâches types) ou document enregistré par un administrateur d'un espace, proposé aux membres qui peuvent créer. Looty en fournit quelques-uns (suivi de projet, rétrospective, compte rendu de réunion, notes de cours, compte rendu de TP). Un élément personnel ne devient jamais un modèle. Pour les présentations : cinq modèles fournis (rapport, pitch, cours, réunion, portfolio) et les présentations qu'un administrateur marque « modèle », partagées avec tout l'espace ; la copie ne reprend ni commentaires, ni versions, ni pièces jointes.
 _Avoid_: gabarit, template (en français)
 
 ## Installation
@@ -386,13 +386,37 @@ _Avoid_: diaporama, deck, slideshow, PowerPoint
 Une vue d'une *présentation* : un canevas de taille fixe (16:9, 1920 x 1080 unités logiques, mis à l'échelle à l'affichage) qui porte un arrière-plan, des notes et des *éléments*. Elle est ordonnée par un indice fractionnaire.
 _Avoid_: slide (dans l'interface française), page (réservé aux pages de documents)
 
+**Arrière-plan de diapositive**:
+Fond d'une *diapositive* : une couleur, un dégradé de deux couleurs avec un angle, ou une image téléversée recadrée pour couvrir la diapositive. Il se règle pour une diapositive ou, par défaut, pour toute la *présentation* ; celui de la diapositive l'emporte. Il est enregistré en clés de palette ou en #rrggbb, jamais en CSS du thème.
+_Avoid_: fond d'écran, wallpaper
+
 **Élément de diapositive**:
 Objet positionné sur une *diapositive* : texte (texte riche), formes, lignes et flèches, *connecteurs*, icônes, images, tableaux, code, formules, intégrations, *graphiques* ou groupes. Il a une position, une taille, une rotation et un rang d'empilement (z).
 _Avoid_: objet, calque, bloc (réservé aux blocs de l'éditeur de pages)
 
+**Disposition**:
+Modèle de placement d'une *diapositive* (titre, titre et contenu, deux colonnes, comparaison, section, citation, image pleine page, vide), stockée dans le document de la présentation (ADR 0024) ; la diapositive n'en garde que l'identifiant. Elle fournit des *espaces réservés* : changer de disposition replace le contenu dedans sans jamais rien supprimer.
+_Avoid_: modèle, template (réservé aux modèles de présentation prêts à l'emploi), mise en page
+
+**Espace réservé**:
+Zone d'une *disposition* (titre, texte, image...) occupée par un *élément de diapositive* qui porte son rôle. L'élément suit la disposition jusqu'à ce qu'on le déplace ou le redimensionne à la main.
+_Avoid_: placeholder (dans l'interface française), zone
+
+**Suggestion de mise en page**:
+Idée proposée à la demande pour la *diapositive* courante (panneau « Suggestions », sous « Vérifier ») par des règles locales : une *disposition*, remettre des *espaces réservés* déplacés dans la disposition, aligner ou répartir des éléments presque alignés. Rien ne s'applique sans le bouton « Appliquer » (une seule annulation) ; désactivable par personne (`slidesSuggest`). Un plan collé ou importé reçoit, lui, une disposition choisie par les mêmes sortes de règles pour chaque diapositive.
+_Avoid_: assistant, IA (les règles sont locales)
+
+**Maîtresse**:
+Réglages d'une *présentation* qui s'affichent en bas de chaque *diapositive* : numéro (selon l'ordre des diapositives), pied de page et logo. Activés pour la présentation, masquables par diapositive ; ce ne sont pas des *éléments de diapositive*.
+_Avoid_: diapo maîtresse, modèle
+
 **Connecteur**:
 Ligne d'une *diapositive* dont chaque bout est accroché à un *élément de diapositive* et qui le suit quand il bouge ou change de taille. Si l'élément relié disparaît, le bout reste en place, libre. Ne pas confondre avec une flèche libre, simple ligne posée sans lien avec les éléments.
 _Avoid_: lien, trait de liaison
+
+**Diagramme**:
+Ensemble de cases (des zones de texte avec fond et bordure) reliées par des *connecteurs* sur une *diapositive* : organigramme (arbre de haut en bas) ou schéma de flux (colonnes de gauche à droite). Ce n'est pas un élément à part : chaque case et chaque trait restent des *éléments de diapositive* ordinaires. La disposition automatique les replace en une seule annulation.
+_Avoid_: schéma (trop vague), graphe
 
 **Graphique**:
 *Élément de diapositive* dessiné à partir d'un petit tableau de données (barres, lignes, secteurs…). Il se met à jour quand les données changent.

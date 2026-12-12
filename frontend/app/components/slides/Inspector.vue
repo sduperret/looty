@@ -10,20 +10,27 @@ import type { AlignMode } from '~/slides/geometry'
 import type { ElementPatch, Slide, SlideElement, ZMove } from '~/slides/model'
 import { useI18n } from '~/composables/useI18n'
 import { FILTERS, FILTER_KEYS, IMAGE_MASKS, filterValue, isEdited, readImageEdit, resetProps, type FilterKey } from '~/slides/imageEdit'
-import { FONTS, FONT_CATEGORIES, fontFamilyOf, slideFont } from '~/slides/fonts'
+import { FONTS, FONT_CATEGORIES, fontChoice, fontFamilyOf, slideFont } from '~/slides/fonts'
+import { DEFAULT_FILL_ANGLE, MAX_TEXT_STROKE, SHADOW_PRESETS, fillGradient } from '~/slides/effects'
+import { colorToken, normalizeAngle } from '~/slides/background'
+import BackgroundField from './BackgroundField.vue'
 import { loadSlideFont, loadSlideFonts } from '~/slides/fontLoader'
 import ColorField from './ColorField.vue'
-import { THEMES, type ThemeChoice } from '~/slides/theme'
+import { THEMES, themeFontChoices, type ThemeChoice } from '~/slides/theme'
+import { isBoxed } from '~/slides/textBoxStyle'
+import { isNode } from '~/slides/diagramModel'
 
 /**
  * Panneau de propriétés : sans sélection, l'arrière-plan de la diapositive ; avec une sélection,
  * remplissage, trait, texte, position, ordre, alignement, groupe. Lecture seule : rien n'est modifiable.
  */
-const props = defineProps<{ slide: Slide; selected: SlideElement[]; canWrite: boolean; textEditor: Editor | null; theme: ThemeChoice }>()
+const props = defineProps<{ slide: Slide; deckBackground: string; selected: SlideElement[]; canWrite: boolean; textEditor: Editor | null; theme: ThemeChoice }>()
 const emit = defineEmits<{
   (e: 'patch', p: ElementPatch): void
   (e: 'patchImages', p: ElementPatch): void
   (e: 'background', v: string): void
+  (e: 'deckBackground', v: string): void
+  (e: 'bgImage', scope: 'slide' | 'deck'): void
   (e: 'theme', p: Partial<ThemeChoice>): void
   (e: 'z', m: ZMove): void
   (e: 'align', m: AlignMode): void
@@ -34,6 +41,7 @@ const emit = defineEmits<{
   (e: 'delete'): void
   (e: 'table', op: 'addRow' | 'addCol' | 'delRow' | 'delCol'): void
   (e: 'chart'): void
+  (e: 'diagram', op: 'child' | 'sibling' | 'layout' | 'tree' | 'flow'): void
   (e: 'crop'): void
   (e: 'replace'): void
 }>()
@@ -41,7 +49,10 @@ const { t } = useI18n()
 const one = computed(() => (props.selected.length === 1 ? props.selected[0]! : null))
 const first = computed(() => props.selected[0] ?? null)
 const kinds = computed(() => new Set(props.selected.map((e) => e.type)))
-const hasShape = computed(() => ['rect', 'ellipse', 'shape'].some((k) => kinds.value.has(k as 'rect')))
+const hasRealShape = computed(() => ['rect', 'ellipse', 'shape'].some((k) => kinds.value.has(k as 'rect')))
+// Une zone de texte en boîte (#537) a aussi fond, trait et coins ; le dégradé (#538) reste réservé aux vraies formes.
+const hasShape = computed(() => hasRealShape.value || props.selected.some((e) => e.type === 'text' && isBoxed(e.props)))
+const node = computed(() => (isNode(one.value) ? one.value : null))
 const hasText = computed(() => kinds.value.has('text'))
 const hasLine = computed(() => kinds.value.has('line') || kinds.value.has('arrow') || kinds.value.has('connector'))
 const hasArrow = computed(() => kinds.value.has('arrow') || kinds.value.has('connector'))
@@ -70,7 +81,18 @@ function setNum(k: 'x' | 'y' | 'w' | 'h' | 'rotation', e: Event) {
 /** Police d'un texte : « Police du thème » retire la propriété (valeur vide), sinon l'identifiant choisi. */
 function setFont(id: string) {
   if (id) void loadSlideFont(id)
-  emit('patch', { props: { font: id ? slideFont(id)?.id : undefined } })
+  emit('patch', { props: { font: fontChoice(id) || undefined } })
+}
+/** Polices du thème (#542), proposées avant la liste : texte, titres, code, chacune dans sa police pour le thème en cours. */
+const themeFonts = computed(() => themeFontChoices(props.theme.id))
+const fontStack = (value: string) => themeFonts.value.find((f) => f.id === fontChoice(value))?.stack ?? fontFamilyOf(value) ?? themeFont.value
+// Effets (#538) : ombre, dégradé de remplissage, contour du texte.
+const shadow = computed(() => { const v = str('shadow', ''); return (SHADOW_PRESETS as readonly string[]).includes(v) ? v : 'none' })
+const gradientOn = computed(() => !!fillGradient(first.value?.props ?? {}))
+const hasFx = computed(() => hasShape.value || hasText.value)
+function setGradient(on: boolean) {
+  if (on) emit('patch', { props: { ...(colorToken(str('fill', '')) ? {} : { fill: 'blue' }), fill2: 'purple', fillAngle: DEFAULT_FILL_ANGLE } })
+  else emit('patch', { props: { fill2: undefined, fillAngle: undefined } })
 }
 /** À l'ouverture de la liste, charge les polices pour que chaque choix s'affiche dans sa police. */
 /** Police du thème de la présentation (#526) : celle que prend un texte sans police choisie ; sans thème, celle de l'application. */
@@ -110,7 +132,9 @@ const aligns = [['left', AlignLeft], ['center', AlignCenter], ['right', AlignRig
         </div>
         <p class="hint">{{ t('slides.theme.hint') }}</p>
       </fieldset>
-      <ColorField :label="t('slides.background')" :model-value="slide.background" :default-label="t('slides.defaultBackground')" @update:model-value="canWrite && emit('background', $event)" />
+      <BackgroundField scope="slide" :label="`${t('slides.background')} · ${t('slides.bg.slideScope')}`" :model-value="slide.background" :inherit-label="t('slides.bg.inherit')" :disabled="!canWrite" @update:model-value="canWrite && emit('background', $event)" @pick-image="emit('bgImage', 'slide')" />
+      <BackgroundField scope="deck" :label="t('slides.bg.deckTitle')" :model-value="deckBackground" :inherit-label="t('slides.bg.themeBackground')" :disabled="!canWrite" @update:model-value="canWrite && emit('deckBackground', $event)" @pick-image="emit('bgImage', 'deck')" />
+      <p class="hint">{{ t('slides.bg.deckHint') }}</p>
       <p class="hint">{{ canWrite ? t('slides.selectHint') : t('slides.readOnly') }}</p>
     </template>
     <template v-else>
@@ -140,14 +164,19 @@ const aligns = [['left', AlignLeft], ['center', AlignCenter], ['right', AlignRig
         </div>
         <label class="num" data-font-picker>
           <span>{{ t('slides.font') }}</span>
-          <select :value="slideFont(str('font', ''))?.id ?? ''" :style="{ fontFamily: fontFamilyOf(str('font', '')) ?? themeFont }" @focus="loadAllFonts" @change="setFont(($event.target as HTMLSelectElement).value)">
-            <option value="" :style="{ fontFamily: themeFont }">{{ t('slides.fontTheme') }}</option>
+          <select :value="fontChoice(str('font', ''))" :style="{ fontFamily: fontStack(str('font', '')) }" @focus="loadAllFonts" @change="setFont(($event.target as HTMLSelectElement).value)">
+            <optgroup v-if="themeFonts.length" :label="t('slides.fontThemeGroup')" data-theme-fonts>
+              <option v-for="f in themeFonts" :key="f.id" :value="f.id" :data-font-choice="f.id || 'body'" :style="{ fontFamily: f.stack }">{{ t(`slides.fontThemeRole.${f.role}`) }} · {{ f.name }}</option>
+            </optgroup>
+            <option v-else value="">{{ t('slides.fontTheme') }}</option>
             <optgroup v-for="c in FONT_CATEGORIES" :key="c" :label="t(`slides.fontGroups.${c}`)">
               <option v-for="f in FONTS.filter((x) => x.category === c)" :key="f.id" :value="f.id" :style="{ fontFamily: f.stack }">{{ f.name }}</option>
             </optgroup>
           </select>
         </label>
         <ColorField :label="t('slides.textColor')" :model-value="str('color', 'default')" @update:model-value="setProp('color', $event)" />
+        <label class="chk" :title="t('slides.fit.hint')"><input type="checkbox" data-fit :checked="first?.props.fit === true" @change="setProp('fit', ($event.target as HTMLInputElement).checked)" /> <span>{{ t('slides.fit.label') }}</span></label>
+        <label class="num"><span>{{ t('slides.valign.label') }}</span><select :value="str('valign', 'top')" @change="setProp('valign', ($event.target as HTMLSelectElement).value)"><option value="top">{{ t('slides.valign.top') }}</option><option value="middle">{{ t('slides.valign.middle') }}</option><option value="bottom">{{ t('slides.valign.bottom') }}</option></select></label>
       </fieldset>
 
       <fieldset v-if="canWrite && hasShape" class="grp">
@@ -155,6 +184,41 @@ const aligns = [['left', AlignLeft], ['center', AlignCenter], ['right', AlignRig
         <ColorField :label="t('slides.fill')" :model-value="str('fill', 'none')" allow-none @update:model-value="setProp('fill', $event)" />
         <ColorField :label="t('slides.stroke')" :model-value="str('stroke', 'none')" allow-none @update:model-value="setProp('stroke', $event)" />
         <label class="num"><span>{{ t('slides.strokeWidth') }}</span><input type="number" min="0" max="60" :value="numProp('strokeWidth', 0)" @change="setProp('strokeWidth', Math.min(60, Math.max(0, Number(($event.target as HTMLInputElement).value) || 0)))" /></label>
+      </fieldset>
+
+      <fieldset v-if="canWrite && hasFx" class="grp" data-fx-props>
+        <legend>{{ t('slides.fx.title') }}</legend>
+        <div class="row" role="radiogroup" :aria-label="t('slides.fx.shadow')">
+          <button v-for="s in (['none', ...SHADOW_PRESETS] as const)" :key="s" type="button" role="radio" class="ib wide" :class="{ on: shadow === s }" :aria-checked="shadow === s" :data-shadow="s" @click="emit('patch', { props: { shadow: s === 'none' ? undefined : s } })">{{ t(`slides.fx.shadows.${s}`) }}</button>
+        </div>
+        <ColorField v-if="shadow !== 'none'" :label="t('slides.fx.shadowColor')" :model-value="str('shadowColor', 'default')" @update:model-value="setProp('shadowColor', $event)" />
+        <template v-if="hasRealShape">
+          <div class="row" role="radiogroup" :aria-label="t('slides.fx.gradient')">
+            <button type="button" role="radio" class="ib wide" :class="{ on: !gradientOn }" :aria-checked="!gradientOn" data-gradient="off" @click="gradientOn && setGradient(false)">{{ t('slides.fx.gradientOff') }}</button>
+            <button type="button" role="radio" class="ib wide" :class="{ on: gradientOn }" :aria-checked="gradientOn" data-gradient="on" @click="!gradientOn && setGradient(true)">{{ t('slides.fx.gradient') }}</button>
+          </div>
+          <template v-if="gradientOn">
+            <ColorField :label="t('slides.fx.gradientSecond')" :model-value="str('fill2', 'purple')" @update:model-value="$event !== 'default' && setProp('fill2', $event)" />
+            <label class="num"><span>{{ t('slides.fx.gradientAngle') }}</span><input type="number" min="0" max="359" step="15" :value="normalizeAngle(numProp('fillAngle', DEFAULT_FILL_ANGLE), DEFAULT_FILL_ANGLE)" data-gradient-angle @change="setProp('fillAngle', normalizeAngle(($event.target as HTMLInputElement).value, DEFAULT_FILL_ANGLE))" /></label>
+          </template>
+        </template>
+        <template v-if="hasText">
+          <label class="num"><span>{{ t('slides.fx.outlineWidth') }}</span><input type="number" min="0" :max="MAX_TEXT_STROKE" step="1" :value="numProp('textStroke', 0)" data-text-stroke @change="setProp('textStroke', Math.min(MAX_TEXT_STROKE, Math.max(0, Number(($event.target as HTMLInputElement).value) || 0)))" /></label>
+          <ColorField v-if="numProp('textStroke', 0) > 0" :label="t('slides.fx.outlineColor')" :model-value="str('textStrokeColor', 'default')" @update:model-value="setProp('textStrokeColor', $event)" />
+        </template>
+      </fieldset>
+
+      <fieldset v-if="canWrite && node" class="grp" data-diagram-props>
+        <legend>{{ t('slides.diagram.title') }}</legend>
+        <div class="row">
+          <button type="button" class="ib wide" data-diagram-op="child" @click="emit('diagram', 'child')">{{ t(node.props.diagram === 'flow' ? 'slides.diagram.nextStep' : 'slides.diagram.addChild') }}</button>
+          <button type="button" class="ib wide" data-diagram-op="sibling" @click="emit('diagram', 'sibling')">{{ t(node.props.diagram === 'flow' ? 'slides.diagram.addBranch' : 'slides.diagram.addSibling') }}</button>
+        </div>
+        <div class="row">
+          <button type="button" class="ib wide" data-diagram-op="layout" @click="emit('diagram', 'layout')">{{ t('slides.diagram.layout') }}</button>
+          <button type="button" class="ib wide" :class="{ on: node.props.diagram !== 'flow' }" :aria-pressed="node.props.diagram !== 'flow'" data-diagram-op="tree" @click="emit('diagram', 'tree')">{{ t('slides.diagram.tree') }}</button>
+          <button type="button" class="ib wide" :class="{ on: node.props.diagram === 'flow' }" :aria-pressed="node.props.diagram === 'flow'" data-diagram-op="flow" @click="emit('diagram', 'flow')">{{ t('slides.diagram.flow') }}</button>
+        </div>
       </fieldset>
 
       <fieldset v-if="canWrite && hasLine" class="grp">

@@ -35,6 +35,12 @@ import frPresent from '~/i18n/fr-present'
 import enPresent from '~/i18n/en-present'
 import frSlidesCollab from '~/i18n/fr-slides-collab'
 import enSlidesCollab from '~/i18n/en-slides-collab'
+import frSlidesStyle from '~/i18n/fr-slides-style'
+import enSlidesStyle from '~/i18n/en-slides-style'
+import frSlidesDiagram from '~/i18n/fr-slides-diagram'
+import frSlidesSuggest from '~/i18n/fr-slides-suggest'
+import enSlidesDiagram from '~/i18n/en-slides-diagram'
+import enSlidesSuggest from '~/i18n/en-slides-suggest'
 import frCanvas from '~/i18n/fr-canvas'
 import enCanvas from '~/i18n/en-canvas'
 import frPersonal from '~/i18n/fr-personal'
@@ -70,7 +76,7 @@ function merge(...parts: Messages[]): Messages {
   return out
 }
 
-const dictionaries: Record<Locale, Messages> = { fr: merge(frCore, frBoard, frDocs, frSettings, frEmbeds, frCaldav, frTransfer, frNotify, frOffline, frCalendar, frMail, frMoodle, frProjects, frFeatures, frTools, frCanvas, frSlides, frSlidesCollab, frPresent, frPersonal, frAnnouncements, frKeywords, frStudy, frAi, frData, frIntegrations, frAccounts, frCalls, frShare), en: merge(enCore, enBoard, enDocs, enSettings, enEmbeds, enCaldav, enTransfer, enNotify, enOffline, enCalendar, enMail, enMoodle, enProjects, enFeatures, enTools, enCanvas, enSlides, enSlidesCollab, enPresent, enPersonal, enAnnouncements, enKeywords, enStudy, enAi, enData, enIntegrations, enAccounts, enCalls, enShare) }
+const dictionaries: Record<Locale, Messages> = { fr: merge(frCore, frBoard, frDocs, frSettings, frEmbeds, frCaldav, frTransfer, frNotify, frOffline, frCalendar, frMail, frMoodle, frProjects, frFeatures, frTools, frCanvas, frSlides, frSlidesCollab, frSlidesStyle, frSlidesDiagram, frSlidesSuggest, frPresent, frPersonal, frAnnouncements, frKeywords, frStudy, frAi, frData, frIntegrations, frAccounts, frCalls, frShare), en: merge(enCore, enBoard, enDocs, enSettings, enEmbeds, enCaldav, enTransfer, enNotify, enOffline, enCalendar, enMail, enMoodle, enProjects, enFeatures, enTools, enCanvas, enSlides, enSlidesCollab, enSlidesStyle, enSlidesDiagram, enSlidesSuggest, enPresent, enPersonal, enAnnouncements, enKeywords, enStudy, enAi, enData, enIntegrations, enAccounts, enCalls, enShare) }
 export const LOCALES: { code: Locale; label: string }[] = [
   { code: 'fr', label: 'Français' },
   { code: 'en', label: 'English' },

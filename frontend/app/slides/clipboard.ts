@@ -8,6 +8,8 @@ import { cleanChartProps } from './chart.ts'
 import { cleanEmbedProps } from './embed.ts'
 import { cleanConnectorProps } from './connectors.ts'
 import { cleanShapeProps } from './shapes.ts'
+import { backgroundImage, cleanBackground, formatBackground, parseBackground } from './background.ts'
+import { cleanEffectProps } from './effects.ts'
 
 /**
  * Presse-papiers des présentations (ADR 0023, issue #495) : copier des éléments ou des diapositives d'une
@@ -76,7 +78,6 @@ const TYPES = new Set<string>(['text', 'rect', 'ellipse', 'line', 'arrow', 'icon
 const NODES = new Set(['paragraph', 'bulletList', 'orderedList', 'listItem', 'blockquote', 'hardBreak', 'heading', 'codeBlock', 'mathInline', 'mathBlock'])
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const UPLOAD = /^\/uploads\/[A-Za-z0-9._-]+$/
-const BACKGROUND = /^(?:#[0-9a-fA-F]{6}|[a-z][a-z0-9-]{0,23})$/
 const MAX_COORD = 100_000
 const MAX_DEPTH = 8
 const MAX_NODES = 2000
@@ -249,6 +250,8 @@ function cleanElement(raw: unknown): ClipElement | null {
     props = clean
   }
   if (type === 'connector') props = cleanConnectorProps(props)
+  // Ombre, dégradé et contour du texte (#538) : revalidés, retirés sur un type qui ne les porte pas.
+  props = cleanEffectProps(type, props) as Props
   const e: ClipElement = {
     type, ...(typeof raw.id === 'string' && raw.id ? { id: text(raw.id, 100) } : {}), x: fin(raw.x, -MAX_COORD, MAX_COORD, 0), y: fin(raw.y, -MAX_COORD, MAX_COORD, 0), w: fin(raw.w, 1, MAX_COORD, 100), h: fin(raw.h, 1, MAX_COORD, 100),
     rotation: fin(raw.rotation, -360, 360, 0), locked: raw.locked === true, group: text(raw.group, 100), alt: text(raw.alt, 500), props,
@@ -316,7 +319,7 @@ export function decodeClip(raw: string): ClipResult {
       if (els === 'too-large') return { ok: false, reason: 'too-large' }
       total += els.length
       if (total > MAX_CLIP_ELEMENTS) return { ok: false, reason: 'too-large' }
-      const bg = typeof s.background === 'string' && BACKGROUND.test(s.background) ? s.background : 'default'
+      const bg = cleanBackground(s.background)
       const layout = typeof s.layout === 'string' && /^[a-z][a-z0-9-]{0,23}$/.test(s.layout) ? s.layout : 'blank'
       p.slides.push({ background: bg, layout, notes: text(s.notes, MAX_TEXT), section: text(s.section, 200), elements: els })
     }
@@ -333,7 +336,7 @@ export function clipImageSources(p: ClipPayload): string[] {
   const out = new Set<string>()
   const scan = (els: readonly ClipElement[]) => { for (const e of els) if ((e.type === 'image' || (e.type === 'embed' && e.props.kind === 'video')) && typeof e.props.src === 'string' && UPLOAD.test(e.props.src)) out.add(e.props.src) }
   scan(p.elements)
-  for (const s of p.slides) scan(s.elements)
+  for (const s of p.slides) { scan(s.elements); const bg = backgroundImage(parseBackground(s.background)); if (bg) out.add(bg) }
   return [...out]
 }
 
@@ -347,7 +350,14 @@ export function remapImages(p: ClipPayload, map: ReadonlyMap<string, string | nu
     const to = map.get(e.props.src)
     return to ? [{ ...e, props: { ...e.props, src: to } }] : []
   })
-  return { ...p, elements: fix(p.elements), slides: p.slides.map((s) => ({ ...s, elements: fix(s.elements) })) }
+  // Image de fond d'une diapositive (#527) : remplacée, ou retirée (fond par défaut) si elle n'a pas pu être copiée.
+  const fixBg = (value: string) => {
+    const src = backgroundImage(parseBackground(value))
+    if (!src || !map.has(src)) return value
+    const to = map.get(src)
+    return to ? formatBackground({ kind: 'image', src: to }) : 'default'
+  }
+  return { ...p, elements: fix(p.elements), slides: p.slides.map((s) => ({ ...s, background: fixBg(s.background), elements: fix(s.elements) })) }
 }
 
 // --- Collage dans le document ---

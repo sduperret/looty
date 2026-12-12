@@ -4,6 +4,7 @@ import { FileText, Star, Share2, MoreHorizontal, Link2, Copy, Download, FileArch
 import { useUserPrefs } from '~/composables/usePrefs'
 import { toolbarVisible } from '~/editor/toolbarModel'
 import { saveAsTemplate } from '~/composables/useTemplates'
+import { slideTemplatesKey } from '~/composables/useSlideTemplates'
 import { usePersonal } from '~/composables/usePersonalItems'
 import { openMovePage } from '~/composables/useMovePage'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -99,6 +100,12 @@ function onTitleKey(e: KeyboardEvent) {
   }
 }
 const iconOpen = ref(false)
+async function toggleSlidesTemplate(p: { id: string; is_template?: boolean }) {
+  const on = !p.is_template
+  await updatePage(p.id, { is_template: on })
+  qc.invalidateQueries({ queryKey: slideTemplatesKey(wsId.value) })
+  toast.success(t(on ? 'slides.templates.marked' : 'slides.templates.unmarked'))
+}
 function setIcon(e: string | null) { updatePage(pageId.value, { icon: e }) }
 
 // --- Éditeur ---
@@ -271,7 +278,12 @@ const menu = computed<MenuItem[]>(() => {
       : p.can_edit !== false ? [{ divider: true }, { heading: t('projects.makeProject') }, ...projectKinds.value.map((k) => ({ label: k.label, icon: k.icon, onSelect: () => makeProject(k.kind, k.template) }))] : []),
     { divider: true },
     ...(canManage.value ? [{ label: t('common.duplicate'), icon: Copy, onSelect: () => duplicatePage(p.id) }] : []),
-    ...(isAdmin.value && !p.private_to && !workspace.data.value?.personal ? [{ label: t('tpl.saveAs'), icon: LayoutTemplate, onSelect: () => saveAsTemplate(wsId.value, 'page', p.id, title.value || p.title) }] : []),
+    // Présentation : se marque comme modèle de l'espace (#533) ; les autres pages s'enregistrent dans la table des modèles.
+    ...(isAdmin.value && !p.private_to && !workspace.data.value?.personal
+      ? [p.default_view === 'slides'
+          ? { label: p.is_template ? t('slides.templates.unmark') : t('slides.templates.mark'), icon: LayoutTemplate, onSelect: () => toggleSlidesTemplate(p) }
+          : { label: t('tpl.saveAs'), icon: LayoutTemplate, onSelect: () => saveAsTemplate(wsId.value, 'page', p.id, title.value || p.title) }]
+      : []),
     ...(canManage.value ? [{ label: t('move.action'), icon: FolderInput, onSelect: () => openMovePage(wsId.value, p) }] : []),
     ...personalToggle.value,
     { label: t('editor.exportMarkdown'), icon: Download, onSelect: () => exportMarkdown(title.value, editorInst.value?.getHTML() ?? p.content ?? '') },

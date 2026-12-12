@@ -31,7 +31,7 @@ const dialog = p.locator('[role=dialog]').filter({ has: p.locator('[data-embed-u
 // 1. Vidéo envoyée.
 await embedBtn.click()
 await dialog.waitFor({ timeout: 10000 })
-ok('dialogue : deux onglets Vidéo et Page', (await dialog.getByRole('tab').count()) === 2)
+ok('dialogue : cinq onglets Vidéo, Page, Tâches, Calendrier et Notebook', (await dialog.getByRole('tab').count()) === 5)
 ok('dialogue : le champ adresse a le focus', await until(() => p.evaluate(() => document.activeElement?.hasAttribute('data-embed-url')), 20, 100))
 await dialog.locator('[data-embed-file]').setInputFiles({ name: 'demo.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a real video, only bytes') })
 await p.waitForSelector('.frame .sv-el[data-type="embed"]', { timeout: 15000 })

@@ -78,6 +78,8 @@ await p.waitForTimeout(400)
 ok('menu « … » : refermé, seul le choix reste ouvert', (await p.locator('.ui-menu').count()) === 1)
 await p.locator('.ui-menu').waitFor()
 await choose(t('Presentation', 'Présentation'))
+// Le choix ouvre la liste des modèles (#532) : la présentation vide est le premier choix.
+await p.locator('[data-new-deck] [data-template="blank"]').click()
 await p.waitForURL(/\/doc\//, { timeout: 8000 })
 kids = await kidsOf()
 ok('menu « … » : une présentation sous la page', kids.some((k) => k.default_view === 'slides'), JSON.stringify(kids.map((k) => k.default_view)))
