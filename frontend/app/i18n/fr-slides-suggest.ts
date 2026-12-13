@@ -11,6 +11,7 @@ export default {
       off: 'Les suggestions sont désactivées pour vous. Activez-les pour recevoir, à la demande, des idées de disposition et d’alignement pour une diapositive.',
       none: 'Rien à suggérer pour cette diapositive.', apply: 'Appliquer', applied: 'Suggestion appliquée. Vous pouvez l’annuler.',
       layout: 'Utiliser la disposition « {name} » pour cette diapositive.',
+      fit: 'Ce texte déborde de sa boîte. Le réduire de {from} à {size} pour qu’il tienne.',
       reset: { one: 'Remettre la zone de texte ou d’image déplacée là où la disposition la place.', other: 'Remettre les zones de texte et d’image déplacées là où la disposition les place.' },
       align: {
         left: { one: 'Aligner les bords gauches.', other: 'Aligner les bords gauches de {count} éléments.' },

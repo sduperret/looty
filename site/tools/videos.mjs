@@ -192,6 +192,34 @@ const scenarios = {
     await cell.locator('.cell-out').getByText(/Median/).waitFor({ timeout: 180000 })
     await pause(page, 2500)
   },
+  // Présentation : un plan importé (hors film) devient des diapositives ; on écrit dans une zone de texte, puis diaporama.
+  slides: async ({ page, url, demo, api, lang, ready }) => {
+    const fr = lang === 'fr'
+    const deck = await api(`/api/workspaces/${demo.workspace}/pages`, 'POST', { title: fr ? 'Lancement de la bêta' : 'Beta launch', default_view: 'slides' })
+    await page.goto(url(`/w/${demo.workspace}/doc/${deck.id}`), { waitUntil: 'load' })
+    await page.locator('header').getByRole('button', { name: /^(Edit|Modifier)$/ }).first().click().catch(() => {})
+    await page.locator('.deck .rail-item').first().waitFor({ timeout: 30000 })
+    const outline = fr
+      ? '# Lancement de la bêta\n\n- Objectifs\n- Calendrier\n\n## Calendrier\n\n- Semaine 1 : invitations\n- Semaine 2 : retours\n\n# Merci\n'
+      : '# Beta launch\n\n- Goals\n- Schedule\n\n## Schedule\n\n- Week 1: invitations\n- Week 2: feedback\n\n# Thank you\n'
+    await page.locator('[data-import-outline]').setInputFiles({ name: 'plan.md', mimeType: 'text/markdown', buffer: Buffer.from(outline) })
+    await page.locator('.rail-item').nth(2).waitFor({ timeout: 20000 }); await pause(page, 1500)
+    await page.locator('.rail-item .thumb').first().click(); await pause(page, 800)
+    await ready()
+    // Édition : une ligne de plus dans la liste de la première diapositive.
+    const body = page.locator('.frame .sv-el[data-type="text"]').last()
+    await click(page, body)
+    await page.keyboard.press('Enter'); await pause(page, 500)
+    await page.keyboard.press('Control+End')
+    await page.keyboard.press('Enter')
+    await type(page, fr ? 'Questions' : 'Questions', 90)
+    await pause(page, 800); await page.keyboard.press('Escape'); await pause(page, 900)
+    // Diaporama : on avance d'une diapositive.
+    await click(page, page.locator('[data-present-start]'))
+    await page.locator('.ps').waitFor({ timeout: 15000 }); await pause(page, 2000)
+    await page.keyboard.press('ArrowRight'); await pause(page, 2500)
+    await page.keyboard.press('ArrowRight'); await pause(page, 1800)
+  },
   // Appel vocal : la barre d'appel, une deuxième personne rejoint (faux micro).
   call: async ({ page, url, demo, second, ready }) => {
     await page.goto(url(`/w/${demo.workspace}/doc/${demo.launch}`), { waitUntil: 'load' }); await pause(page, 1200); await ready()

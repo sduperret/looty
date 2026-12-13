@@ -118,6 +118,7 @@ fun DocActionsSheet(
 @Composable
 fun DocIcon(p: Page, size: androidx.compose.ui.unit.Dp = 22.dp) {
     if (!p.icon.isNullOrBlank()) Text(p.icon, fontSize = (size.value * 0.8f).sp, modifier = Modifier.widthIn(min = size))
+    else if (p.isSlides) Icon(Icons.Outlined.Slideshow, stringResource(R.string.kind_slides), Modifier.size(size), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     else Icon(Icons.AutoMirrored.Outlined.Article, null, Modifier.size(size), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

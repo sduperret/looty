@@ -50,6 +50,29 @@ await p.waitForTimeout(300)
 const left1 = await rect.evaluate((e) => parseFloat(e.style.left))
 ok('rectangle déplacé', left1 > left0 + 100, `${left0} -> ${left1}`)
 
+// Redimensionnement : la poignée en bas à droite agrandit le rectangle sélectionné.
+const w0 = await rect.evaluate((e) => parseFloat(e.style.width))
+const h0 = await rect.evaluate((e) => parseFloat(e.style.height))
+const handles = await p.locator('.frame .handle[data-handle]:not(.rot):not(.conn)').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }))
+ok('poignées de redimensionnement affichées', handles.length >= 8, String(handles.length))
+const br = handles.reduce((m, h) => (h.x + h.y > m.x + m.y ? h : m))
+await p.mouse.move(br.x, br.y)
+await p.mouse.down()
+await p.mouse.move(br.x + 80, br.y + 50, { steps: 8 })
+await p.mouse.up()
+await p.waitForTimeout(300)
+const w1 = await rect.evaluate((e) => parseFloat(e.style.width))
+const h1 = await rect.evaluate((e) => parseFloat(e.style.height))
+ok('rectangle redimensionné', w1 > w0 && h1 > h0, `${w0}x${h0} -> ${w1}x${h1}`)
+
+// Duplication de l'élément sélectionné (Ctrl+D) : un second rectangle apparaît.
+await p.keyboard.press('Control+d')
+ok('élément dupliqué (Ctrl+D)', await settle(rect, 2))
+// On retire la copie (sélectionnée) puis on resélectionne l'original pour la suite.
+await p.keyboard.press('Delete')
+ok('copie supprimée', await settle(rect, 1))
+await rect.click()
+
 // Propriétés : couleur de remplissage.
 await p.locator('.ins .cf', { hasText: /Fill|Remplissage/ }).locator('.sw').nth(3).click()
 ok('remplissage modifié', (await rect.locator('rect').getAttribute('fill')) === 'var(--pal-orange)' || (await rect.locator('rect').getAttribute('fill')).startsWith('var(--pal-'))

@@ -476,10 +476,10 @@ class AppState(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun createPage(title: String = "", content: String? = null, parentId: String? = null, personal: Boolean = false): Result<String> = runCatching {
+    suspend fun createPage(title: String = "", content: String? = null, parentId: String? = null, personal: Boolean = false, slides: Boolean = false): Result<String> = runCatching {
         val w = ws ?: throw ApiException(0, "no_workspace")
         val id = java.util.UUID.randomUUID().toString()
-        val queued = write("POST", "/api/workspaces/$w/pages", buildJsonObject { put("id", id); put("title", title); if (content != null) put("content", content); if (parentId != null) put("parent_id", parentId); if (personal) put("personal", true) }, title.ifBlank { "document" })
+        val queued = write("POST", "/api/workspaces/$w/pages", buildJsonObject { put("id", id); put("title", title); if (content != null) put("content", content); if (parentId != null) put("parent_id", parentId); if (personal) put("personal", true); if (slides) put("default_view", "slides") }, title.ifBlank { "document" })
         if (!queued) loadPages()
         id
     }

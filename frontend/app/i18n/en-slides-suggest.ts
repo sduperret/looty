@@ -11,6 +11,7 @@ export default {
       off: 'Suggestions are off for you. Turn them on to get layout and alignment ideas for a slide, on request.',
       none: 'Nothing to suggest for this slide.', apply: 'Apply', applied: 'Suggestion applied. You can undo it.',
       layout: 'Use the layout “{name}” for this slide.',
+      fit: 'This text overflows its box. Shrink it from {from} to {size} to fit.',
       reset: { one: 'Put the moved text or image area back where the layout places it.', other: 'Put the moved text and image areas back where the layout places them.' },
       align: {
         left: { one: 'Align the left edges.', other: 'Align the left edges of {count} elements.' },

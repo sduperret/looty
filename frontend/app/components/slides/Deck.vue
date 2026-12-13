@@ -477,6 +477,87 @@ watch(cur, (id) => {
   const g = groups.value.find((x) => x.ids.includes(id))
   if (g?.start && collapsed.value.has(g.start)) toggleSection(g.start)
 })
+// --- Fenêtrage du rail (#300) : au-delà de RAIL_WINDOW_MIN diapositives, seules les lignes visibles (et un peu
+// autour) sont dans le DOM ; deux espaceurs gardent la hauteur de défilement. Hauteurs de ligne mesurées sur le
+// premier élément rendu. Rail horizontal (mobile) et petits decks : tout est rendu, comme avant. ---
+const RAIL_WINDOW_MIN = 60
+const RAIL_OVERSCAN = 8
+const railEl = ref<HTMLElement | null>(null)
+const rs = reactive({ top: 0, h: 0, pitch: 108, sec: 36, gap: 8, vertical: true })
+let railRaf = 0
+function readRail() {
+  const el = railEl.value
+  if (!el) return
+  rs.vertical = getComputedStyle(el).flexDirection === 'column'
+  rs.top = el.scrollTop
+  rs.h = el.clientHeight
+  const g = parseFloat(getComputedStyle(el).rowGap)
+  if (Number.isFinite(g)) rs.gap = g
+  const item = el.querySelector<HTMLElement>('.rail-item')
+  if (item && item.offsetHeight > 0) rs.pitch = item.offsetHeight + rs.gap
+  const sec = el.querySelector<HTMLElement>('.rail-sec')
+  if (sec && sec.offsetHeight > 0) rs.sec = sec.offsetHeight + rs.gap + 4
+}
+function onRailScroll() {
+  if (railRaf) return
+  railRaf = requestAnimationFrame(() => { railRaf = 0; readRail() })
+}
+const windowed = computed(() => slides.value.length > RAIL_WINDOW_MIN && rs.vertical)
+/** Lignes du rail (en-têtes de section et diapositives), dans l'ordre, avec leur décalage vertical. */
+const railRows = computed(() => {
+  const rows: { head?: string; id?: string; y: number; h: number }[] = []
+  let y = 0
+  for (const g of groups.value) {
+    if (g.start) { rows.push({ head: g.start, y, h: rs.sec }); y += rs.sec }
+    if (g.start && collapsed.value.has(g.start)) continue
+    for (const id of g.ids) { rows.push({ id, y, h: rs.pitch }); y += rs.pitch }
+  }
+  return { rows, total: y }
+})
+const railWin = computed(() => {
+  if (!windowed.value) return null
+  const { rows, total } = railRows.value
+  const from = rs.top - RAIL_OVERSCAN * rs.pitch
+  const to = rs.top + rs.h + RAIL_OVERSCAN * rs.pitch
+  let a = rows.findIndex((r) => r.y + r.h > from)
+  if (a < 0) a = rows.length
+  let b = rows.length
+  for (let i = a; i < rows.length; i++) if (rows[i]!.y > to) { b = i; break }
+  // La diapositive glissée reste dans le DOM (sinon le glisser-déposer s'interromprait).
+  const d = dragId.value ? rows.findIndex((r) => r.id === dragId.value) : -1
+  if (d >= 0) { a = Math.min(a, d); b = Math.max(b, d + 1) }
+  const shown = new Set<string>()
+  for (let i = a; i < b; i++) shown.add(rows[i]!.head ? 'h:' + rows[i]!.head : rows[i]!.id!)
+  const first = rows[a]
+  const last = rows[b - 1]
+  const gap = rs.gap
+  return { shown, before: first ? Math.max(0, first.y - gap) : 0, after: last ? Math.max(0, total - (last.y + last.h) - gap) : 0, hasBefore: !!first && first.y > 0, hasAfter: !!last && last.y + last.h < total }
+})
+const railGroups = computed(() => {
+  const w = railWin.value
+  return groups.value.map((g) => ({
+    g,
+    head: !!g.start && (!w || w.shown.has('h:' + g.start)),
+    ids: w ? g.ids.filter((id) => w.shown.has(id)) : g.ids,
+  }))
+})
+function revealCurrent(id: string = cur.value) {
+  const el = railEl.value
+  if (!el || !windowed.value) return
+  const row = railRows.value.rows.find((r) => r.id === id)
+  if (!row) return
+  if (row.y < el.scrollTop) el.scrollTop = Math.max(0, row.y - rs.gap)
+  else if (row.y + row.h > el.scrollTop + el.clientHeight) el.scrollTop = row.y + row.h - el.clientHeight
+  readRail()
+}
+watch(cur, () => nextTick(() => revealCurrent()))
+watch(() => slides.value.length, () => nextTick(readRail))
+let railRo: ResizeObserver | null = null
+onMounted(() => {
+  readRail(); window.addEventListener('resize', onRailScroll); nextTick(() => revealCurrent())
+  if (railEl.value && typeof ResizeObserver !== 'undefined') { railRo = new ResizeObserver(onRailScroll); railRo.observe(railEl.value) }
+})
+onBeforeUnmount(() => { railRo?.disconnect(); railRo = null; window.removeEventListener('resize', onRailScroll); if (railRaf) cancelAnimationFrame(railRaf) })
 async function addSection() {
   if (!canWrite.value || !curSlide.value) return
   const id = curSlide.value.id
@@ -572,7 +653,12 @@ function onRailDrop(e: DragEvent) {
 }
 function onRailKey(e: KeyboardEvent, id: string) {
   if (!canWrite.value) return
-  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); shiftSlide(id, e.key === 'ArrowUp' ? -1 : 1) }
+  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); shiftSlide(id, e.key === 'ArrowUp' ? -1 : 1)
+    void nextTick(() => {
+      revealCurrent(id)
+      void nextTick(() => railEl.value?.querySelector<HTMLElement>(`.thumb[data-slide-id="${id}"]`)?.focus({ preventScroll: true }))
+    })
+  }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSlide(id) }
 }
 
@@ -1235,9 +1321,10 @@ defineExpose({ undo: doUndo, redo: doRedo })
         <button type="button" class="rb" :title="t('slides.collab.addSection')" :aria-label="t('slides.collab.addSection')" data-add-section @click="addSection"><FolderPlus :size="15" /></button>
         <button type="button" class="rb danger" :title="t('slides.deleteSlide')" :aria-label="t('slides.deleteSlide')" @click="removeSlide()"><Trash2 :size="15" /></button>
       </div>
-      <ol class="rail-list" @dragover.prevent @drop="onRailDrop">
-        <template v-for="g in groups" :key="g.start ?? 'first'">
-          <li v-if="g.start" class="rail-sec" data-section>
+      <ol ref="railEl" class="rail-list" @dragover.prevent @drop="onRailDrop" @scroll.passive="onRailScroll">
+        <li v-if="railWin?.hasBefore" class="rail-gap" aria-hidden="true" :style="{ height: railWin.before + 'px' }" />
+        <template v-for="{ g, head, ids } in railGroups" :key="g.start ?? 'first'">
+          <li v-if="g.start && head" class="rail-sec" data-section>
             <button type="button" class="sec-toggle" :aria-expanded="!collapsed.has(g.start)" :aria-label="g.title" @click="toggleSection(g.start)">
               <component :is="collapsed.has(g.start) ? ChevronRight : ChevronDown" :size="14" />
               <span class="sec-title truncate">{{ g.title }}</span>
@@ -1247,10 +1334,10 @@ defineExpose({ undo: doUndo, redo: doRedo })
             <button v-if="canWrite" type="button" class="sec-edit" :title="t('slides.collab.removeSection')" :aria-label="t('slides.collab.removeSection')" data-remove-section @click="setSection(ydoc, g.start, '')"><X :size="12" /></button>
           </li>
           <template v-if="!g.start || !collapsed.has(g.start)">
-            <li v-for="s in g.ids.map((id) => slides[indexOf.get(id)!]!)" :key="s.id" class="rail-item" :class="{ on: s.id === cur, before: dropAt === indexOf.get(s.id) && dragId, after: dropAt === slides.length && indexOf.get(s.id) === slides.length - 1 && dragId }">
+            <li v-for="s in ids.map((id) => slides[indexOf.get(id)!]!)" :key="s.id" class="rail-item" :class="{ on: s.id === cur, before: dropAt === indexOf.get(s.id) && dragId, after: dropAt === slides.length && indexOf.get(s.id) === slides.length - 1 && dragId }">
               <button
                 type="button" class="thumb" :aria-current="s.id === cur ? 'true' : undefined" :aria-label="t('slides.slideN', { n: indexOf.get(s.id)! + 1 })"
-                :draggable="canWrite" @click="cur = s.id" @keydown="onRailKey($event, s.id)"
+                :data-slide-id="s.id" :draggable="canWrite" @click="cur = s.id" @keydown="onRailKey($event, s.id)"
                 @dragstart="dragId = s.id; ($event.dataTransfer as DataTransfer).effectAllowed = 'move'; ($event.dataTransfer as DataTransfer).setData('text/plain', s.id)"
                 @dragover="onRailOver($event, indexOf.get(s.id)!)" @dragend="dragId = null; dropAt = null"
               >
@@ -1265,6 +1352,7 @@ defineExpose({ undo: doUndo, redo: doRedo })
             </li>
           </template>
         </template>
+        <li v-if="railWin?.hasAfter" class="rail-gap" aria-hidden="true" :style="{ height: railWin.after + 'px' }" />
       </ol>
     </nav>
 
@@ -1417,6 +1505,7 @@ defineExpose({ undo: doUndo, redo: doRedo })
 .rb.danger:hover { color: var(--red); }
 .rb:disabled { opacity: 0.4; cursor: not-allowed; }
 .rail-list { list-style: none; margin: 0; padding: 8px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1; }
+.rail-gap { flex: none; list-style: none; }
 .rail-item { position: relative; content-visibility: auto; contain-intrinsic-size: auto 100px; }
 .rail-item.before::before, .rail-item.after::after { content: ''; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: var(--accent); }
 .rail-item.before::before { top: -5px; } .rail-item.after::after { bottom: -5px; }

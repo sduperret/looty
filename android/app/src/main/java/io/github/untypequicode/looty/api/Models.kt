@@ -64,7 +64,12 @@ import kotlinx.serialization.json.JsonObject
     /** Élément personnel : visible de cette seule personne. */
     val private_to: String? = null,
     val created_by: String? = null,
-)
+    /** Vue d'ouverture : « doc », « canvas » ou « slides » (présentation). */
+    val default_view: String? = null,
+) {
+    /** Présentation : s'ouvre dans l'éditeur web de diapositives, pas dans le lecteur de texte. */
+    val isSlides: Boolean get() = default_view == "slides"
+}
 /** Commentaire d'un document (fil : parent_id null ; réponses : parent_id du fil). */
 @Serializable data class DocComment(
     val id: String, val parent_id: String? = null, val user_id: String? = null, val user_name: String? = null,

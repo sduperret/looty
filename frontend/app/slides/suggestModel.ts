@@ -1,5 +1,5 @@
 import type * as Y from 'yjs'
-import { alignElements, distributeElements, fragmentText, readSlide, slideSize, textOf, type Slide } from './model.ts'
+import { alignElements, updateElement, distributeElements, fragmentText, readSlide, slideSize, textOf, type Slide } from './model.ts'
 import { applyLayout, placeholderOf } from './master.ts'
 import { readTheme } from './theme.ts'
 import { suggest, type SuggestElement, type SuggestSlide, type Suggestion } from './suggest.ts'
@@ -14,10 +14,12 @@ export function snapshotSlide(doc: Y.Doc, slide: Slide): SuggestSlide {
   const elements: SuggestElement[] = slide.elements.map((e) => {
     const ph = placeholderOf(e)
     let text = ''
-    if (e.type === 'text') { const f = textOf(doc, slide.id, e.id); text = f ? fragmentText(f).trim() : '' }
+    let paras: number[] | undefined
+    if (e.type === 'text') { const f = textOf(doc, slide.id, e.id); text = f ? fragmentText(f).trim() : ''; paras = text ? text.split(/\n+/).map((l) => l.length) : undefined }
     return {
       id: e.id, type: e.type, role: ph?.role ?? '', detached: ph?.detached ?? false, locked: e.locked, grouped: !!e.groupId,
       x: e.x, y: e.y, w: e.w, h: e.h, rotation: e.rotation, chars: text.length, quote: /^["“«]/.test(text),
+      ...(e.type === 'text' ? { fontSize: typeof e.props.fontSize === 'number' ? e.props.fontSize : 48, paras, autoFit: e.props.fit === true } : {}),
       empty: e.type === 'image' ? typeof e.props.src !== 'string' || !e.props.src : e.type === 'text' ? !text : false,
     }
   })
@@ -36,6 +38,12 @@ export function applySuggestion(doc: Y.Doc, slideId: string, s: Suggestion): boo
   if (!slide) return false
   if (s.kind === 'layout') return applyLayout(doc, slideId, s.layout) !== null
   if (s.kind === 'reset') return applyLayout(doc, slideId, slide.layout, { reset: true }) !== null
+  if (s.kind === 'fit') {
+    const el = slide.elements.find((e) => e.id === s.elementId)
+    if (!el || el.locked) return false
+    updateElement(doc, slideId, s.elementId, { props: { fontSize: s.fontSize } })
+    return true
+  }
   const ids = s.ids.filter((id) => slide.elements.some((e) => e.id === id))
   if (ids.length < 2) return false
   if (s.kind === 'align') alignElements(doc, slideId, ids, s.mode)
