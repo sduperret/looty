@@ -3,6 +3,7 @@
     android:description="@string/widget_shortcuts_description"
     android:initialLayout="@layout/glance_default_loading_layout"
     android:previewImage="@drawable/widget_preview_shortcuts"
+    android:previewLayout="@layout/widget_preview_shortcuts"
     android:configure="io.github.untypequicode.looty.widget.WidgetConfigActivity"
     android:widgetFeatures="reconfigurable"
     android:minWidth="250dp"

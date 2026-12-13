@@ -1,7 +1,7 @@
 // Présentations (ADR 0023) : créer une présentation, ajouter du texte et des formes, déplacer,
 // annuler, voir la présence et les changements d'une autre personne en direct.
 import { readFileSync } from 'node:fs'
-import { B, WS, OUT, ok, launch, login, api as call } from '../lib/index.mjs'
+import { B, WS, OUT, ok, launch, login, api as call, textEditing } from '../lib/index.mjs'
 
 // Les changements arrivent à la prochaine image : on attend le nombre attendu au lieu de le lire tout de suite.
 const settle = async (loc, n) => {
@@ -28,7 +28,7 @@ ok('une diapositive au départ', (await p.locator('.rail-item').count()) === 1)
 
 // Texte : ajout, saisie, sortie de l'édition.
 await p.locator('.bar .tb').first().click()
-await p.waitForSelector('.te [contenteditable="true"]')
+await textEditing(p)
 await p.waitForTimeout(300)
 await p.keyboard.type('Bonjour les équipes')
 await p.waitForTimeout(300)

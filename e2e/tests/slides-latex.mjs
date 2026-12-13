@@ -2,7 +2,7 @@
 // zone de texte, bouton Σ, saisie avec l'aide LaTeX des pages, rendu dans le canevas, le rail, la présentation,
 // l'export (PNG, HTML, Markdown) ; un `\$` reste un signe dollar ; la formule reste du LaTeX dans le document.
 import { readFile } from 'node:fs/promises'
-import { B, WS, OUT, ok, launch, login, api as call } from '../lib/index.mjs'
+import { B, WS, OUT, ok, launch, login, api as call, textEditing } from '../lib/index.mjs'
 import { until } from '../lib/access.mjs'
 
 const alice = await launch(1500, 950)
@@ -17,7 +17,7 @@ await p.waitForTimeout(800)
 
 const addText = async () => {
   await p.locator('.bar .tb').first().click()
-  await p.waitForSelector('.te [contenteditable="true"]')
+  await textEditing(p)
   await p.waitForTimeout(300)
 }
 const endEdit = async () => { await p.keyboard.press('Escape'); await p.waitForTimeout(500) }
@@ -41,7 +41,7 @@ ok('rail : la miniature montre aussi la formule', await until(async () => (await
 
 // 3. Rouvrir la formule en ligne au clavier et la modifier avec l'aide LaTeX des pages.
 await p.locator('.bar .tb').first().click() // nouvelle zone de texte
-await p.waitForSelector('.te [contenteditable="true"]')
+await textEditing(p)
 await p.waitForTimeout(300)
 await p.keyboard.type('Somme ')
 await p.locator('[data-insert-formula]').click()
@@ -56,7 +56,7 @@ ok('formule insérée par Σ rendue', await until(async () => (await p.locator('
 
 // 4. Un dollar échappé ou un prix reste du texte.
 await p.locator('.bar .tb').first().click()
-await p.waitForSelector('.te [contenteditable="true"]')
+await textEditing(p)
 await p.waitForTimeout(300)
 await p.keyboard.type('Prix \\$5 et $6 en tout $')
 await p.waitForTimeout(300)

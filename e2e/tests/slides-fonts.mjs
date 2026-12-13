@@ -1,7 +1,7 @@
 // Présentations : polices web auto-hébergées (ADR 0023, issue #528). Changer la police d'un texte depuis le panneau de
 // propriétés, retour à la police du thème, aucune requête vers un site extérieur (ni CDN de polices), export HTML qui
 // incorpore la police en data URL.
-import { B, OUT, ok } from '../lib/index.mjs'
+import { B, OUT, ok, textEditing } from '../lib/index.mjs'
 import { start, until } from '../lib/access.mjs'
 
 const t = await start('slides fonts', 1500, 950)
@@ -28,6 +28,7 @@ await p.waitForTimeout(800)
 await p.locator('.bar button').filter({ has: p.locator('svg.lucide-type') }).first().click()
 // Un texte vide n'a besoin d'aucune police : on écrit quelque chose pour que l'export en incorpore une.
 if (await p.locator('.te [contenteditable="true"]').first().waitFor({ timeout: 5000 }).then(() => true, () => false)) {
+  await textEditing(p)
   await p.keyboard.type('Bonjour la classe')
   await p.keyboard.press('Escape')
   await p.waitForTimeout(500)

@@ -2,7 +2,7 @@
 // historique et restauration, curseur de texte distant, première diapositive unique à l'ouverture simultanée,
 // duplication, sections, zoom, grille, flèche et icônes.
 import { readFileSync } from 'node:fs'
-import { B, WS, OUT, ok, launch, login, api as call } from '../lib/index.mjs'
+import { B, WS, OUT, ok, launch, login, api as call, textEditing } from '../lib/index.mjs'
 
 const settle = async (loc, n, tries = 50) => {
   for (let i = 0; i < tries; i++) {
@@ -50,7 +50,7 @@ await edit(b)
 
 // Texte, puis curseur distant : Bob voit en direct la zone qu'Alice modifie, avec son curseur.
 await p.locator('.bar .tb').first().click()
-await p.waitForSelector('.te [contenteditable="true"]')
+await textEditing(p)
 await p.waitForTimeout(400)
 await p.keyboard.type('Plan de la revue')
 await b.waitForSelector('.frame .sv-el[data-type="text"]', { timeout: 10000 })

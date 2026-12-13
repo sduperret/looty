@@ -3,6 +3,23 @@
   "site": "https://looty.untypequicode.fr",
   "releases": [
     {
+      "platform": "android",
+      "version": "0.37.1",
+      "date": "2026-12-13",
+      "title": {
+        "en": "Clearer widget previews",
+        "fr": "Des aperçus de widgets plus clairs"
+      },
+      "notes": {
+        "en": [
+          "In the widget picker, the four Looty widgets now show a true preview with sample tasks and events, in the colours of the default theme, light or dark, and in your language."
+        ],
+        "fr": [
+          "Dans le sélecteur de widgets, les quatre widgets Looty montrent maintenant un vrai aperçu avec des tâches et des événements d’exemple, aux couleurs du thème par défaut, en clair ou en sombre, et dans votre langue."
+        ]
+      }
+    },
+    {
       "platform": "web",
       "version": "0.99.0",
       "date": "2026-12-13",

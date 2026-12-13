@@ -30,6 +30,16 @@ export const login = async (page, email = 'alice@x.io') => {
   await page.waitForTimeout(800)
 }
 
+/**
+ * Attend qu’un bloc de texte de diapositive soit en édition ET ait le focus. Tiptap ne pose le focus
+ * qu’un tick après l’apparition du champ : taper plus tôt envoie les lettres aux raccourcis globaux
+ * (« c » ouvre « Nouvelle tâche »).
+ */
+export const textEditing = async (page) => {
+  await page.waitForSelector(".te [contenteditable=\"true\"]")
+  await page.waitForFunction(() => !!document.activeElement?.closest(".te") && document.activeElement.isContentEditable)
+}
+
 export const api = (page, path, method = 'GET', body) => page.evaluate(async ([path, method, body]) => {
   const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
   return r.ok ? r.json().catch(() => null) : { status: r.status }

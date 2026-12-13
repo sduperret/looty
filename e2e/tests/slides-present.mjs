@@ -1,7 +1,7 @@
 // Présentations, mode présentation (issue #303) : diaporama au clavier, écran noir, notes, vue
 // présentateur synchronisée (deuxième fenêtre), animations et suivi en direct par une autre personne.
 import { readFileSync } from 'node:fs'
-import { B, WS, OUT, ok, launch, login, api as call } from '../lib/index.mjs'
+import { B, WS, OUT, ok, launch, login, api as call, textEditing } from '../lib/index.mjs'
 
 const settle = async (fn, want, tries = 50) => {
   for (let i = 0; i < tries; i++) {
@@ -23,7 +23,7 @@ await p.waitForSelector('.deck .rail-item', { timeout: 20000 })
 // Trois diapositives : un texte sur la première et la deuxième, un rectangle animé sur la troisième.
 const addText = async (txt) => {
   await p.locator('.bar .tb').first().click()
-  await p.waitForSelector('.te [contenteditable="true"]')
+  await textEditing(p)
   await p.waitForTimeout(300)
   await p.keyboard.type(txt)
   await p.waitForTimeout(300)

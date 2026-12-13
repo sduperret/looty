@@ -1129,4 +1129,20 @@
     <string name="tasks_new_hint">Add a task with the button below.</string>
     <string name="doc_meta_edited_by">Edited by %1$s · %2$s</string>
     <string name="doc_meta_edited">Edited %1$s</string>
+    <!-- Contenu d’exemple des aperçus de widgets (sélecteur de widgets). -->
+    <string name="wp_tasks_count">4 tasks to do</string>
+    <string name="wp_task_1">Review the site mockup</string>
+    <string name="wp_task_2">Prepare the team meeting</string>
+    <string name="wp_task_3">Send the quote to Acme Studio</string>
+    <string name="wp_task_3_due">2 Dec</string>
+    <string name="wp_agenda_date">Monday 14 December</string>
+    <string name="wp_event_1">Team stand-up</string>
+    <string name="wp_event_2">Hand in the client report</string>
+    <string name="wp_event_3">Lunch with Maya</string>
+    <string name="wp_tasks_today">tasks today</string>
+    <string name="wp_overdue">1 overdue</string>
+    <string name="wp_next_event">14:00 · Design workshop</string>
+    <string name="wp_task_4">Book the room for Thursday</string>
+    <string name="wp_event_4">Design workshop</string>
+    <string name="wp_event_5">Weekly review</string>
 </resources>
