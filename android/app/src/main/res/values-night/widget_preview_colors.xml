@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aperçus de widgets en sombre : Nocturne sombre, style « tonal ». -->
+<resources>
+    <color name="wp_bg">#FF111216</color>
+    <color name="wp_fg">#FFEDEEF2</color>
+    <color name="wp_soft">#FFA3A6B3</color>
+    <color name="wp_accent">#FF4B4FE3</color>
+    <color name="wp_accent_text">#FFA3A7FF</color>
+    <color name="wp_on_accent">#FFFFFFFF</color>
+    <color name="wp_chip">#FF14151A</color>
+    <color name="wp_line">#FF1C1E24</color>
+    <color name="wp_warn">#FFEB5757</color>
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Couleurs des aperçus de widgets (sélecteur de widgets d'Android) : thème par défaut Nocturne,
+  style « tonal » par défaut des widgets (fond = column, pastilles = card, filets = border).
+  Seule exception au jeton : le rouge et l'accent écrits en texte prennent la variante qui atteint 4,5:1.
+-->
+<resources>
+    <color name="wp_bg">#FFF5F6F8</color>
+    <color name="wp_fg">#FF16171C</color>
+    <color name="wp_soft">#FF555865</color>
+    <color name="wp_accent">#FF4B4FE3</color>
+    <color name="wp_accent_text">#FF3D41D0</color>
+    <color name="wp_on_accent">#FFFFFFFF</color>
+    <color name="wp_chip">#FFFFFFFF</color>
+    <color name="wp_line">#FFE3E4EA</color>
+    <color name="wp_warn">#FFC23535</color>
+</resources>
