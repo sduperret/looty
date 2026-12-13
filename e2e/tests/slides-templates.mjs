@@ -1,7 +1,7 @@
 // Présentations : modèles prêts à l'emploi et modèles de l'espace (ADR 0023, issues #532 et #533).
 // Créer une présentation depuis un modèle fourni (cinq choix, textes dans la langue de la personne), puis
 // marquer une présentation comme modèle de l'espace et la réutiliser, sans pièces jointes ni identifiants repris.
-import { B, OUT, ok } from '../lib/index.mjs'
+import { B, OUT, ok, textEditing } from '../lib/index.mjs'
 import { start } from '../lib/access.mjs'
 
 const t = await start('slides templates', 1440, 950)
@@ -36,7 +36,7 @@ await p.goto(`${B}/w/${WS}/doc/${src.id}`, { waitUntil: 'networkidle' })
 await p.locator('header').getByRole('button', { name: /^(Edit|Modifier)$/ }).first().click().catch(() => {})
 await p.waitForSelector('.deck .frame', { timeout: 20000 })
 await p.locator('.bar .tb').first().click()
-await p.waitForSelector('.te [contenteditable="true"]')
+await textEditing(p)
 await p.waitForTimeout(300)
 await p.keyboard.type('Plan de l\'équipe')
 await p.keyboard.press('Escape')

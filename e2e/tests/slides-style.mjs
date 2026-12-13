@@ -1,7 +1,7 @@
 // Présentations : fonds en dégradé et en image (#527), ombre et dégradé de remplissage (#538), palette et polices du
 // thème dans les sélecteurs (#542). Fond d'image global puis remplacé sur une diapositive ; ombre posée puis annulée ;
 // changement de thème : un élément en couleur de thème le suit et les sélecteurs montrent d'abord le thème.
-import { OUT, ok } from '../lib/index.mjs'
+import { OUT, ok, textEditing } from '../lib/index.mjs'
 import { start, until } from '../lib/access.mjs'
 
 const t = await start('slides style', 1500, 950)
@@ -109,7 +109,7 @@ ok('changer de thème : le sélecteur suit aussi', await until(async () => (awai
 // 6. Polices du thème d'abord dans le sélecteur de police.
 await deselect()
 await p.locator('.bar .tb').first().click()
-await p.waitForSelector('.te [contenteditable="true"]')
+await textEditing(p)
 await p.keyboard.type('Polices')
 await p.keyboard.press('Escape')
 await p.locator('.frame .sv-el[data-type="text"]').last().click()

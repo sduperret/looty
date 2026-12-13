@@ -1,7 +1,7 @@
 // Présentations : maîtresse, dispositions et espaces réservés (ADR 0023, issues #529, #530, #531).
 // Créer une diapositive avec une disposition, changer de disposition puis annuler (le contenu n'est jamais perdu),
 // activer le numéro et le pied de page (éditeur, miniature, présentation) et les masquer sur une diapositive.
-import { OUT, ok } from '../lib/index.mjs'
+import { OUT, ok, textEditing } from '../lib/index.mjs'
 import { start, until } from '../lib/access.mjs'
 
 const t = await start('slides layouts', 1500, 950)
@@ -29,7 +29,7 @@ ok('la miniature n\'affiche pas les invites', (await count('.rail-item [data-pla
 
 // Saisie dans le titre : l'invite disparaît, l'élément garde son rôle.
 await p.locator('.frame .sv-el[data-type="text"]').first().dblclick()
-await p.waitForSelector('.te [contenteditable="true"]')
+await textEditing(p)
 await p.waitForTimeout(300)
 await p.keyboard.type('Titre de test')
 await p.keyboard.press('Escape')

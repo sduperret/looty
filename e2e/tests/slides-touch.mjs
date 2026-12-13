@@ -2,7 +2,7 @@
 // poignées agrandies, appui long (menu), puis balayage en mode présentation. Émulation tactile : contexte
 // avec hasTouch, gestes envoyés par le protocole (Input.dispatchTouchEvent) qui génère de vrais Pointer Events.
 import { chromium } from 'playwright-core'
-import { B, WS, OUT, ok, login, api as call } from '../lib/index.mjs'
+import { B, WS, OUT, ok, login, api as call, textEditing } from '../lib/index.mjs'
 
 const settle = async (fn, tries = 50) => {
   for (let i = 0; i < tries; i++) {
@@ -67,14 +67,14 @@ ok('appui long : supprimer retire l\'élément', await settle(async () => (await
 
 // Deuxième diapositive, texte distinct sur chacune, puis présentation.
 await p.locator('.bar .tb').first().click()
-await p.waitForSelector('.te [contenteditable="true"]')
+await textEditing(p)
 await wait(300)
 await p.keyboard.type('Premier')
 await p.keyboard.press('Escape')
 await p.locator('.rail-head .primary').click()
 await settle(async () => (await p.locator('.rail-item').count()) === 2)
 await p.locator('.bar .tb').first().click()
-await p.waitForSelector('.te [contenteditable="true"]')
+await textEditing(p)
 await wait(300)
 await p.keyboard.type('Second')
 await p.keyboard.press('Escape')
