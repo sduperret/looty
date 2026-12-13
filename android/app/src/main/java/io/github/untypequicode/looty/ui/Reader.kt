@@ -188,7 +188,9 @@ fun ReaderScreen(state: AppState, pageId: String, onBack: () -> Unit, onRoute: (
     LaunchedEffect(pageId, ws) {
         failed = false
         page = state.pageDoc(pageId)
-        if (page == null) failed = true else state.recordView(pageId)
+        if (page == null) failed = true
+        else if (page?.isSlides == true) { openWeb(ctx, Paths.doc(ws, pageId)); onBack() }
+        else state.recordView(pageId)
     }
     // La liste fait foi pour ce qui change ici (titre, icône, favori, emplacement).
     val listed = state.pages.data?.firstOrNull { it.id == pageId }

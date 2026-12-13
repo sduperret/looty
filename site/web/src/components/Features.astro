@@ -4,6 +4,7 @@ import Base from '../layouts/Base.astro'
 import Icon from './Icon.astro'
 import Shot from './Shot.astro'
 import Phone from './Phone.astro'
+import Clip from './Clip.astro'
 import { t, REPO, DEMO, type Lang } from '../i18n'
 import { pg } from '../i18n-pages'
 interface Props { lang: Lang }
@@ -56,6 +57,20 @@ const texts = [['mail', f.mail, 'mail'], ['projects', f.projects, 'code']] as co
         </div>
       </section>
     ))}
+
+    <section id="presentations" class="fsec">
+      <div class="wrap">
+        <div class="row">
+          <div class="copy">
+            <h2>{f.slides.h}</h2>
+            <p>{f.slides.p}</p>
+            <ul class="ticks">{f.slides.ticks.map((x) => <li>{x}</li>)}</ul>
+            <p style="margin-top:18px"><a href={`${base}docs/use/features/presentations/`}>{f.slides.link}</a></p>
+          </div>
+          <div class="media"><Clip name="slides" lang={lang} caption={f.slides.caption} /></div>
+        </div>
+      </div>
+    </section>
 
     <section id="teams" class="fsec alt">
       <div class="wrap">

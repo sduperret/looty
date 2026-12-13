@@ -343,6 +343,22 @@ Une présentation contient :
 
 La flèche est une forme : elle n'est pas encore collée aux autres formes.
 
+### Limites d'import et d'export
+
+- **Fichiers importés** (PowerPoint .pptx, OpenDocument .odp) : jusqu'à **50 Mo** par fichier, **300 Mo** une fois décompressé, **6 000** entrées dans l'archive et **10 Mo** par image. Au-delà, Looty refuse le fichier (c'est aussi ce qui arrête les « bombes zip ») ; une image dans un format que le navigateur ne sait pas afficher est ignorée et listée dans le rapport. Un plan Markdown est limité à 1 Mo.
+- **PDF** : Looty n'écrit pas de PDF lui-même. Utilisez **Imprimer ou enregistrer en PDF** puis **Enregistrer au format PDF** dans la fenêtre d'impression du navigateur. Les notes de l'orateur ne sont imprimées qu'avec la variante **avec les notes de l'orateur**.
+- **Page web autonome** : sans notes de l'orateur (elles ne sont pas dans le fichier) ; les exports PNG et SVG ne contiennent que les diapositives.
+- **Rapport de conversion.** Après un import PowerPoint ou OpenDocument, un rapport liste, diapositive par diapositive, ce qui a été approché ou laissé de côté. Les pertes courantes : graphiques, SmartArt et objets incorporés ; vidéos et sons ; animations et transitions ; images de fond et remplissages par image ; dégradés (gardés en une couleur) ; connecteurs courbes ou coudés et polylignes (segments droits) ; cellules de tableau fusionnées ; plusieurs couleurs de texte dans une zone (une seule gardée) ; groupes pivotés ; formes personnalisées (remplacées par un rectangle) ; recadrages et filtres d'image en ODP ; images liées depuis l'extérieur du fichier ; polices que Looty ne livre pas (celle du thème est utilisée) ; décor du masque des diapositives. Une diapositive qui n'est pas en 16:9 est mise à l'échelle et centrée.
+
+## Vocabulaire
+
+- **Présentation** : une page faite de diapositives, modifiée à plusieurs en même temps, partagée et recherchée comme n'importe quelle page.
+- **Diapositive** : une vue d'une présentation, un canevas 16:9 de taille fixe qui porte un arrière-plan, des notes et des éléments.
+- **Élément** : tout ce qui se place sur une diapositive : zone de texte, forme, image, tableau, graphique, intégration.
+- **Disposition** : l'emplacement du titre et du contenu sur une diapositive (titre, deux colonnes, citation...).
+- **Thème** : les couleurs, polices et style de formes d'une présentation, identiques pour tous ceux qui la regardent.
+- **Vue présentateur** : une deuxième fenêtre pour l'orateur, avec la diapositive suivante, les notes et un chronomètre.
+
 ## Sur une tablette ou un téléphone
 
 Vous pouvez modifier une présentation au doigt sur une tablette.

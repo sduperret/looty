@@ -113,3 +113,28 @@ test('applying a suggestion changes the slide in one undo step', () => {
   undo.undo()
   assert.equal(readSlide(doc, INITIAL_SLIDE_ID)!.layout, 'blank')
 })
+
+test('fit: an overflowing text box gets a shrink suggestion, a fitting or auto-fit one does not', () => {
+  const over = el({ x: 120, y: 120, w: 600, h: 100, chars: 400, fontSize: 48, paras: [400] })
+  const s = suggest(slide([over]), SIZE).find((x) => x.kind === 'fit') as any
+  assert.ok(s)
+  assert.equal(s.elementId, over.id)
+  assert.equal(s.from, 48)
+  assert.ok(s.fontSize < 48 && s.fontSize >= 1)
+  assert.equal(suggest(slide([el({ w: 600, h: 400, fontSize: 24, paras: [20] })]), SIZE).some((x) => x.kind === 'fit'), false)
+  assert.equal(suggest(slide([{ ...over, autoFit: true }]), SIZE).some((x) => x.kind === 'fit'), false)
+})
+
+test('fit: applying shrinks the font size in one undo step', () => {
+  const doc = new Y.Doc()
+  initDoc(doc)
+  const id = addElement(doc, INITIAL_SLIDE_ID, { type: 'text', x: 100, y: 100, w: 500, h: 80, text: 'word '.repeat(80), props: { fontSize: 48 } })!
+  const undo = createUndo(doc)
+  const sg = suggestionsFor(doc, INITIAL_SLIDE_ID).find((x) => x.kind === 'fit')!
+  assert.ok(sg)
+  assert.ok(applySuggestion(doc, INITIAL_SLIDE_ID, sg))
+  const e = readSlide(doc, INITIAL_SLIDE_ID)!.elements.find((x) => x.id === id)
+  assert.ok((e!.props.fontSize as number) < 48)
+  undo.undo()
+  assert.equal(readSlide(doc, INITIAL_SLIDE_ID)!.elements.find((x) => x.id === e!.id)!.props.fontSize, 48)
+})

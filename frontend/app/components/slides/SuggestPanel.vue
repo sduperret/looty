@@ -35,6 +35,7 @@ const layoutName = (id: string) => t(`slides.layouts.names.${id}`)
 const message = (s: Suggestion) => {
   if (s.kind === 'layout') return t('slides.suggest.layout', { name: layoutName(s.layout) })
   if (s.kind === 'reset') return t('slides.suggest.reset', { count: s.ids.length })
+  if (s.kind === 'fit') return t('slides.suggest.fit', { from: s.from, size: s.fontSize })
   if (s.kind === 'align') return t(`slides.suggest.align.${s.mode}`, { count: s.ids.length })
   return t(`slides.suggest.distribute.${s.axis}`, { count: s.ids.length })
 }

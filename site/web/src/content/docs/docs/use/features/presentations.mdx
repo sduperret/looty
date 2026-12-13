@@ -343,6 +343,22 @@ A presentation holds:
 
 The arrow is a shape: it is not glued to other shapes yet.
 
+### Import and export limits
+
+- **Files you import** (PowerPoint .pptx, OpenDocument .odp): up to **50 MB** per file, **300 MB** once unpacked, **6,000** entries in the archive, and **10 MB** per picture. Beyond these, Looty refuses the file (this is also what stops "zip bombs"); a picture in a format a browser cannot show is skipped and listed in the report. A Markdown outline is limited to 1 MB.
+- **PDF** is not a file Looty writes: use **Print or save as PDF** and choose **Save as PDF** in the print window of your browser. Speaker notes are printed only with the variant **with the speaker notes**.
+- **Standalone HTML** has no speaker notes (they are not in the file); PNG and SVG exports contain slides only.
+- **Conversion report.** After a PowerPoint or OpenDocument import, a report lists, per slide, what was approximated or left out. The usual losses are: charts, SmartArt and embedded objects; videos and audio; animations and transitions; background pictures and picture fills; gradients (kept as one colour); curved and elbow connectors and polylines (straight segments); merged table cells; several text colours in one box (one colour is kept); rotated groups; custom shapes (a rectangle is used); picture crops and filters in ODP; pictures linked from outside the file; fonts Looty does not ship (the theme font is used); and decoration from the slide master. A slide that is not 16:9 is scaled to fit and centred.
+
+## Vocabulary
+
+- **Presentation**: a page made of slides, edited by several people at once, shared and searched like any page.
+- **Slide**: one view of a presentation, a fixed 16:9 canvas that holds a background, speaker notes and elements.
+- **Element**: anything placed on a slide: text box, shape, image, table, chart, embed.
+- **Layout**: where the title and the content go on a slide (title, two columns, quote...).
+- **Theme**: the colours, fonts and shape style of a presentation, the same for everyone who looks at it.
+- **Presenter view**: a second window for the speaker, with the next slide, the notes and a timer.
+
 ## On a tablet or a phone
 
 You can edit a presentation with your fingers on a tablet.

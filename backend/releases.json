@@ -4,6 +4,44 @@
   "releases": [
     {
       "platform": "web",
+      "version": "0.98.0",
+      "date": "2026-12-13",
+      "title": {
+        "en": "Presentations: fit suggestions and long decks",
+        "fr": "Présentations : texte ajusté et longues présentations"
+      },
+      "notes": {
+        "en": [
+          "The **Suggest** panel now offers to shrink overflowing text to fit its box, in one undoable click.",
+          "Presentations with hundreds of slides stay smooth: the slide rail only draws the slides in view.",
+          "The site and the docs present presentations, with FAQ entries and the import and export limits."
+        ],
+        "fr": [
+          "Le panneau **Suggérer** propose maintenant de réduire un texte qui déborde pour qu’il tienne dans sa boîte, en un clic annulable.",
+          "Les présentations de plusieurs centaines de diapositives restent fluides : la colonne des diapositives ne dessine que celles visibles.",
+          "Le site et la documentation présentent les présentations, avec des entrées de FAQ et les limites d’import et d’export."
+        ]
+      }
+    },
+    {
+      "platform": "android",
+      "version": "0.36.1",
+      "date": "2026-12-13",
+      "title": {
+        "en": "Presentations in the app",
+        "fr": "Les présentations dans l’application"
+      },
+      "notes": {
+        "en": [
+          "Presentations now show in the pages list with their own icon and open in the slide editor; a **New presentation** button creates one."
+        ],
+        "fr": [
+          "Les présentations apparaissent dans la liste des pages avec leur icône et s’ouvrent dans l’éditeur de diapositives ; un bouton **Nouvelle présentation** en crée une."
+        ]
+      }
+    },
+    {
+      "platform": "web",
       "version": "0.97.0",
       "date": "2026-12-12",
       "title": {

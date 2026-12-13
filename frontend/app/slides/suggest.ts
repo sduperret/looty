@@ -1,3 +1,4 @@
+import { FIT_MIN, fitFontSize } from './fit.ts'
 import { isPlaceholderRole, normalizeLayout, placeholderBoxes, type LayoutId, type PlaceholderRole, type SlideDims } from './layouts.ts'
 
 /**
@@ -33,6 +34,12 @@ export interface SuggestElement {
   quote: boolean
   /** Texte vide ou image sans source. */
   empty: boolean
+  /** Taille du texte (texte seulement) ; absente : pas de proposition d'ajustement. */
+  fontSize?: number
+  /** Longueur de chaque paragraphe du texte (estimation du débordement). */
+  paras?: number[]
+  /** Le texte s'ajuste déjà tout seul à sa boîte (mode « ajuster »). */
+  autoFit?: boolean
 }
 
 export interface SuggestSlide { layout: string; elements: SuggestElement[] }
@@ -44,6 +51,7 @@ export type Suggestion =
   | { id: string; kind: 'reset'; ids: string[] }
   | { id: string; kind: 'align'; mode: AlignSide; ids: string[] }
   | { id: string; kind: 'distribute'; axis: 'x' | 'y'; ids: string[] }
+  | { id: string; kind: 'fit'; elementId: string; fontSize: number; from: number }
 
 /** Écart (unités de la diapositive) en dessous duquel deux bords sont « presque » alignés. */
 export const ALIGN_TOLERANCE = 24
@@ -146,6 +154,28 @@ function distributions(els: SuggestElement[]): Suggestion[] {
   return out
 }
 
+// --- Texte qui déborde ---
+
+const CHAR_W = 0.52
+const LINE_H = 1.2
+
+/** Estimation de la taille du texte dans sa boîte (largeur moyenne d'un caractère, interligne), sans DOM. */
+function measureParas(paras: readonly number[], size: number, width: number): { w: number; h: number } {
+  const per = Math.max(1, Math.floor(width / (size * CHAR_W)))
+  const lines = paras.reduce((n, c) => n + Math.max(1, Math.ceil(c / per)), 0)
+  return { w: width, h: Math.ceil(lines * size * LINE_H) + 8 }
+}
+
+function fits(els: SuggestElement[]): Suggestion[] {
+  const out: Suggestion[] = []
+  for (const e of els) {
+    if (e.type !== 'text' || e.locked || e.grouped || e.autoFit || e.empty || !e.fontSize || !e.paras?.length) continue
+    const size = fitFontSize(e.fontSize, { w: e.w, h: e.h }, (s) => measureParas(e.paras!, s, e.w), FIT_MIN)
+    if (size < e.fontSize) out.push({ id: `fit:${e.id}`, kind: 'fit', elementId: e.id, fontSize: size, from: e.fontSize })
+  }
+  return out
+}
+
 // --- Espaces réservés à peine déplacés ---
 
 function resets(layout: string, els: SuggestElement[], size: SlideDims, themeId?: string | null): Suggestion[] {
@@ -165,7 +195,7 @@ function resets(layout: string, els: SuggestElement[], size: SlideDims, themeId?
 
 /**
  * Suggestions pour une diapositive, par ordre d'intérêt : disposition ou remise dans la disposition d'abord, puis
- * alignements, puis répartitions. Au plus `MAX_SUGGESTIONS`. Liste vide : rien à proposer.
+ * texte qui déborde, alignements, puis répartitions. Au plus `MAX_SUGGESTIONS`. Liste vide : rien à proposer.
  */
 export function suggest(slide: SuggestSlide, size: SlideDims, themeId?: string | null): Suggestion[] {
   const out: Suggestion[] = []
@@ -174,6 +204,6 @@ export function suggest(slide: SuggestSlide, size: SlideDims, themeId?: string |
     const l = layoutFor(slide.elements, size)
     if (l) out.push({ id: `layout:${l}`, kind: 'layout', layout: l })
   } else out.push(...resets(slide.layout, slide.elements, size, themeId))
-  out.push(...alignments(slide.elements), ...distributions(slide.elements))
+  out.push(...fits(slide.elements), ...alignments(slide.elements), ...distributions(slide.elements))
   return out.slice(0, MAX_SUGGESTIONS)
 }
