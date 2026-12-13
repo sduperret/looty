@@ -49,8 +49,11 @@ class WebCache(private val ctx: Context, private val api: Api) {
         val navigation = request.isForMainFrame && request.requestHeaders["Accept"]?.contains("text/html") == true
         val builder = Request.Builder().url(url)
         request.requestHeaders.forEach { (k, v) ->
-            if (!k.equals("Accept-Encoding", true) && !k.equals("Cookie", true) && !k.equals("Host", true) && !k.equals("Range", true)) builder.header(k, v)
+            if (!k.equals("Accept-Encoding", true) && !k.equals("Cookie", true) && !k.equals("Host", true) && !k.equals("Range", true) &&
+                !k.equals("If-None-Match", true) && !k.equals("If-Modified-Since", true)) builder.header(k, v)
         }
+        // Réseau d'abord : le cache HTTP revalide toujours (ETag / Last-Modified, réponse 304 sans corps), jamais de copie périmée en ligne.
+        builder.header("Cache-Control", "no-cache")
         val resp = try {
             api.rawClient.newCall(builder.build()).execute()
         } catch (e: IOException) {
@@ -73,8 +76,9 @@ class WebCache(private val ctx: Context, private val api: Api) {
             }
             val bytes = r.body.bytes()
             if (bytes.size <= MAX_BODY) {
-                store(url, mime, charset, bytes)
-                if (navigation && mime == "text/html") store("shell", mime, charset, bytes)
+                // Écriture disque hors du fil appelant (la WebView attend cette réponse).
+                val shell = navigation && mime == "text/html"
+                WRITER.execute { store(url, mime, charset, bytes); if (shell) store("shell", mime, charset, bytes) }
             }
             return WebResourceResponse(mime, charset, r.code, r.message.ifBlank { "OK" }, passHeaders(r), ByteArrayInputStream(bytes))
         }
@@ -147,5 +151,6 @@ class WebCache(private val ctx: Context, private val api: Api) {
     companion object {
         private const val MAX_BODY = 12L * 1024 * 1024
         private val LOCK = Any()
+        private val WRITER = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "looty-webcache").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     }
 }

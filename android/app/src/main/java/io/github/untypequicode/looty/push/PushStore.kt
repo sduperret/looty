@@ -14,6 +14,14 @@ enum class PushMode { OFF, UNIFIED_PUSH, POLLING }
 object PushStore {
     private fun prefs(ctx: Context, inst: String) = ctx.getSharedPreferences(InstanceStore.scoped("looty.push", inst), Context.MODE_PRIVATE)
 
+    /** Appelle [onChange] à chaque changement des réglages d'envoi ; renvoie la fonction qui arrête l'écoute. */
+    fun listen(ctx: Context, inst: String = Instances.activeId(ctx), onChange: () -> Unit): () -> Unit {
+        val p = prefs(ctx, inst)
+        val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> onChange() }
+        p.registerOnSharedPreferenceChangeListener(l)
+        return { p.unregisterOnSharedPreferenceChangeListener(l) }
+    }
+
     fun mode(ctx: Context, inst: String = Instances.activeId(ctx)): PushMode =
         runCatching { PushMode.valueOf(prefs(ctx, inst).getString("mode", PushMode.OFF.name)!!) }.getOrDefault(PushMode.OFF)
     fun setMode(ctx: Context, m: PushMode, inst: String = Instances.activeId(ctx)) = prefs(ctx, inst).edit().putString("mode", m.name).apply()

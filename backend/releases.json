@@ -4,6 +4,71 @@
   "releases": [
     {
       "platform": "web",
+      "version": "0.99.0",
+      "date": "2026-12-13",
+      "title": {
+        "en": "Faster to open, lighter on the server",
+        "fr": "Plus rapide à ouvrir, plus léger pour le serveur"
+      },
+      "notes": {
+        "en": [
+          "Opening an instance downloads about 40% less code: the full icon set and rarely used dialogs now load only when needed.",
+          "The server compresses its responses and serves precompressed files, and the first screen asks for the workspace and its pages in parallel.",
+          "Fewer database queries on every request, cached instance settings and new indexes for reminders and presentations.",
+          "Live editing saves less often under continuous typing and checks access with fewer requests, without delaying a revoked access."
+        ],
+        "fr": [
+          "Ouvrir une instance télécharge environ 40 % de code en moins : le jeu complet d’icônes et les fenêtres peu utilisées ne se chargent qu’au besoin.",
+          "Le serveur compresse ses réponses et sert des fichiers précompressés, et le premier écran demande l’espace et ses pages en parallèle.",
+          "Moins de requêtes à la base à chaque appel, réglages de l’instance gardés en mémoire et nouveaux index pour les rappels et les présentations.",
+          "L’édition en direct enregistre moins souvent pendant la frappe et vérifie les accès avec moins de requêtes, sans retarder un accès retiré."
+        ]
+      }
+    },
+    {
+      "platform": "desktop",
+      "version": "0.10.0",
+      "date": "2026-12-13",
+      "title": {
+        "en": "Faster start and quieter in the background",
+        "fr": "Démarrage plus rapide et plus discret en arrière-plan"
+      },
+      "notes": {
+        "en": [
+          "The interface files are served from the local cache, so reopening the app is almost instant.",
+          "Pages are no longer held back by cache writes, and responses are compressed on the network.",
+          "In the background the app checks the server much less often and relies on live events, and the offline cache now cleans itself up."
+        ],
+        "fr": [
+          "Les fichiers de l’interface viennent du cache local : rouvrir l’application est presque instantané.",
+          "Les pages ne sont plus retardées par l’écriture du cache, et les réponses sont compressées sur le réseau.",
+          "En arrière-plan, l’application interroge beaucoup moins le serveur et s’appuie sur les événements en direct, et le cache hors ligne se nettoie seul."
+        ]
+      }
+    },
+    {
+      "platform": "android",
+      "version": "0.37.0",
+      "date": "2026-12-13",
+      "title": {
+        "en": "Lighter on battery and data",
+        "fr": "Plus économe en batterie et en données"
+      },
+      "notes": {
+        "en": [
+          "The app starts faster and no longer reloads everything each time you come back to it.",
+          "Unchanged files are revalidated instead of downloaded again, through a shared network cache.",
+          "Widget refreshes run only when a widget is placed, and background tasks wait for enough battery."
+        ],
+        "fr": [
+          "L’application démarre plus vite et ne recharge plus tout à chaque retour.",
+          "Les fichiers inchangés sont revalidés au lieu d’être téléchargés à nouveau, grâce à un cache réseau partagé.",
+          "Les widgets ne se rafraîchissent que s’il y en a un d’installé, et les tâches de fond attendent assez de batterie."
+        ]
+      }
+    },
+    {
+      "platform": "web",
       "version": "0.98.0",
       "date": "2026-12-13",
       "title": {

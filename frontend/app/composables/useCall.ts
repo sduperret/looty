@@ -4,6 +4,7 @@ import { HocuspocusProvider } from '@hocuspocus/provider'
 import { api } from './api'
 import { socketBase } from './useRealtime'
 import { isDesktop } from './useDesktop'
+import { callBarWanted } from './callFlag'
 import {
   type CallKind, type LinkSample, type Quality, type RawCounters,
   roomName, tuneOpusSdp, rmsLevel, speakingNext, micError, audioConstraints, isInitiator, newPeerId, DEFAULT_ICE,
@@ -917,6 +918,7 @@ export function resumeAudio() {
 }
 
 export const inCall = computed(() => callState.status !== 'idle')
+watch(() => callState.status !== 'idle' || !!callState.error, (v) => { if (v) callBarWanted.value = true }, { immediate: true })
 export const peerList = computed(() => Object.values(callState.peers))
 export const isInRoom = (kind: CallKind, id: string) => callState.room?.kind === kind && callState.room.id === id && callState.status !== 'idle'
 

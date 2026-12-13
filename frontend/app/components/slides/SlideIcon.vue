@@ -8,7 +8,7 @@ import { shallowRef, watch } from 'vue'
 const props = defineProps<{ name: string; color: string; strokeWidth: number }>()
 const comp = shallowRef<unknown>(null)
 let lib: Promise<{ icons?: Record<string, unknown> }> | null = null
-const load = () => (lib ??= import('lucide-vue-next') as Promise<{ icons?: Record<string, unknown> }>)
+const load = () => (lib ??= import('./lucideSet') as Promise<{ icons?: Record<string, unknown> }>)
 watch(() => props.name, async (n) => {
   comp.value = /^[A-Za-z0-9]{1,64}$/.test(n) ? ((await load()).icons?.[n] ?? null) : null
 }, { immediate: true })

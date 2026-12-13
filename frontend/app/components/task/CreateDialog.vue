@@ -108,7 +108,7 @@ watch(createTaskOpen, (v) => {
   const fromRoute = route.params.board as string | undefined
   boardId.value = createTaskDefaults.value.boardId ?? fromRoute ?? boards.data.value?.[0]?.id ?? null
   loadBoard(boardId.value)
-})
+}, { immediate: true })
 watch(boardId, (id, prev) => { if (prev !== undefined && id !== prev) loadBoard(id) })
 // Une date retirée : la répétition n'a plus d'appui.
 watch([startDate, dueDate], ([s, d]) => { if (!s && !d) repeat.value = null })

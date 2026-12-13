@@ -85,7 +85,12 @@ pub fn user_routes() -> Router<AppState> {
     Router::new().route("/seen", put(mark_seen))
 }
 
-async fn list(State(state): State<AppState>, user: Option<AuthUser>) -> ApiResult<Json<serde_json::Value>> {
+async fn list(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    user: Option<AuthUser>,
+) -> ApiResult<axum::response::Response> {
+    use axum::response::IntoResponse;
     let f = file();
     let server = env!("CARGO_PKG_VERSION");
     let site = site();
@@ -119,7 +124,7 @@ async fn list(State(state): State<AppState>, user: Option<AuthUser>) -> ApiResul
         }
         None => (None, false),
     };
-    Ok(Json(serde_json::json!({
+    let body = serde_json::json!({
         "server_version": server,
         "repository": f.repository,
         "site": site,
@@ -127,7 +132,17 @@ async fn list(State(state): State<AppState>, user: Option<AuthUser>) -> ApiResul
         "releases": f.releases,
         "last_seen": last_seen,
         "show_whats_new": show,
-    })))
+    });
+    // ETag faible : le journal est statique, seuls `last_seen` et `show_whats_new` dependent du compte.
+    let etag = {
+        use sha2::{Digest, Sha256};
+        let h = Sha256::digest(body.to_string().as_bytes());
+        format!("W/\"{}\"", hex::encode(&h[..12]))
+    };
+    if headers.get(axum::http::header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(etag.as_str()) {
+        return Ok((StatusCode::NOT_MODIFIED, [(axum::http::header::ETAG, etag)]).into_response());
+    }
+    Ok(([(axum::http::header::ETAG, etag)], Json(body)).into_response())
 }
 
 #[derive(Deserialize)]

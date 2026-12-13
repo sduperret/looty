@@ -22,7 +22,7 @@ watch(studyCreateRequest, (r) => {
   form.title = ''
   form.kind = 'qcm'
   form.personal = r.personal
-})
+}, { immediate: true })
 const busy = ref(false)
 async function create() {
   const r = studyCreateRequest.value

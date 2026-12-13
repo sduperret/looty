@@ -31,7 +31,6 @@ import io.github.untypequicode.looty.push.Push
 import io.github.untypequicode.looty.push.PushMode
 import io.github.untypequicode.looty.push.PushStore
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private fun Context.activity(): Activity? = when (this) {
@@ -50,12 +49,12 @@ fun NotificationsScreen(state: AppState, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    // Les réglages changent hors de l'écran (adresse reçue par le service) : relus régulièrement.
+    // Les réglages changent hors de l'écran (adresse reçue par le service) : relus à chaque changement et au retour sur l'écran.
     var tick by remember { mutableIntStateOf(0) }
     // Retour des réglages d'Android : état des canaux relu.
     var resumed by remember { mutableIntStateOf(0) }
-    LifecycleResumeEffect(Unit) { resumed++; onPauseOrDispose {} }
-    LaunchedEffect(Unit) { while (true) { delay(1200); tick++ } }
+    LifecycleResumeEffect(Unit) { resumed++; tick++; onPauseOrDispose {} }
+    DisposableEffect(Unit) { val stop = PushStore.listen(ctx) { tick++ }; onDispose { stop() } }
     val mode = remember(tick) { PushStore.mode(ctx) }
     val registered = remember(tick) { PushStore.subscriptionId(ctx) != null }
     val error = remember(tick) { PushStore.error(ctx) }

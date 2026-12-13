@@ -18,6 +18,18 @@ use crate::error::{ApiError, ApiResult};
 
 pub const SESSION_USER_KEY: &str = "user_id";
 
+const USER_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(10);
+
+fn user_cache() -> &'static dashmap::DashMap<Uuid, (bool, std::time::Instant)> {
+    static C: std::sync::OnceLock<dashmap::DashMap<Uuid, (bool, std::time::Instant)>> = std::sync::OnceLock::new();
+    C.get_or_init(dashmap::DashMap::new)
+}
+
+/// Oublie l'etat en cache d'un utilisateur (suspension, role, suppression).
+pub fn evict_user(id: Uuid) {
+    user_cache().remove(&id);
+}
+
 /// Utilisateur authentifié (session ou jeton API `Authorization: Bearer looty_...`).
 #[derive(Clone, Copy, Debug)]
 pub struct AuthUser {
@@ -106,11 +118,23 @@ where
             }
         };
 
+        // Cache court (10 s) des utilisateurs actifs : evite un aller-retour SQL par requete. Purge explicite
+        // (`evict_user`) a la suspension, au changement de role et a la suppression. Inactif en test.
+        if !cfg!(test) {
+            if let Some(e) = user_cache().get(&user_id) {
+                if e.1.elapsed() < USER_CACHE_TTL {
+                    return Ok(AuthUser { id: user_id, is_super_admin: e.0 });
+                }
+            }
+        }
         let row: Option<(bool, bool)> =
             sqlx::query_as("SELECT is_super_admin, is_suspended FROM users WHERE id = $1")
                 .bind(user_id)
                 .fetch_optional(&pool)
                 .await?;
+        if let Some((is_super_admin, false)) = row {
+            user_cache().insert(user_id, (is_super_admin, std::time::Instant::now()));
+        }
         match row {
             Some((is_super_admin, false)) => Ok(AuthUser { id: user_id, is_super_admin }),
             other => {
@@ -716,12 +740,21 @@ pub fn can_comment_level(lv: u8) -> bool {
 
 /// Niveau d'accès à toutes les pages d'un espace, en une passe : la même règle que `page_level`
 /// (un test de propriété vérifie l'égalité) pour les listes, la recherche, l'accueil…
+pub type PageTree = Vec<(Uuid, Option<Uuid>, Option<Uuid>)>;
+
+/// Arbre des pages d'un espace : (id, parent, proprietaire si page personnelle).
+pub async fn page_tree(pool: &PgPool, workspace_id: Uuid) -> ApiResult<PageTree> {
+    Ok(sqlx::query_as("SELECT id, parent_id, private_to FROM pages WHERE workspace_id = $1").bind(workspace_id).fetch_all(pool).await?)
+}
+
 pub async fn visible_levels(pool: &PgPool, user_id: Uuid, workspace_id: Uuid) -> ApiResult<HashMap<Uuid, u8>> {
+    let tree = page_tree(pool, workspace_id).await?;
+    visible_levels_with_tree(pool, user_id, workspace_id, tree).await
+}
+
+/// Comme `visible_levels`, avec l'arbre deja lu (evite de le relire dans `list_pages`).
+pub async fn visible_levels_with_tree(pool: &PgPool, user_id: Uuid, workspace_id: Uuid, tree: PageTree) -> ApiResult<HashMap<Uuid, u8>> {
     let member = member_perms(pool, user_id, workspace_id).await?.map(|(_, p)| p);
-    let tree: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as("SELECT id, parent_id, private_to FROM pages WHERE workspace_id = $1")
-        .bind(workspace_id)
-        .fetch_all(pool)
-        .await?;
     if is_suspended(pool, user_id).await? {
         return Ok(tree.into_iter().map(|(id, _, _)| (id, level::NONE)).collect());
     }
@@ -765,6 +798,16 @@ pub async fn visible_pages(pool: &PgPool, user: &AuthUser, workspace_id: Uuid, _
 /// (invités, rôles sans création de documents) : la permission la plus proche (la page ou un
 /// ancêtre « sous-pages comprises ») est de niveau modification avec l'option.
 pub async fn subpage_grants(pool: &PgPool, user_id: Uuid, workspace_id: Uuid) -> ApiResult<std::collections::HashSet<Uuid>> {
+    subpage_grants_with_tree(pool, user_id, workspace_id, None).await
+}
+
+/// Comme `subpage_grants`, avec l'arbre deja lu si on l'a (`Some`).
+pub async fn subpage_grants_with_tree(
+    pool: &PgPool,
+    user_id: Uuid,
+    workspace_id: Uuid,
+    tree: Option<&PageTree>,
+) -> ApiResult<std::collections::HashSet<Uuid>> {
     let grants: Vec<(Uuid, String, bool, bool)> = sqlx::query_as(
         "SELECT pp.page_id, pp.role, pp.inherit, pp.allow_subpages FROM page_permissions pp JOIN pages p ON p.id = pp.page_id
          WHERE p.workspace_id = $1 AND pp.user_id = $2",
@@ -779,12 +822,15 @@ pub async fn subpage_grants(pool: &PgPool, user_id: Uuid, workspace_id: Uuid) ->
     }
     let subpages: HashMap<Uuid, bool> = grants.iter().map(|(id, _, _, s)| (*id, *s)).collect();
     let overrides: HashMap<Uuid, (String, bool)> = grants.into_iter().map(|(id, r, i, _)| (id, (r, i))).collect();
-    let parents: HashMap<Uuid, Option<Uuid>> = sqlx::query_as::<_, (Uuid, Option<Uuid>)>("SELECT id, parent_id FROM pages WHERE workspace_id = $1")
-        .bind(workspace_id)
-        .fetch_all(pool)
-        .await?
-        .into_iter()
-        .collect();
+    let parents: HashMap<Uuid, Option<Uuid>> = match tree {
+        Some(t) => t.iter().map(|(id, p, _)| (*id, *p)).collect(),
+        None => sqlx::query_as::<_, (Uuid, Option<Uuid>)>("SELECT id, parent_id FROM pages WHERE workspace_id = $1")
+            .bind(workspace_id)
+            .fetch_all(pool)
+            .await?
+            .into_iter()
+            .collect(),
+    };
     for &id in parents.keys() {
         // Le partage qui s'applique à `id` : le plus proche, puis son origine pour l'option.
         let mut cur = Some(id);

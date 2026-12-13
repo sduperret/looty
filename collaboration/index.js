@@ -108,7 +108,13 @@ const EMPTY_DOC = Buffer.from('0101ecc4b5ab070007010764656661756c740309706172616
  * au plus). La dernière version automatique est mise à jour tant que la session dure,
  * sinon une nouvelle est créée. L'élagage est fait par le backend (revisions.rs).
  */
-async function recordRevision(pageId, state, userId) {
+const REVISION_MIN_MS = 60_000
+const lastRevisionAt = new Map()
+async function recordRevision(pageId, state, userId, { final = false } = {}) {
+  // Au plus une écriture par minute et par document, sauf à la fermeture (l'état final a toujours sa version).
+  const now = Date.now()
+  if (!final && now - (lastRevisionAt.get(pageId) ?? 0) < REVISION_MIN_MS) return
+  lastRevisionAt.set(pageId, now)
   try {
     const updated = await pool.query(
       `UPDATE page_revisions r SET yjs_state = $2, title = p.title, updated_at = NOW()
@@ -163,67 +169,106 @@ function closeSocket(conn) {
 }
 let revalidating = null
 let revalidateAgain = false
-async function revalidate() {
+let revalidateForce = false
+/** Résultats récents (clé identité+document -> { at, status, text }) : 15 s, jamais utilisés après un NOTIFY looty_access. */
+const REVAL_CACHE_MS = 15_000
+const revalCache = new Map()
+async function revalidate(force = false) {
+  if (force) revalidateForce = true
   if (revalidating) { revalidateAgain = true; return revalidating }
   revalidating = (async () => {
-    do {
-      revalidateAgain = false
-      const tasks = []
-      for (const [name, doc] of server.hocuspocus.documents) {
-        for (const conn of doc.getConnections()) {
-          const auth = conn.context?.auth
-          if (!auth) continue
-          tasks.push(async () => {
-            let res
-            try {
-              res = await fetch(accessUrl(name), { headers: auth, signal: AbortSignal.timeout(5_000) })
-            } catch {
-              return // Backend injoignable : on garde la connexion (et le compteur d'échecs), on réessaiera.
-            }
+    try {
+      do {
+        revalidateAgain = false
+        const bypass = revalidateForce
+        revalidateForce = false
+        const now = Date.now()
+        for (const [k, v] of revalCache) if (now - v.at > REVAL_CACHE_MS) revalCache.delete(k)
+        // Une seule requête par couple (identité, document) dans ce tour, résultat partagé.
+        const groups = new Map()
+        for (const [name, doc] of server.hocuspocus.documents) {
+          for (const conn of doc.getConnections()) {
+            const auth = conn.context?.auth
+            if (!auth) continue
+            const key = `${name}\n${auth.authorization || ''}\n${auth.cookie || ''}`
+            let g = groups.get(key)
+            if (!g) groups.set(key, g = { name, auth, conns: [], result: null })
+            g.conns.push(conn)
+          }
+        }
+        const fetchGroup = async (g, key) => {
+          const cached = bypass ? null : revalCache.get(key)
+          if (cached) { g.result = cached; return }
+          try {
+            const res = await fetch(accessUrl(g.name), { headers: g.auth, signal: AbortSignal.timeout(5_000) })
+            const text = await res.text().catch(() => '')
+            g.result = { at: Date.now(), status: res.status, text }
+            // 5xx/429 : panne passagère, jamais mise en cache.
+            if (res.status < 500 && res.status !== 429) revalCache.set(key, g.result)
+          } catch {
+            // Backend injoignable : on garde les connexions (et leurs compteurs d'échecs), on réessaiera.
+          }
+        }
+        const applyGroup = (g) => {
+          const { status, text } = g.result
+          let parsed
+          for (const conn of g.conns) {
             // 5xx, 429… : panne du backend, jamais un retrait de droits.
-            const step = nextRevalidation(revalFailures.get(conn) || 0, res.status)
-            if (step.action === 'keep') return
+            const step = nextRevalidation(revalFailures.get(conn) || 0, status)
+            if (step.action === 'keep') continue
             if (step.action === 'recheck') {
               revalFailures.set(conn, step.failures)
-              console.warn(`revalidation: backend answered ${res.status} for ${name.slice(0, 64)}, rechecking soon`)
-              setTimeout(scheduleRevalidate, 5_000).unref()
-              return
+              console.warn(`revalidation: backend answered ${status} for ${g.name.slice(0, 64)}, rechecking soon`)
+              setTimeout(() => scheduleRevalidate(), 5_000).unref()
+              continue
             }
             revalFailures.delete(conn)
             if (step.action === 'forbid') {
               // Deux refus consécutifs : on ferme le WebSocket entier (et non un simple CLOSE au niveau du
               // document, que le client ignorait en restant « synchronisé »). Le client se reconnecte, repasse
               // par onAuthenticate et affiche lui-même le refus si l'accès est vraiment retiré.
-              const body = await res.text().catch(() => '')
-              console.warn(`revalidation: closing ${name.slice(0, 64)} status=${res.status} body=${body.slice(0, 120).replace(/\s+/g, ' ')}`)
+              console.warn(`revalidation: closing ${g.name.slice(0, 64)} status=${status} body=${text.slice(0, 120).replace(/\s+/g, ' ')}`)
               closeSocket(conn)
-              return
+              continue
             }
-            const access = await res.json().catch(() => null)
+            if (parsed === undefined) { try { parsed = JSON.parse(text) } catch { parsed = null } }
+            const access = parsed
             if (access) {
-              if (applyAccess(conn, access) === 'downgraded') console.log(`revalidation: ${name.slice(0, 64)} is now read-only for a connection`)
+              if (applyAccess(conn, access) === 'downgraded') console.log(`revalidation: ${g.name.slice(0, 64)} is now read-only for a connection`)
               // Réglages d'appel modifiés par l'administrateur : mis à jour en place (l'objet est partagé avec la salle).
               const next = limitsOf(access)
               if (next && conn.context?.limits) Object.assign(conn.context.limits, next)
             }
-          })
+          }
         }
-      }
-      // Parallélisation par lots de 10 requêtes pour éviter la surcharge réseau/CPU
-      for (let i = 0; i < tasks.length; i += 10) {
-        await Promise.allSettled(tasks.slice(i, i + 10).map((t) => t()))
-      }
-    } while (revalidateAgain)
-    revalidating = null
+        // Parallélisation par lots de 10 requêtes pour éviter la surcharge réseau/CPU
+        const entries = [...groups]
+        for (let i = 0; i < entries.length; i += 10) {
+          await Promise.allSettled(entries.slice(i, i + 10).map(async ([key, g]) => {
+            await fetchGroup(g, key)
+            if (g.result) applyGroup(g)
+          }))
+        }
+      } while (revalidateAgain)
+    } finally {
+      revalidating = null
+    }
   })()
   return revalidating
 }
 let revalidateTimer = null
-function scheduleRevalidate() {
+let revalidateTimerForce = false
+/** `force` (NOTIFY looty_access) : ignore le cache de résultats pour qu'un retrait de droits soit appliqué tout de suite. */
+function scheduleRevalidate(force = false) {
   clearTimeout(revalidateTimer)
-  revalidateTimer = setTimeout(() => revalidate().catch((e) => console.error('Access revalidation failed', e.message)), 500)
+  revalidateTimerForce = revalidateTimerForce || force
+  revalidateTimer = setTimeout(() => {
+    const f = revalidateTimerForce
+    revalidateTimerForce = false
+    revalidate(f).catch((e) => console.error('Access revalidation failed', e.message))
+  }, revalidateTimerForce ? 2_000 : 5_000)
 }
-setInterval(scheduleRevalidate, 120_000).unref()
+setInterval(() => scheduleRevalidate(), 300_000).unref()
 
 /**
  * Ping WebSocket toutes les 15 s : le trafic reste bien en dessous du délai d'inactivité des proxys
@@ -301,6 +346,9 @@ const server = new Server({
   port: Number(process.env.PORT || 8082),
   // Ferme les connexions non authentifiées rapidement
   timeout: 30000,
+  // Enregistrement groupé : 3 s après la dernière modification, 20 s au plus (le dernier départ enregistre tout de suite).
+  debounce: 3000,
+  maxDebounce: 20000,
 
   /** Sonde de vie (Docker/Traefik) : répond sans toucher la base. Rejeter sans erreur court-circuite la réponse par défaut. */
   async onRequest({ request, response }) {
@@ -497,13 +545,16 @@ const server = new Server({
       afterUnloadDocument: async ({ documentName }) => {
         failedStores.delete(documentName)
         loadedAt.delete(documentName)
+        lastRevisionAt.delete(documentName)
         resetAt.delete(documentName)
       },
     },
   ],
 })
 
-async function storeDocument({ documentName, state, context, lastContext }) {
+async function storeDocument({ documentName, state, context, lastContext, clientsCount }) {
+  // Dernier client parti : le document va être déchargé, l'état final doit avoir sa version.
+  const isFinal = clientsCount === 0
   if (isCallRoom(documentName)) return
   // Hocuspocus 4 : contexte de la dernière connexion ayant modifié le document.
   const userId = lastContext?.user?.id || context?.user?.id || null
@@ -529,7 +580,7 @@ async function storeDocument({ documentName, state, context, lastContext }) {
       [state, count, pgText(text), sid, userId, pgText(JSON.stringify(outline)), pgText(markdown)],
     ))
     // Versions (historique) : même mécanisme que les pages, l'état des diapositives à la place du texte.
-    await recordRevision(sid, state, userId)
+    await recordRevision(sid, state, userId, { final: isFinal })
     return
   }
   const fid = fileId(documentName)
@@ -551,7 +602,7 @@ async function storeDocument({ documentName, state, context, lastContext }) {
     'UPDATE pages SET yjs_state = $1, updated_at = NOW(), updated_by = COALESCE($3::uuid, updated_by) WHERE id = $2',
     [state, documentName, userId],
   ))
-  await recordRevision(documentName, state, userId)
+  await recordRevision(documentName, state, userId, { final: isFinal })
 }
 
 server.listen()
@@ -559,7 +610,7 @@ server.listen()
 function onNotification(msg) {
   const hp = server.hocuspocus
   if (msg.channel === 'looty_access') {
-    scheduleRevalidate()
+    scheduleRevalidate(true)
     return
   }
   if (msg.channel === 'looty_page_reset') {

@@ -1,5 +1,4 @@
 import { watch } from 'vue'
-import { callState, leave } from '~/composables/useCall'
 
 /**
  * Application Android : signale à la coque native qu'un appel est actif (service au premier plan : l'audio continue
@@ -9,12 +8,15 @@ import { callState, leave } from '~/composables/useCall'
 export default defineNuxtPlugin(() => {
   const native = (window as unknown as { LootyApp?: { postMessage: (m: string) => void } }).LootyApp
   if (!native) return
-  const post = (m: Record<string, unknown>) => native.postMessage(JSON.stringify(m))
-  const video = () => callState.cam
-  watch(
-    () => [callState.status !== 'idle', callState.room?.label ?? '', callState.muted, video()] as const,
-    ([active, title, muted, withVideo]) => post({ type: 'call', active, title, muted, video: withVideo }),
-    { immediate: false },
-  )
-  window.addEventListener('looty:call-hangup', () => { void leave() })
+  // Import différé et non attendu : le module d'appel (yjs) ne retarde pas le démarrage.
+  void import('~/composables/useCall').then(({ callState, leave }) => {
+    const post = (m: Record<string, unknown>) => native.postMessage(JSON.stringify(m))
+    const video = () => callState.cam
+    watch(
+      () => [callState.status !== 'idle', callState.room?.label ?? '', callState.muted, video()] as const,
+      ([active, title, muted, withVideo]) => post({ type: 'call', active, title, muted, video: withVideo }),
+      { immediate: false },
+    )
+    window.addEventListener('looty:call-hangup', () => { void leave() })
+  })
 })

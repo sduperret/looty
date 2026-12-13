@@ -79,7 +79,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var refused by mutableStateOf<List<String>>(emptyList())
     private var network: android.net.ConnectivityManager.NetworkCallback? = null
 
-    private fun markOffline() { if (!offline) offline = true }
+    private fun markOffline() { if (!offline) offline = true; ensureRetry() }
     private fun markOnline() { if (offline) offline = false }
 
     init {
@@ -98,8 +98,30 @@ class AppState(app: Application) : AndroidViewModel(app) {
             override fun onAvailable(network: android.net.Network) { viewModelScope.launch { retryNow() } }
         }
         runCatching { cm.registerDefaultNetworkCallback(network!!) }
-        // Serveur injoignable alors que le réseau est là : nouvel essai toutes les 30 secondes.
-        viewModelScope.launch { while (true) { delay(30_000); if (offline || pendingChanges > 0) retryNow() } }
+        // Serveur injoignable alors que le réseau est là : nouveaux essais espacés (voir ensureRetry).
+        ensureRetry()
+    }
+
+    private var foreground = false
+    private var retryJob: kotlinx.coroutines.Job? = null
+    private var lastRefresh = 0L
+
+    /** L'application passe au premier plan ou en arrière-plan : en arrière-plan, plus aucun essai périodique. */
+    fun setForeground(on: Boolean) { foreground = on; if (on) ensureRetry() else { retryJob?.cancel(); retryJob = null } }
+
+    /** Essais espacés (30 s, doublant jusqu'à 5 min) seulement tant que hors ligne ou modifications en attente, application visible. */
+    private fun ensureRetry() {
+        if (!foreground || retryJob?.isActive == true || !(offline || pendingChanges > 0)) return
+        retryJob = viewModelScope.launch {
+            var wait = 30_000L
+            while (foreground && (offline || pendingChanges > 0)) {
+                delay(wait)
+                if (!foreground) break
+                retryNow()
+                wait = minOf(wait * 2, 300_000L)
+            }
+            retryJob = null
+        }
     }
 
     override fun onCleared() {
@@ -123,6 +145,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
             if (r.offline) markOffline() else if (r.sent) markOnline()
             if (r.refused.isNotEmpty()) refused = refused + r.refused
             pendingChanges = outbox.size()
+            if (pendingChanges > 0) ensureRetry()
             if (r.sent) refreshAll()
         } finally {
             Outbox.replayLock.unlock()
@@ -146,7 +169,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
     /** Met l'écriture en file d'attente (rejouée dans l'ordre par l'application ou la tâche de fond). */
     private fun enqueue(method: String, path: String, body: JsonElement?, label: String) {
         outbox.add(Pending(java.util.UUID.randomUUID().toString(), method, path, body?.toString(), label))
-        pendingChanges = outbox.size()
+        pendingChanges = outbox.size(); ensureRetry()
         OutboxWorker.schedule(getApplication(), instanceId)
     }
 
@@ -259,7 +282,11 @@ class AppState(app: Application) : AndroidViewModel(app) {
         return ok
     }
 
+    /** Retour sur l'application : rechargement seulement si le dernier date de plus d'une minute. */
+    fun refreshIfStale() { if (System.currentTimeMillis() - lastRefresh >= 60_000L) refreshAll() }
+
     fun refreshAll() {
+        lastRefresh = System.currentTimeMillis()
         loadAppearance()
         prefetchDocs()
         loadAccess(); loadMembers(); loadOverview(); loadTasks(); loadPages(); loadDocCommentCounts(); loadInbox(); loadUpcoming(); loadBoards(); loadMailAccounts(); loadAnnouncements()
@@ -430,7 +457,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
         val id = java.util.UUID.randomUUID().toString()
         withContext(Dispatchers.IO) { outbox.files.mkdirs(); java.io.File(outbox.files, id).writeBytes(f.bytes) }
         outbox.add(Pending(id, "UPLOAD", path, buildJsonObject { put("name", f.name); put("mime", f.mime) }.toString(), f.name))
-        pendingChanges = outbox.size()
+        pendingChanges = outbox.size(); ensureRetry()
         OutboxWorker.schedule(getApplication(), instanceId)
     }
 

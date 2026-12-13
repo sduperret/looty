@@ -119,6 +119,12 @@ impl SessionStore for PgSessionStore {
 pub const INACTIVITY_DAYS: i64 = 14;
 /// La session n'est prolongée qu'au plus une fois par heure.
 const SLIDE_AFTER: time::Duration = time::Duration::hours(1);
+const SLIDE_MEMO: std::time::Duration = std::time::Duration::from_secs(300);
+
+fn slide_seen() -> &'static dashmap::DashMap<String, std::time::Instant> {
+    static S: std::sync::OnceLock<dashmap::DashMap<String, std::time::Instant>> = std::sync::OnceLock::new();
+    S.get_or_init(dashmap::DashMap::new)
+}
 
 impl PgSessionStore {
     /// Repousse l'expiration de la session `id` à `new_expiry`, si elle est encore valide et que son expiration
@@ -164,6 +170,19 @@ pub async fn slide(
     if !matches!(session.get::<uuid::Uuid>(crate::access::SESSION_USER_KEY).await, Ok(Some(_))) {
         return res;
     }
+    // Evite un aller-retour SQL par requete : une session verifiee il y a moins de 5 min n'est pas re-testee
+    // (le UPDATE ne prolonge de toute facon qu'au plus une fois par heure ; 5 min << 14 jours d'inactivite).
+    let key = id.to_string();
+    let seen = slide_seen();
+    if let Some(t) = seen.get(&key).filter(|_| !cfg!(test)) {
+        if t.elapsed() < SLIDE_MEMO {
+            return res;
+        }
+    }
+    if seen.len() > 20_000 {
+        seen.retain(|_, t| t.elapsed() < SLIDE_MEMO);
+    }
+    seen.insert(key, std::time::Instant::now());
     let max_age = time::Duration::days(INACTIVITY_DAYS);
     let now = OffsetDateTime::now_utc();
     match s.store.slide(&id, now + max_age, now + max_age - SLIDE_AFTER).await {

@@ -98,12 +98,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        state.setForeground(true)
         // Retour d'un écran web : les données ont pu changer.
         if (state.session is Session.Ready) {
-            state.refreshAll()
+            state.refreshIfStale()
             // Modifications faites hors ligne : envoyées dès le retour dans l'application.
             state.viewModelScope.launch { state.drain() }
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        state.setForeground(false)
     }
 
     private fun linkAction(intent: Intent?): InstanceLinks.LinkAction? =

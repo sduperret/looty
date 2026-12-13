@@ -721,6 +721,7 @@ async fn poll_one(state: &AppState, ws: Uuid, user_id: Uuid, notify: bool) -> Ap
 }
 
 pub fn start_poll_loop(state: AppState) {
+    use futures::StreamExt;
     let every = std::env::var("MOODLE_POLL_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(300u64).max(10);
     tokio::spawn(async move {
         loop {
@@ -730,12 +731,18 @@ pub fn start_poll_loop(state: AppState) {
                 .await
                 .unwrap_or_default();
             crate::bg::tick("moodle poll");
-            for (ws, user) in rows {
-                let polled = crate::bg::guard_result("moodle poll", async { tokio::time::timeout(Duration::from_secs(60), poll_one(&state, ws, user, true)).await.unwrap_or(Err(ApiError::bad_request("moodle_timeout"))) }).await;
-                if let Some(Err(e)) = polled {
-                    tracing::debug!("moodle {ws}/{user}: {e:?}");
-                }
-            }
+            // Au plus 4 sondages en parallele (chaque connexion garde son delai de 60 s).
+            futures::stream::iter(rows)
+                .for_each_concurrent(4, |(ws, user)| {
+                    let state = &state;
+                    async move {
+                        let polled = crate::bg::guard_result("moodle poll", async { tokio::time::timeout(Duration::from_secs(60), poll_one(&state, ws, user, true)).await.unwrap_or(Err(ApiError::bad_request("moodle_timeout"))) }).await;
+                        if let Some(Err(e)) = polled {
+                            tracing::debug!("moodle {ws}/{user}: {e:?}");
+                        }
+                    }
+                })
+                .await;
         }
     });
 }

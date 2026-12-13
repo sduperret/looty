@@ -96,6 +96,7 @@ use axum::{
 };
 use std::net::SocketAddr;
 use time::Duration;
+use tower_http::compression::{predicate::{DefaultPredicate, NotForContentType, Predicate}, CompressionLayer, CompressionLevel};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_sessions::{Expiry, SessionManagerLayer};
 
@@ -273,11 +274,29 @@ fn app(state: state::AppState) -> Router {
         .nest("/trash", trash::routes())
         .nest("/boards", board::routes());
 
+    // Compression des seules reponses /api (JSON, texte) : ni /uploads, ni DAV. Exclus : flux SSE, images,
+    // archives et binaires deja compresses, et tout ce qui n'est pas un 200 (upgrade WebSocket 101, 206...).
+    let compression = CompressionLayer::new()
+        .quality(CompressionLevel::Fastest)
+        .compress_when(
+            DefaultPredicate::new()
+                .and(NotForContentType::const_new("application/zip"))
+                .and(NotForContentType::const_new("application/gzip"))
+                .and(NotForContentType::const_new("application/x-gzip"))
+                .and(NotForContentType::const_new("application/octet-stream"))
+                .and(NotForContentType::const_new("application/pdf"))
+                .and(NotForContentType::const_new("video/"))
+                .and(NotForContentType::const_new("audio/"))
+                .and(|status: axum::http::StatusCode, _: axum::http::Version, _: &axum::http::HeaderMap, _: &axum::http::Extensions| {
+                    status == axum::http::StatusCode::OK
+                }),
+        );
+
     Router::new()
         .route("/uploads/{name}", get(upload::serve_upload))
         .merge(projects::public_routes())
         .route("/metrics", get(status::metrics))
-        .nest("/api", api)
+        .nest("/api", api.layer(compression))
         .merge(dav::routes())
         .layer(axum::middleware::from_fn_with_state(state.clone(), token_guard::guard))
         .layer(axum::middleware::from_fn_with_state(state.clone(), demo_mode::guard))

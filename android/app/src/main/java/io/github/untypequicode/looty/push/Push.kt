@@ -83,11 +83,15 @@ object Push {
         PushStore.setMode(ctx, PushMode.POLLING, inst)
         PushStore.setError(ctx, null, inst)
         PushStore.setLastPoll(ctx, System.currentTimeMillis(), inst)
+        schedulePolling(ctx, inst, ExistingPeriodicWorkPolicy.UPDATE)
+    }
+
+    private fun schedulePolling(ctx: Context, inst: String, policy: ExistingPeriodicWorkPolicy) {
         val req = PeriodicWorkRequestBuilder<PollWorker>(15, TimeUnit.MINUTES)
             .setInputData(androidx.work.workDataOf("instance" to inst))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
-        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(pollWork(inst), ExistingPeriodicWorkPolicy.UPDATE, req)
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(pollWork(inst), policy, req)
     }
 
     private fun stopPolling(ctx: Context, inst: String) {
@@ -116,7 +120,8 @@ object Push {
     /** Remet en place la vérification périodique après un redémarrage de l'application. */
     fun restore(ctx: Context) {
         for (i in Instances.all(ctx)) when (PushStore.mode(ctx, i.id)) {
-            PushMode.POLLING -> enablePolling(ctx, i.id)
+            // Déjà en place : KEEP évite de tout reprogrammer (et de refaire les appels réseau) à chaque démarrage.
+            PushMode.POLLING -> schedulePolling(ctx, i.id, ExistingPeriodicWorkPolicy.KEEP)
             // UnifiedPush actif : la vérification périodique est inutile (économie de batterie et de réseau).
             PushMode.UNIFIED_PUSH -> stopPolling(ctx, i.id)
             PushMode.OFF -> {}

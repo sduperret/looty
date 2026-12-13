@@ -1,0 +1,3 @@
+• The app starts faster and no longer reloads everything each time you come back to it.
+• Unchanged files are revalidated instead of downloaded again, through a shared network cache.
+• Widget refreshes run only when a widget is placed, and background tasks wait for enough battery.

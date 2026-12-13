@@ -1,6 +1,6 @@
 [package]
 name = "looty-desktop"
-version = "0.9.0"
+version = "0.10.0"
 description = "Looty desktop app"
 edition = "2021"
 license = "GPL-3.0-only"
@@ -19,8 +19,8 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-opener = "2"
 axum = { version = "0.8", features = ["ws"] }
-tokio = { version = "1", features = ["full"] }
-reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "stream", "cookies", "json"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "net", "process", "sync", "time"] }
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "stream", "cookies", "json", "gzip", "brotli", "deflate", "zstd"] }
 reqwest_cookie_store = "0.10"
 cookie_store = "0.22"
 tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
@@ -69,3 +69,4 @@ rfd = { version = "0.17", default-features = false }
 lto = "thin"
 strip = true
 opt-level = "s"
+codegen-units = 1

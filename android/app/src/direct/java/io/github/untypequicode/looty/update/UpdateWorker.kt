@@ -32,7 +32,7 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         fun schedule(ctx: Context) {
             val wm = WorkManager.getInstance(ctx)
             if (!ctx.getSharedPreferences("looty", 0).getBoolean("autoUpdateCheck", true)) { wm.cancelUniqueWork("looty-update"); return }
-            val req = PeriodicWorkRequestBuilder<UpdateWorker>(24, TimeUnit.HOURS).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+            val req = PeriodicWorkRequestBuilder<UpdateWorker>(24, TimeUnit.HOURS).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()).build()
             wm.enqueueUniquePeriodicWork("looty-update", ExistingPeriodicWorkPolicy.KEEP, req)
         }
     }

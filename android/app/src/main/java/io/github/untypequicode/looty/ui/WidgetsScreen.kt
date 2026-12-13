@@ -50,7 +50,7 @@ fun WidgetsScreen(onBack: () -> Unit) {
         val colors = MaterialTheme.colorScheme
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Text(stringResource(R.string.widgets_hint), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp)) }
-            items(ENTRIES) { w ->
+            items(ENTRIES, key = { it.receiver.name }) { w ->
                 LootySurface(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Image(

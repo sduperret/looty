@@ -10,7 +10,7 @@ const { t } = useI18n()
 const all = shallowRef<Record<string, unknown>>({})
 const q = ref('')
 watch(open, async (o) => {
-  if (o && !Object.keys(all.value).length) all.value = ((await import('lucide-vue-next')) as { icons?: Record<string, unknown> }).icons ?? {}
+  if (o && !Object.keys(all.value).length) all.value = ((await import('./lucideSet')) as { icons?: Record<string, unknown> }).icons ?? {}
 }, { immediate: true })
 const words = (n: string) => n.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
 const names = computed(() => {
