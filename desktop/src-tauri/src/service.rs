@@ -71,7 +71,7 @@ pub struct Service {
     update_checked: Mutex<Option<std::time::Instant>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Workspace {
     id: String,
     name: String,
@@ -174,58 +174,104 @@ impl Service {
         serde_json::from_value(v["workspaces"].clone()).ok()
     }
 
+    /// Intervalle de la vérification lente (le temps réel passe par les WebSockets) :
+    /// 5 minutes, 15 quand la fenêtre est masquée ou en arrière-plan.
+    fn slow_interval(&self) -> Duration {
+        Duration::from_secs(if (self.ui.window_focused)() { 5 * 60 } else { 15 * 60 })
+    }
+
     async fn run(self: Arc<Self>) {
         let mut listeners: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
         let mut server_key = String::new();
+        // État de la dernière vérification complète : (connecté, espaces).
+        let mut cached: Option<(bool, Vec<Workspace>)> = None;
+        let mut last_full: Option<std::time::Instant> = None;
+        let mut last_prefs: Option<std::time::Instant> = None;
+        let mut was_online = true;
         loop {
-            let me = self.get_json("/api/auth/me").await;
-            // Serveur injoignable : on garde le dernier état (barre système hors ligne).
-            if me.is_none() {
-                tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(30)) => {}
-                    _ = self.refresh.notified() => {}
-                }
-                continue;
-            }
-            let logged_in = me.as_ref().is_some_and(|m| m["authenticated"] == true);
-            let key = self.proxy.server().map(|s| s.to_string()).unwrap_or_default();
-            // Serveur changé ou déconnexion : on ferme les connexions temps réel.
-            if key != server_key || !logged_in {
-                for (_, h) in listeners.drain() {
-                    h.abort();
-                }
-                server_key = key;
-            }
-            if logged_in {
-                self.load_prefs().await;
-                if let Some(ws) = self.workspaces().await {
-                    let ids: HashSet<String> = ws.iter().map(|w| w.id.clone()).collect();
-                    listeners.retain(|id, h| {
-                        let keep = ids.contains(id) && !h.is_finished();
-                        if !keep {
-                            h.abort();
-                        }
-                        keep
-                    });
-                    for w in &ws {
-                        if !listeners.contains_key(&w.id) {
-                            let s = self.clone();
-                            let id = w.id.clone();
-                            listeners.insert(id.clone(), tokio::spawn(async move { s.listen(id).await }));
-                        }
+            let online = self.proxy.offline.is_online();
+            // Vérification complète (session, espaces, connexions temps réel) : lente. Sinon, un
+            // événement ou une action ne rafraîchit que la barre système.
+            let full = cached.as_ref().is_none_or(|(logged_in, _)| !*logged_in)
+                || last_full.is_none_or(|t| t.elapsed() >= self.slow_interval())
+                || online != was_online;
+            was_online = online;
+            if !full {
+                // Session fermée dans la fenêtre (déconnexion, expiration) : vérification complète tout de suite.
+                if let Some(me) = self.get_json("/api/auth/me").await {
+                    if me["authenticated"] != true {
+                        cached = None;
+                        continue;
                     }
-                    let state = self.tray_state(&ws).await;
+                }
+                if let Some((true, ws)) = &cached {
+                    let state = self.tray_state(ws).await;
                     (self.ui.tray)(state);
-                    if let Some(first) = ws.first() {
-                        self.check_update(&first.id).await;
-                    }
                 }
             } else {
-                (self.ui.tray)(TrayState::default());
+                let me = self.get_json("/api/auth/me").await;
+                // Serveur injoignable : on garde le dernier état (barre système hors ligne).
+                if me.is_none() {
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_secs(30)) => {}
+                        _ = self.refresh.notified() => {}
+                    }
+                    continue;
+                }
+                last_full = Some(std::time::Instant::now());
+                let logged_in = me.as_ref().is_some_and(|m| m["authenticated"] == true);
+                let key = self.proxy.server().map(|s| s.to_string()).unwrap_or_default();
+                // Serveur changé ou déconnexion : on ferme les connexions temps réel.
+                if key != server_key || !logged_in {
+                    for (_, h) in listeners.drain() {
+                        h.abort();
+                    }
+                    server_key = key;
+                    last_prefs = None;
+                }
+                if logged_in {
+                    // Préférences push : rarement modifiées, rechargées au plus toutes les 30 minutes.
+                    if last_prefs.is_none_or(|t| t.elapsed() >= Duration::from_secs(30 * 60)) {
+                        self.load_prefs().await;
+                        last_prefs = Some(std::time::Instant::now());
+                    }
+                    if let Some(ws) = self.workspaces().await {
+                        let ids: HashSet<String> = ws.iter().map(|w| w.id.clone()).collect();
+                        listeners.retain(|id, h| {
+                            let keep = ids.contains(id) && !h.is_finished();
+                            if !keep {
+                                h.abort();
+                            }
+                            keep
+                        });
+                        for w in &ws {
+                            if !listeners.contains_key(&w.id) {
+                                let s = self.clone();
+                                let id = w.id.clone();
+                                listeners.insert(id.clone(), tokio::spawn(async move { s.listen(id).await }));
+                            }
+                        }
+                        let state = self.tray_state(&ws).await;
+                        (self.ui.tray)(state);
+                        if let Some(first) = ws.first() {
+                            self.check_update(&first.id).await;
+                        }
+                        cached = Some((true, ws));
+                    } else {
+                        // Liste des espaces indisponible : on garde la précédente, nouvel essai dans 30 s.
+                        last_full = None;
+                    }
+                } else {
+                    (self.ui.tray)(TrayState::default());
+                    cached = Some((false, Vec::new()));
+                }
             }
-            // Toutes les minutes, ou plus tôt après un événement / une action.
+            // Un événement temps réel ou une action (anti-rebond de 800 ms), sinon la vérification lente.
+            // Hors session, on revérifie chaque minute pour voir une connexion faite dans la fenêtre.
+            let slow = if matches!(cached, Some((true, _))) { self.slow_interval() } else { Duration::from_secs(60) };
+            let wait = last_full.map(|t| slow.saturating_sub(t.elapsed())).unwrap_or(Duration::from_secs(30)).max(Duration::from_secs(1));
             tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(60)) => {}
+                _ = tokio::time::sleep(wait) => {}
                 _ = self.refresh.notified() => { tokio::time::sleep(Duration::from_millis(800)).await; }
             }
         }
@@ -274,6 +320,8 @@ impl Service {
             match self.connect(&server, &workspace_id).await {
                 Ok(mut ws) => {
                     backoff = 2;
+                    // (Re)connexion : rattrape les événements manqués pendant la coupure.
+                    self.refresh_soon();
                     while let Some(Ok(msg)) = ws.next().await {
                         if let tokio_tungstenite::tungstenite::Message::Text(t) = msg {
                             if let Ok(ev) = serde_json::from_str::<serde_json::Value>(&t) {

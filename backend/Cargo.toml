@@ -1,13 +1,13 @@
 [package]
 name = "backend"
-version = "0.98.0"
+version = "0.99.0"
 edition = "2021"
 license = "GPL-3.0-only"
 
 [dependencies]
 libc = "0.2"
 axum = { version = "0.8", features = ["ws", "multipart"] }
-tower-http = { version = "0.7", features = ["fs", "cors", "set-header"] }
+tower-http = { version = "0.7", features = ["fs", "cors", "set-header", "compression-gzip", "compression-br"] }
 futures = "0.3"
 tokio = { version = "1.0", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -69,3 +69,8 @@ debug = false
 opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

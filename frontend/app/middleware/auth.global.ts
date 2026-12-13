@@ -3,6 +3,9 @@ import { ME_KEY, fetchMe } from '~/composables/useAuth'
 import { setLocale } from '~/composables/useI18n'
 import { setTheme } from '~/composables/useTheme'
 import { checkSetup } from '~/composables/useSetup'
+import { wsKeys } from '~/composables/useWorkspace'
+import { api } from '~/composables/api'
+import type { Workspace, Page } from '~/types'
 
 const PUBLIC_PREFIXES = ['/login', '/public/']
 let prefsApplied = false
@@ -10,6 +13,12 @@ let prefsApplied = false
 export default defineNuxtRouteMiddleware(async (to) => {
   const isPublic = PUBLIC_PREFIXES.some((p) => to.path.startsWith(p))
   const qc = useNuxtApp().$queryClient as QueryClient
+  // Requêtes lancées en parallèle de « me » (mêmes clés que useWorkspace, erreurs ignorées : la requête réelle reprend à l'affichage).
+  const ws = typeof to.params.ws === 'string' ? to.params.ws : ''
+  if (ws && !isPublic) {
+    void qc.prefetchQuery({ queryKey: wsKeys.one(ws), queryFn: () => api<Workspace>(`/api/workspaces/${ws}`, { silent: true }) })
+    void qc.prefetchQuery({ queryKey: wsKeys.pages(ws), queryFn: () => api<Page[]>(`/api/workspaces/${ws}/pages`, { silent: true }) })
+  }
   let me
   try {
     me = await qc.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 5 * 60_000 })

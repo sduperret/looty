@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Cache
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -19,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.MultipartBody
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
 import java.util.concurrent.TimeUnit
 import okio.source
 
@@ -46,17 +48,14 @@ private object WebViewCookies : CookieJar {
 class Api(private val ctx: Context, val instanceId: String = Instances.activeId(ctx)) {
     val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
 
-    private val client = OkHttpClient.Builder()
-        .cookieJar(WebViewCookies)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .addInterceptor { chain ->
-            chain.proceed(chain.request().newBuilder().header("User-Agent", "LootyAndroid/${BuildConfig.VERSION_NAME} (native)").build())
-        }
-        .build()
+    // Client de base partagé par toutes les instances d'Api (pool de connexions et dispatcher communs).
+    private val client: OkHttpClient get() = base
 
-    /** Client sans suivi des redirections (la WebView doit les voir) pour le cache web hors ligne. */
-    val rawClient: OkHttpClient by lazy { client.newBuilder().followRedirects(false).followSslRedirects(false).build() }
+    /**
+     * Client sans suivi des redirections (la WebView doit les voir) pour le cache web hors ligne,
+     * avec un cache HTTP disque (revalidation ETag / Last-Modified) partagé par tout le processus.
+     */
+    val rawClient: OkHttpClient get() = rawShared(ctx.applicationContext)
 
     val server: String get() = Instances.origin(ctx, instanceId) ?: throw ApiException(0, "no_server")
 
@@ -164,4 +163,22 @@ class Api(private val ctx: Context, val instanceId: String = Instances.activeId(
     suspend inline fun <reified T> get(path: String): T = json.decodeFromString(raw("GET", path))
     suspend inline fun <reified T> post(path: String, body: JsonElement? = null): T = json.decodeFromString(raw("POST", path, body?.toString()).ifBlank { "null" })
     suspend fun send(method: String, path: String, body: JsonElement? = null) { raw(method, path, body?.toString()) }
+
+    companion object {
+        private val base: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .cookieJar(WebViewCookies)
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .addInterceptor { chain ->
+                    chain.proceed(chain.request().newBuilder().header("User-Agent", "LootyAndroid/${BuildConfig.VERSION_NAME} (native)").build())
+                }
+                .build()
+        }
+        @Volatile private var raw: OkHttpClient? = null
+        private fun rawShared(app: Context): OkHttpClient = raw ?: synchronized(this) {
+            raw ?: base.newBuilder().followRedirects(false).followSslRedirects(false)
+                .cache(Cache(File(app.cacheDir, "http"), 25L * 1024 * 1024)).build().also { raw = it }
+        }
+    }
 }

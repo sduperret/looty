@@ -108,9 +108,9 @@ async fn list_workspaces(State(pool): State<PgPool>, user: AuthUser) -> ApiResul
          -- Espaces où l'on est seulement invité (pages partagées avec soi).
          SELECT w.id, w.name, 'guest'::varchar, w.created_at, w.updated_at, w.calendar_color, false, w.theme, w.accent
          FROM workspaces w
-         WHERE NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = w.id AND m.user_id = $1)
-           AND EXISTS (SELECT 1 FROM page_permissions pp JOIN pages p ON p.id = pp.page_id
-                       WHERE p.workspace_id = w.id AND pp.user_id = $2 AND pp.role NOT IN ('deny', 'blocked'))
+         WHERE w.id IN (SELECT p.workspace_id FROM page_permissions pp JOIN pages p ON p.id = pp.page_id
+                        WHERE pp.user_id = $2 AND pp.role NOT IN ('deny', 'blocked'))
+           AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = w.id AND m.user_id = $1)
          ORDER BY created_at ASC",
     )
     .bind(user.id.to_string())

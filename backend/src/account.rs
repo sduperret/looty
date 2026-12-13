@@ -673,6 +673,7 @@ pub async fn erase_user(pool: &sqlx::PgPool, id: Uuid) -> ApiResult<()> {
     sqlx::query("UPDATE pages_all SET created_by = $2 WHERE created_by = $1").bind(id).bind(Uuid::nil()).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM users WHERE id = $1").bind(id).execute(&mut *tx).await?;
     tx.commit().await?;
+    crate::access::evict_user(id);
 
     let _ = sqlx::query("SELECT pg_notify('looty_access', '')").execute(pool).await;
     for n in names {

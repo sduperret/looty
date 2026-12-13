@@ -38,6 +38,9 @@ pub struct Proxy {
     pub config: RwLock<Config>,
     pub jar: Jar,
     client: reqwest::Client,
+    /// Même client avec délai de lecture (30 s sans octet reçu) : GET ordinaires du relais. Les flux
+    /// longs (SSE de l'IA…) et les requêtes lentes passent par `client`, sans délai de lecture.
+    client_read: reqwest::Client,
     /// Connexion SSO en cours (jusqu'à cette échéance) : la fenêtre peut parcourir toute
     /// la chaîne de fournisseurs (ex. Zitadel → GitHub → Zitadel) sans en sortir.
     sign_in: Mutex<Option<Instant>>,
@@ -141,19 +144,30 @@ pub async fn start(mut config: Config, jar: Jar) -> std::io::Result<Shared> {
         let _ = config.save();
     }
     let secret: [u8; 32] = rand::random();
-    let client = reqwest::Client::builder()
-        .cookie_provider(jar.clone())
-        .redirect(reqwest::redirect::Policy::none())
-        .user_agent(concat!("Looty-Desktop/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(std::time::Duration::from_secs(5))
-        .build()
-        .expect("http client");
+    // Pas d'accept-encoding transmis par la fenêtre : reqwest négocie (gzip, brotli, deflate, zstd) et décode.
+    let build = |read_timeout: Option<Duration>| {
+        let mut b = reqwest::Client::builder()
+            .cookie_provider(jar.clone())
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(concat!("Looty-Desktop/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(5))
+            .tcp_keepalive(Duration::from_secs(60))
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true);
+        if let Some(t) = read_timeout {
+            b = b.read_timeout(t);
+        }
+        b.build().expect("http client")
+    };
+    let client = build(None);
+    let client_read = build(Some(Duration::from_secs(30)));
     let proxy = Arc::new(Proxy {
         port,
         secret: hex::encode(secret),
         config: RwLock::new(config),
         jar,
         client,
+        client_read,
         sign_in: Mutex::new(None),
         sso: Mutex::new(None),
         desktop_sso: Mutex::new(None),
@@ -162,14 +176,26 @@ pub async fn start(mut config: Config, jar: Jar) -> std::io::Result<Shared> {
         initial_path: Mutex::new(None),
     });
     proxy.offline.use_server(proxy.server().as_ref());
-    // Retour du serveur : vérification toutes les 5 s hors ligne, puis synchronisation.
+    // Élagage du cache (entrées anciennes, taille maximale) hors du chemin de démarrage.
+    let pruner = proxy.clone();
+    std::thread::spawn(move || pruner.offline.prune());
+    // Retour du serveur : vérification seulement hors ligne (5, 10, 30 puis 60 s), puis synchronisation.
+    // En ligne sans file d'attente, la tâche dort jusqu'à un changement d'état (passage hors ligne,
+    // modification mise en file d'attente) : le basculement hors ligne vient des requêtes en échec.
     let watcher = proxy.clone();
     tokio::spawn(async move {
+        const BACKOFF: [u64; 4] = [5, 10, 30, 60];
+        let mut step = 0usize;
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            if watcher.offline.is_online() && watcher.offline.pending() == 0 {
+                step = 0;
+                watcher.offline.wake.notified().await;
+                continue;
+            }
+            tokio::time::sleep(Duration::from_secs(BACKOFF[step.min(BACKOFF.len() - 1)])).await;
             let Some(server) = watcher.server() else { continue };
             if !watcher.offline.is_online() {
-                let up = match watcher.client.get(format!("{}/api/health", server.origin().ascii_serialization())).timeout(std::time::Duration::from_secs(4)).send().await {
+                let up = match watcher.client.get(format!("{}/api/health", server.origin().ascii_serialization())).timeout(Duration::from_secs(4)).send().await {
                     Ok(r) if r.status().is_success() => true,
                     Ok(r) => {
                         tracing::debug!("health check failed: status {}", r.status());
@@ -183,6 +209,9 @@ pub async fn start(mut config: Config, jar: Jar) -> std::io::Result<Shared> {
                 if up {
                     tracing::warn!("health check succeeded: back online");
                     watcher.offline.set_online(true);
+                    step = 0;
+                } else {
+                    step += 1;
                 }
             }
             if watcher.offline.is_online() && watcher.offline.pending() > 0 {
@@ -192,6 +221,12 @@ pub async fn start(mut config: Config, jar: Jar) -> std::io::Result<Shared> {
                 let sent = before - watcher.offline.pending();
                 if let (Ok(refused), Some(h)) = (res, watcher.hooks.get()) {
                     (h.synced)(sent - refused, refused);
+                }
+                // File non vidée (rejeu interrompu) : nouvel essai avec attente progressive.
+                if watcher.offline.pending() > 0 {
+                    step += 1;
+                } else {
+                    step = 0;
                 }
             }
         }
@@ -281,6 +316,12 @@ async fn handle(State(p): State<Shared>, req: Request) -> Response {
     let path_q = req.uri().path_and_query().map(|pq| pq.as_str().to_string()).unwrap_or_else(|| path.clone());
     let wants_html = req.headers().get(header::ACCEPT).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("text/html"));
     let cacheable = method == Method::GET && crate::offline::cacheable(&path);
+    // Ressources statiques hachées (immuables) : copie locale d'abord, serveur seulement en cas d'absence.
+    if method == Method::GET && path.starts_with("/_nuxt/") {
+        if let Some(r) = immutable_hit(&p, &path_q).await {
+            return r;
+        }
+    }
     if p.offline.is_online() || !cacheable {
         match proxy_http(&p, &server, req).await {
             // Serveur derrière un relais (Traefik…) mais injoignable : 502/503/504.
@@ -319,6 +360,28 @@ fn mark_desktop(html: &[u8]) -> Vec<u8> {
         Some(i) => format!("{}<meta name=\"looty-desktop\" content=\"{}\">{}", &s[..i + 6], env!("CARGO_PKG_VERSION"), &s[i + 6..]).into_bytes(),
         None => html.to_vec(),
     }
+}
+
+/// Ressource `/_nuxt/` (nom haché, donc immuable) déjà en copie locale : servie sans réseau.
+/// Jamais de HTML (page de repli du serveur pour un fichier absent).
+async fn immutable_hit(p: &Shared, path_q: &str) -> Option<Response> {
+    // Manifestes de build de Nuxt (builds/latest.json, builds/meta/…) : noms fixes, jamais servis depuis le cache.
+    if path_q.starts_with("/_nuxt/builds/") {
+        return None;
+    }
+    let p2 = p.clone();
+    let key = path_q.to_string();
+    let (ct, body) = tokio::task::spawn_blocking(move || p2.offline.load(&key)).await.ok().flatten()?;
+    if ct.starts_with("text/html") {
+        return None;
+    }
+    Response::builder()
+        .status(200)
+        .header(header::CONTENT_TYPE, ct)
+        .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
+        .header(header::CONTENT_LENGTH, body.len())
+        .body(Body::from(body))
+        .ok()
 }
 
 /// Lecture hors ligne depuis la copie locale.
@@ -700,10 +763,14 @@ async fn proxy_http(p: &Shared, server: &Url, req: Request) -> Result<Response, 
     let origin = server.origin().ascii_serialization();
     let local = p.local_origin();
 
-    let mut out = p.client.request(parts.method.clone(), &target);
+    // GET ordinaire : délai de lecture ; flux (SSE) et autres méthodes : sans délai de lecture.
+    let sse = parts.headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("text/event-stream"));
+    let client = if parts.method == Method::GET && !sse && !parts.uri.path().starts_with("/api/ai/") { &p.client_read } else { &p.client };
+    let mut out = client.request(parts.method.clone(), &target);
     for (k, v) in parts.headers.iter() {
         let name = k.as_str();
-        if hop(name) {
+        // Encodage négocié par reqwest (réponse décodée), pas par la fenêtre.
+        if hop(name) || name == "accept-encoding" {
             continue;
         }
         // Origine et référent vus par le serveur : les siens.
@@ -758,17 +825,56 @@ async fn proxy_http(p: &Shared, server: &Url, req: Request) -> Result<Response, 
     // Copie locale pour la lecture hors ligne (réponses GET réussies, 30 Mo max).
     let ct = res.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
     let small = res.content_length().is_none_or(|l| l <= 30 * 1024 * 1024);
-    if parts.method == Method::GET && status == reqwest::StatusCode::OK && small && crate::offline::cacheable(parts.uri.path()) {
+    let key = parts.uri.path_and_query().map(|pq| pq.as_str()).unwrap_or("/").to_string();
+    let is_html = ct.starts_with("text/html");
+    // Un fichier `/_nuxt/` absent renvoie parfois la page HTML : jamais mémorisé sous ce nom.
+    let keep = parts.method == Method::GET
+        && status == reqwest::StatusCode::OK
+        && small
+        && crate::offline::cacheable(parts.uri.path())
+        && !(is_html && parts.uri.path().starts_with("/_nuxt/"));
+    if keep && is_html {
+        // HTML : tamponné (la balise de l'application est injectée), écriture disque en arrière-plan.
         let bytes = res.bytes().await?;
-        let key = parts.uri.path_and_query().map(|pq| pq.as_str()).unwrap_or("/");
-        p.offline.store(key, &ct, &bytes);
-        let body = if ct.starts_with("text/html") {
-            p.offline.store("__shell__", &ct, &bytes);
-            mark_desktop(&bytes)
-        } else {
-            bytes.to_vec()
-        };
+        let body = mark_desktop(&bytes);
+        let p2 = p.clone();
+        tokio::task::spawn_blocking(move || {
+            p2.offline.store(&key, &ct, &bytes);
+            p2.offline.store("__shell__", &ct, &bytes);
+        });
         return Ok(builder.header(header::CONTENT_LENGTH, body.len()).body(Body::from(body)).unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response()));
+    }
+    if keep {
+        // Le corps part vers la fenêtre au fil de l'eau ; une copie est gardée puis écrite sur le
+        // disque (hors du chemin de la requête) seulement si le flux va à son terme.
+        if let Some(l) = res.content_length() {
+            builder = builder.header(header::CONTENT_LENGTH, l);
+        }
+        let buf: Arc<Mutex<Option<Vec<u8>>>> = Arc::new(Mutex::new(Some(Vec::new())));
+        let tee = buf.clone();
+        let stream = res.bytes_stream().map(move |chunk| {
+            if let Ok(c) = &chunk {
+                let mut g = tee.lock().unwrap();
+                if let Some(v) = g.as_mut() {
+                    if v.len() + c.len() > 30 * 1024 * 1024 {
+                        *g = None;
+                    } else {
+                        v.extend_from_slice(c);
+                    }
+                }
+            } else {
+                *tee.lock().unwrap() = None;
+            }
+            chunk
+        });
+        let p2 = p.clone();
+        let done = futures_util::stream::once(async move {
+            if let Some(v) = buf.lock().unwrap().take() {
+                tokio::task::spawn_blocking(move || p2.offline.store(&key, &ct, &v));
+            }
+        })
+        .filter_map(|_| async { None::<Result<Bytes, reqwest::Error>> });
+        return Ok(builder.body(Body::from_stream(stream.chain(done))).unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response()));
     }
     let stream = res.bytes_stream();
     Ok(builder.body(Body::from_stream(stream)).unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response()))

@@ -1,1 +1,0 @@
-• Presentations now show in the pages list with their own icon and open in the slide editor; a New presentation button creates one.

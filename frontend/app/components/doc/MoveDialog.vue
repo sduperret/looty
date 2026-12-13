@@ -21,7 +21,7 @@ const target = ref('')
 const parent = ref<string | null>(null)
 const parentOpen = ref(false)
 const busy = ref(false)
-watch(moveRequest, () => { target.value = ''; parent.value = null })
+watch(moveRequest, () => { target.value = ''; parent.value = null }, { immediate: true })
 
 /** Espaces où l'on peut créer des documents : l'espace perso en tête. */
 const spaces = computed(() => {

@@ -1,0 +1,3 @@
+• L’application démarre plus vite et ne recharge plus tout à chaque retour.
+• Les fichiers inchangés sont revalidés au lieu d’être téléchargés à nouveau, grâce à un cache réseau partagé.
+• Les widgets ne se rafraîchissent que s’il y en a un d’installé, et les tâches de fond attendent assez de batterie.

@@ -14,9 +14,11 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime};
 use url::Url;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -39,6 +41,26 @@ pub struct Offline {
     syncing: AtomicBool,
     outbox: Mutex<Vec<Queued>>,
     failed: Mutex<Vec<Failed>>,
+    /// Index en mémoire des clés en cache (construit à la première demande, tenu à jour par `store`).
+    index: Mutex<Option<BTreeSet<String>>>,
+    /// Dernière écriture par clé (taille, empreinte, instant) : évite de réécrire un contenu identique.
+    stamps: Mutex<HashMap<String, (usize, u64, Instant)>>,
+    /// Réveille la surveillance du serveur (passage hors ligne, file d'attente non vide).
+    pub wake: tokio::sync::Notify,
+}
+
+/// Un contenu inchangé n'est réécrit qu'au bout de ce délai (garde la date pour l'élagage).
+const REFRESH_AFTER: Duration = Duration::from_secs(12 * 3600);
+/// Entrées du cache inutilisées depuis ce délai : supprimées au démarrage.
+const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
+/// Taille maximale du cache HTTP ; les plus anciennes entrées partent d'abord.
+const MAX_BYTES: u64 = 500 * 1024 * 1024;
+
+fn fast_hash(b: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    b.hash(&mut h);
+    h.finish()
 }
 
 /// Réponse reconstituée pour une modification mise en file d'attente.
@@ -128,7 +150,12 @@ pub fn takes_client_id(method: &str, path: &str) -> bool {
 
 impl Offline {
     pub fn new() -> Offline {
-        Offline { dir: Mutex::new(None), online: AtomicBool::new(true), syncing: AtomicBool::new(false), outbox: Mutex::new(Vec::new()), failed: Mutex::new(Vec::new()) }
+        Offline { dir: Mutex::new(None), online: AtomicBool::new(true), syncing: AtomicBool::new(false), outbox: Mutex::new(Vec::new()),
+            failed: Mutex::new(Vec::new()),
+            index: Mutex::new(None),
+            stamps: Mutex::new(HashMap::new()),
+            wake: tokio::sync::Notify::new(),
+        }
     }
 
     /// Sélectionne le cache du serveur courant (et recharge sa file d'attente).
@@ -146,6 +173,8 @@ impl Offline {
             .unwrap_or_default();
         *self.outbox.lock().unwrap() = outbox;
         *self.dir.lock().unwrap() = dir;
+        *self.index.lock().unwrap() = None;
+        self.stamps.lock().unwrap().clear();
     }
 
     /// Efface tout (déconnexion, changement de serveur).
@@ -157,6 +186,8 @@ impl Offline {
         }
         self.outbox.lock().unwrap().clear();
         self.failed.lock().unwrap().clear();
+        *self.index.lock().unwrap() = None;
+        self.stamps.lock().unwrap().clear();
     }
 
     pub fn is_online(&self) -> bool {
@@ -165,12 +196,14 @@ impl Offline {
     pub fn set_online(&self, on: bool) {
         if self.online.swap(on, Ordering::SeqCst) != on {
             tracing::info!("server {}", if on { "reachable again" } else { "unreachable: offline mode" });
+            self.wake.notify_one();
         }
     }
     /// Passage hors ligne : journalise la cause (une seule fois, au basculement).
     pub fn go_offline(&self, cause: &str) {
         if self.online.swap(false, Ordering::SeqCst) {
             tracing::warn!("server unreachable: offline mode ({cause})");
+            self.wake.notify_one();
         }
     }
     pub fn pending(&self) -> usize {
@@ -200,10 +233,72 @@ impl Offline {
 
     pub fn store(&self, key: &str, content_type: &str, body: &[u8]) {
         let Some((meta, data)) = self.paths(key) else { return };
-        let m = json!({ "key": key, "content_type": content_type, "stored_at": now() });
-        if write_private(&data, body).is_ok() {
-            let _ = write_private(&meta, m.to_string().as_bytes());
+        let stamp = (body.len(), fast_hash(body));
+        {
+            let st = self.stamps.lock().unwrap();
+            // Contenu identique écrit récemment : rien à refaire sur le disque.
+            if st.get(key).is_some_and(|(l, h, at)| (*l, *h) == stamp && at.elapsed() < REFRESH_AFTER) && meta.exists() {
+                return;
+            }
         }
+        let m = json!({ "key": key, "content_type": content_type, "stored_at": now(), "len": stamp.0 });
+        if write_private(&data, body).is_ok() && write_private(&meta, m.to_string().as_bytes()).is_ok() {
+            self.stamps.lock().unwrap().insert(key.to_string(), (stamp.0, stamp.1, Instant::now()));
+            if let Some(ix) = self.index.lock().unwrap().as_mut() {
+                ix.insert(key.to_string());
+            }
+        }
+    }
+
+    /// Élague le cache HTTP (à lancer dans un thread au démarrage) : entrées inutilisées depuis
+    /// 30 jours supprimées, puis les plus anciennes au-delà de 500 Mo.
+    pub fn prune(&self) {
+        let Some(d) = self.dir.lock().unwrap().clone().map(|d| d.join("http")) else { return };
+        let Ok(rd) = std::fs::read_dir(&d) else { return };
+        let now = SystemTime::now();
+        let used = |m: &std::fs::Metadata| m.modified().ok().into_iter().chain(m.accessed().ok()).max().unwrap_or(now);
+        // (dernier usage, taille, chemin du .meta)
+        let mut entries: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
+        for e in rd.filter_map(|e| e.ok()) {
+            let path = e.path();
+            let Ok(m) = e.metadata() else { continue };
+            match path.extension().and_then(|x| x.to_str()) {
+                Some("meta") => {
+                    let size = m.len() + std::fs::metadata(path.with_extension("body")).map(|b| b.len()).unwrap_or(0);
+                    entries.push((used(&m), size, path));
+                }
+                // Écriture interrompue ou corps sans description : inutilisable.
+                Some("tmp") => {
+                    let _ = std::fs::remove_file(&path);
+                }
+                Some("body") if !path.with_extension("meta").exists() => {
+                    let _ = std::fs::remove_file(&path);
+                }
+                _ => {}
+            }
+        }
+        let remove = |meta: &Path| {
+            let _ = std::fs::remove_file(meta.with_extension("body"));
+            let _ = std::fs::remove_file(meta);
+        };
+        let mut kept = Vec::new();
+        for (t, size, path) in entries {
+            if now.duration_since(t).is_ok_and(|age| age > MAX_AGE) {
+                remove(&path);
+            } else {
+                kept.push((t, size, path));
+            }
+        }
+        let mut total: u64 = kept.iter().map(|e| e.1).sum();
+        kept.sort_by_key(|e| e.0);
+        for (_, size, path) in &kept {
+            if total <= MAX_BYTES {
+                break;
+            }
+            remove(path);
+            total -= size;
+        }
+        *self.index.lock().unwrap() = None;
     }
 
     pub fn load(&self, key: &str) -> Option<(String, Vec<u8>)> {
@@ -224,16 +319,21 @@ impl Offline {
         self.store(key, "application/json", v.to_string().as_bytes());
     }
 
-    /// Clés en cache commençant par `prefix`.
+    /// Clés en cache commençant par `prefix` (index en mémoire, construit une seule fois).
     fn keys_with_prefix(&self, prefix: &str) -> Vec<String> {
-        let Some(d) = self.dir.lock().unwrap().clone() else { return vec![] };
-        let Ok(rd) = std::fs::read_dir(d.join("http")) else { return vec![] };
-        rd.filter_map(|e| e.ok())
-            .filter(|e| e.path().extension().is_some_and(|x| x == "meta"))
-            .filter_map(|e| serde_json::from_slice::<Value>(&std::fs::read(e.path()).ok()?).ok())
-            .filter_map(|m| m["key"].as_str().map(str::to_string))
-            .filter(|k| k.starts_with(prefix))
-            .collect()
+        let mut guard = self.index.lock().unwrap();
+        if guard.is_none() {
+            let Some(d) = self.dir.lock().unwrap().clone() else { return vec![] };
+            let Ok(rd) = std::fs::read_dir(d.join("http")) else { return vec![] };
+            let set: BTreeSet<String> = rd
+                .filter_map(|e| e.ok())
+                .filter(|e| e.path().extension().is_some_and(|x| x == "meta"))
+                .filter_map(|e| serde_json::from_slice::<Value>(&std::fs::read(e.path()).ok()?).ok())
+                .filter_map(|m| m["key"].as_str().map(str::to_string))
+                .collect();
+            *guard = Some(set);
+        }
+        guard.as_ref().map(|ix| ix.range(prefix.to_string()..).take_while(|k| k.starts_with(prefix)).cloned().collect()).unwrap_or_default()
     }
 
     fn me(&self) -> Option<String> {
@@ -310,6 +410,7 @@ impl Offline {
             _ => return None,
         };
         self.enqueue(Queued { method: method.to_string(), path: path.to_string(), body, label });
+        self.wake.notify_one();
         Some(synth)
     }
 

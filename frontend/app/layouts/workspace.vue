@@ -19,6 +19,8 @@ import { useAiOpenItemTracker } from '~/composables/useAiOpenItem'
 import { saveScroll, restoreScroll } from '~/composables/useScrollMemory'
 import { useAuth } from '~/composables/useAuth'
 import { useUi, notepadOpen } from '~/composables/useUi'
+import { moveRequest } from '~/composables/useMovePage'
+import { studyCreateRequest } from '~/composables/useStudyCreate'
 import { useShortcuts } from '~/composables/useShortcuts'
 import { useNotifications } from '~/composables/useNotifications'
 import { usePages } from '~/composables/usePages'
@@ -37,7 +39,16 @@ const { can } = useAccess(wsId)
 const { toggleReading } = useReadingMode(wsId)
 const canWrite = computed(() => can.value.editTasks)
 const { user } = useAuth()
-const { sidebarOpen, sidebarCollapsed, commandOpen, shortcutsOpen, openCreateTask } = useUi()
+const { sidebarOpen, sidebarCollapsed, commandOpen, shortcutsOpen, openCreateTask, createBoardOpen, createTaskOpen } = useUi()
+// Dialogues chargés à la demande : montés à la première ouverture, puis gardés (les animations de fermeture restent).
+const everOpen = reactive({ command: false, notepad: false, board: false, shortcuts: false, task: false, move: false, study: false })
+watch(commandOpen, (v) => { if (v) everOpen.command = true }, { immediate: true })
+watch(notepadOpen, (v) => { if (v) everOpen.notepad = true }, { immediate: true })
+watch(createBoardOpen, (v) => { if (v) everOpen.board = true }, { immediate: true })
+watch(shortcutsOpen, (v) => { if (v) everOpen.shortcuts = true }, { immediate: true })
+watch(createTaskOpen, (v) => { if (v) everOpen.task = true }, { immediate: true })
+watch(moveRequest, (v) => { if (v) everOpen.move = true }, { immediate: true })
+watch(studyCreateRequest, (v) => { if (v) everOpen.study = true }, { immediate: true })
 const { unread } = useNotifications()
 const { createAndOpen } = usePages()
 const { isTablet } = useBreakpoint()
@@ -355,16 +366,16 @@ function onEdgeStart(e: TouchEvent) {
     </nav>
 
     <AppShellScope :ws="wsId">
-      <AppCommandPalette />
-      <AppNotepad v-if="!isPane" />
+      <LazyAppCommandPalette v-if="everOpen.command" />
+      <LazyAppNotepad v-if="!isPane && everOpen.notepad" />
       <AppWorkOnDialog v-if="!isPane" />
-      <AppCreateBoardDialog />
+      <LazyAppCreateBoardDialog v-if="everOpen.board" />
     </AppShellScope>
     <AppWhatsNewDialog v-if="!isPane" />
-    <AppShortcutsDialog />
-    <TaskCreateDialog />
-    <DocMoveDialog v-if="!isPane" />
-    <StudyCreateDialog v-if="!isPane" />
+    <LazyAppShortcutsDialog v-if="everOpen.shortcuts" />
+    <LazyTaskCreateDialog v-if="everOpen.task" />
+    <LazyDocMoveDialog v-if="!isPane && everOpen.move" />
+    <LazyStudyCreateDialog v-if="!isPane && everOpen.study" />
   </div>
 </template>
 

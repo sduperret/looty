@@ -208,6 +208,7 @@ async fn update_user_role(
         .bind(id)
         .execute(&pool)
         .await?;
+    crate::access::evict_user(id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -239,6 +240,7 @@ async fn suspend_user(
         .bind(id)
         .execute(&pool)
         .await?;
+    crate::access::evict_user(id);
     // Documents ouverts : le serveur de collaboration revérifie les droits (compte suspendu).
     let _ = sqlx::query("SELECT pg_notify('looty_access', '')").execute(&pool).await;
     Ok(StatusCode::NO_CONTENT)
@@ -270,6 +272,7 @@ async fn delete_user(State(pool): State<PgPool>, user: AuthUser, Path(id): Path<
         return Err(ApiError::NotFound);
     }
     tx.commit().await?;
+    crate::access::evict_user(id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -277,7 +280,7 @@ async fn delete_user(State(pool): State<PgPool>, user: AuthUser, Path(id): Path<
 // Paramètres globaux
 // ---------------------------------------------------------------------------
 
-#[derive(Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct GlobalSettings {
     pub app_name: String,
     pub favicon_url: Option<String>,
@@ -335,7 +338,35 @@ pub async fn tunnel_settings(pool: &PgPool) -> ApiResult<GlobalSettings> {
     load_settings(pool).await
 }
 
+static SETTINGS_CACHE: std::sync::Mutex<Option<(std::time::Instant, GlobalSettings)>> = std::sync::Mutex::new(None);
+const SETTINGS_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Vide le cache des reglages (apres toute ecriture dans `global_settings` lue par `load_settings`).
+fn invalidate_settings() {
+    if let Ok(mut c) = SETTINGS_CACHE.lock() {
+        *c = None;
+    }
+}
+
+/// Lecture avec cache memoire de 60 s (la page de connexion la demande a chaque affichage). Inactif en test.
 async fn load_settings(pool: &PgPool) -> ApiResult<GlobalSettings> {
+    if !cfg!(test) {
+        if let Ok(c) = SETTINGS_CACHE.lock() {
+            if let Some((t, s)) = c.as_ref() {
+                if t.elapsed() < SETTINGS_TTL {
+                    return Ok(s.clone());
+                }
+            }
+        }
+    }
+    let s = load_settings_uncached(pool).await?;
+    if let Ok(mut c) = SETTINGS_CACHE.lock() {
+        *c = Some((std::time::Instant::now(), s.clone()));
+    }
+    Ok(s)
+}
+
+async fn load_settings_uncached(pool: &PgPool) -> ApiResult<GlobalSettings> {
     let mut s: GlobalSettings = sqlx::query_as(SETTINGS_SELECT).fetch_optional(pool).await?.unwrap_or(GlobalSettings {
         app_name: "Looty".into(),
         favicon_url: None,
@@ -429,6 +460,7 @@ async fn update_settings(
     .bind(p.tunnels_audit_days)
     .execute(&pool)
     .await?;
+    invalidate_settings();
     let saved = load_settings(&pool).await?;
     // Réglages des tunnels : appliqués tout de suite aux connexions ouvertes, désactivation comprise.
     crate::tunnel::settings_changed(&pool, user.id, &before, &crate::tunnel::Policy::of(&saved)).await;

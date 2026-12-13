@@ -84,24 +84,26 @@ pub type Jar = Arc<reqwest_cookie_store::CookieStoreMutex>;
 
 static SESSION_KEY: std::sync::OnceLock<Option<[u8; 32]>> = std::sync::OnceLock::new();
 
-/// À appeler une fois au démarrage (hors du runtime asynchrone) : lit ou crée la clé.
+/// Lit ou crée la clé (trousseau). Bloque au plus 5 s.
+fn compute_session_key() -> Option<[u8; 32]> {
+    // Trousseau verrouillé ou absent : on ne bloque pas le démarrage.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(keyring_key());
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+        Ok(k) => k,
+        Err(_) => {
+            tracing::warn!("system keyring did not answer: session stored unencrypted (0600)");
+            None
+        }
+    }
+}
+
+/// À appeler au tout début de `main`, dans un thread : la lecture du trousseau se fait pendant
+/// l'initialisation de la fenêtre. `key()` attend son résultat (`OnceLock`) là où la clé sert.
 pub fn init_session_key() -> bool {
-    SESSION_KEY
-        .get_or_init(|| {
-            // Trousseau verrouillé ou absent : on ne bloque pas le démarrage.
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = tx.send(keyring_key());
-            });
-            match rx.recv_timeout(std::time::Duration::from_secs(5)) {
-                Ok(k) => k,
-                Err(_) => {
-                    tracing::warn!("system keyring did not answer: session stored unencrypted (0600)");
-                    None
-                }
-            }
-        })
-        .is_some()
+    SESSION_KEY.get_or_init(compute_session_key).is_some()
 }
 
 fn keyring_key() -> Option<[u8; 32]> {
@@ -127,7 +129,8 @@ fn keyring_key() -> Option<[u8; 32]> {
 }
 
 fn key() -> Option<&'static [u8; 32]> {
-    SESSION_KEY.get().and_then(|k| k.as_ref())
+    // Attend la fin de la lecture lancée au démarrage (ou la fait, si elle n'a pas eu lieu).
+    SESSION_KEY.get_or_init(compute_session_key).as_ref()
 }
 
 fn enc_path() -> PathBuf {

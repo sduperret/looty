@@ -212,15 +212,18 @@ async fn list_pages(
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<Page>>> {
     crate::access::require_member_or_guest(&pool, &user, workspace_id).await?;
-    let levels = crate::access::visible_levels(&pool, user.id, workspace_id).await?;
+    let tree = crate::access::page_tree(&pool, workspace_id).await?;
+    let grants = crate::access::subpage_grants_with_tree(&pool, user.id, workspace_id, Some(&tree)).await?;
+    let levels = crate::access::visible_levels_with_tree(&pool, user.id, workspace_id, tree).await?;
     let visible: std::collections::HashMap<Uuid, PageAccess> = levels.iter().map(|(id, l)| (*id, crate::access::access_of(*l))).collect();
-    let grants = crate::access::subpage_grants(&pool, user.id, workspace_id).await?;
+
     let sql = format!(
         "SELECT {PAGE_LIST_COLUMNS},
             (pf.page_id IS NOT NULL) AS is_favorite,
             pv.view_count, pv.last_viewed_at,
-            (SELECT COALESCE(SUM(view_count), 0) FROM page_views WHERE page_id = p.id) AS total_view_count
+            COALESCE(tv.total, 0) AS total_view_count
          FROM pages p
+         LEFT JOIN (SELECT page_id, SUM(view_count) AS total FROM page_views WHERE page_id IN (SELECT id FROM pages WHERE workspace_id = $1) GROUP BY page_id) tv ON tv.page_id = p.id
          LEFT JOIN page_favorites pf ON pf.page_id = p.id AND pf.user_id = $2
          LEFT JOIN page_views pv ON pv.page_id = p.id AND pv.user_id = $2
          WHERE p.workspace_id = $1

@@ -22,7 +22,7 @@ const { data: allTemplates } = useTemplates(targetWs, () => createBoardOpen.valu
 const templates = computed(() => (allTemplates.value ?? []).filter((x) => x.kind === 'board'))
 const chosen = computed(() => templates.value.find((x) => x.id === templateId.value))
 
-watch(createBoardOpen, (v) => { if (v) { name.value = ''; withColumns.value = true; personal.value = false; templateId.value = '' } else createBoardIn.value = '' })
+watch(createBoardOpen, (v) => { if (v) { name.value = ''; withColumns.value = true; personal.value = false; templateId.value = '' } else createBoardIn.value = '' }, { immediate: true })
 
 async function submit() {
   if (!name.value.trim()) return

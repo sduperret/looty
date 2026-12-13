@@ -1,1 +1,0 @@
-• Les présentations apparaissent dans la liste des pages avec leur icône et s’ouvrent dans l’éditeur de diapositives ; un bouton Nouvelle présentation en crée une.

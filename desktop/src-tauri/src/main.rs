@@ -593,9 +593,12 @@ fn main() {
     let first_action = action_from(&args);
     let start_hidden = args.iter().any(|a| a == "--hidden") || matches!(first_action, Action::QuickAdd | Action::NewTask(_));
     // Clé de chiffrement de la session (trousseau système), avant de lire la session.
-    if config::init_session_key() {
-        tracing::info!("session encrypted with a key from the system keyring");
-    }
+    // Lecture en parallèle : on n'attend le résultat que dans load_jar (dans setup).
+    std::thread::spawn(|| {
+        if config::init_session_key() {
+            tracing::info!("session encrypted with a key from the system keyring");
+        }
+    });
 
     let builder = tauri::Builder::default()
         // Une seule instance : relancer l'application ramène la fenêtre existante.

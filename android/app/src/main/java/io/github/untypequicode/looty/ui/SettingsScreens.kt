@@ -138,12 +138,31 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit, onRoute: (String) -> Uni
     }
 }
 
+/** Petit cache mémoire des photos déjà décodées (évite de les retélécharger à chaque affichage). */
+private object AvatarCache {
+    private val lru = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(48)
+    fun get(k: String) = lru.get(k)
+    fun put(k: String, v: androidx.compose.ui.graphics.ImageBitmap) { lru.put(k, v) }
+}
+
+/** Décode l'image réduite (inSampleSize) : jamais plus du double de la taille affichée, [target] en pixels. */
+private fun decodeScaled(b: ByteArray, target: Int): android.graphics.Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(b, 0, b.size, bounds)
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= target && bounds.outHeight / (sample * 2) >= target) sample *= 2
+    return BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = sample })
+}
+
 /** Photo de profil (du serveur), ou les initiales. */
 @Composable
 fun UserAvatar(state: AppState, name: String?, url: String?, size: Dp) {
-    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, url) {
+    val target = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 2).roundToPx() }
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, url, target) {
         val path = url?.takeIf { it.startsWith("/") } ?: return@produceState
-        value = runCatching { state.api.bytes(path).let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() } }.getOrNull()
+        val key = state.instanceId + path + "@" + target
+        AvatarCache.get(key)?.let { value = it; return@produceState }
+        value = runCatching { state.api.bytes(path).let { b -> decodeScaled(b, target)?.asImageBitmap() } }.getOrNull()?.also { AvatarCache.put(key, it) }
     }
     bitmap?.let { Image(it, name, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop) } ?: Avatar(name, size)
 }

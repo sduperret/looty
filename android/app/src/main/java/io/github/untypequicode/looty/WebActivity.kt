@@ -58,6 +58,7 @@ class WebActivity : ComponentActivity() {
         const val EXTRA_PATH = "path"
         /** Connexion : l'écran se ferme (RESULT_OK) dès qu'on arrive dans Looty. */
         const val EXTRA_LOGIN = "login"
+        private val healthy = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Boolean>>()
 
         fun open(ctx: android.content.Context, path: String) {
             ctx.startActivity(Intent(ctx, WebActivity::class.java).putExtra(EXTRA_PATH, path))
@@ -142,7 +143,9 @@ class WebActivity : ComponentActivity() {
             }
         }
         onBackPressedDispatcher.addCallback(this, back)
-        thread { (Config.health(server) as? Config.Health.Ok)?.let { androidSso = it.androidSso } }
+        // Résultat « en bonne santé » gardé 5 minutes en mémoire : pas de requête à chaque ouverture.
+        healthy[server]?.takeIf { System.currentTimeMillis() - it.first < 5 * 60_000L }?.let { androidSso = it.second }
+            ?: thread { (Config.health(server) as? Config.Health.Ok)?.let { androidSso = it.androidSso; healthy[server] = System.currentTimeMillis() to it.androidSso } }
 
         if (!handleIntent(intent)) web.loadUrl("$server/")
     }
@@ -206,7 +209,6 @@ class WebActivity : ComponentActivity() {
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
             allowFileAccess = false
             allowContentAccess = false
             setSupportMultipleWindows(true)

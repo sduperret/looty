@@ -122,5 +122,7 @@ fun dueLabel(ctx: Context, d: LocalDate): String {
 
 class LootyWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = LootyWidget()
+    override fun onEnabled(context: Context) { super.onEnabled(context); WidgetWorker.sync(context) }
+    override fun onDisabled(context: Context) { super.onDisabled(context); WidgetWorker.sync(context) }
     override fun onDeleted(context: Context, appWidgetIds: IntArray) { super.onDeleted(context, appWidgetIds); WidgetPrefs.forget(context, appWidgetIds) }
 }

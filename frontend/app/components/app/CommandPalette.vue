@@ -65,7 +65,7 @@ watch(commandOpen, (v) => {
     active.value = 0
     nextTick(() => input.value?.focus())
   }
-})
+}, { immediate: true })
 
 function go(path: string) {
   commandOpen.value = false

@@ -2,6 +2,7 @@
 import { motion } from '~/composables/useMotion'
 import { useAppearance, usePublicSettings } from '~/composables/useAppearance'
 import { isPane } from '~/composables/usePane'
+import { callBarWanted } from '~/composables/callFlag'
 
 const { data: settings } = usePublicSettings()
 // Thème et couleur d'accent de l'espace ouvert (personne › espace › instance).
@@ -30,7 +31,7 @@ const pageTransition = { css: false, mode: 'out-in' as const, onEnter: motion.pa
     <!-- Pages gardées en mémoire : chaque onglet retrouve sa page telle quelle (défilement, éditeur). -->
     <NuxtPage :transition="pageTransition" :keepalive="{ max: 10 }" :page-key="(r) => r.path" />
   </NuxtLayout>
-  <AppCallBar />
+  <LazyAppCallBar v-if="callBarWanted" />
   <UiToaster />
   <UiConfirmHost />
 </template>
