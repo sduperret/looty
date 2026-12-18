@@ -37,7 +37,7 @@ pub(crate) fn output_path(project: Uuid) -> PathBuf {
 }
 
 /// Exécutable trouvé (LATEX_BIN_DIR, puis PATH).
-fn find(bin: &str) -> Option<PathBuf> {
+pub(crate) fn find(bin: &str) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var("LATEX_BIN_DIR").ok().map(|d| vec![PathBuf::from(d)]).unwrap_or_default();
     if let Some(path) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&path));
@@ -108,7 +108,9 @@ async fn run(dir: &FsPath, program: &FsPath, args: &[&str]) -> ApiResult<(bool, 
         .env("openout_any", "p")
         .env("shell_escape", "f")
         .env("HOME", dir)
-        .env("TEXMFVAR", dir.join(".texmf-var"))
+        // Paquets LaTeX de l'instance (latex_packages.rs) : lus en plus du TeX Live de l'image.
+        .env("TEXMFHOME", crate::latex_packages::texmf_home())
+        .env("TEXMFVAR", texmf_var(dir))
         .env("max_print_line", "1000")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -119,6 +121,17 @@ async fn run(dir: &FsPath, program: &FsPath, args: &[&str]) -> ApiResult<(bool, 
         Ok(Ok(o)) => Ok((o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))),
         Ok(Err(e)) => Err(ApiError::Internal(format!("latex: {e}"))),
         Err(_) => Err(ApiError::bad_request("latex_timeout")),
+    }
+}
+
+/// `TEXMFVAR` d'une passe : celui de l'instance quand l'ajout d'un paquet de polices y a régénéré les cartes de
+/// polices, sinon un dossier jetable dans le dossier de travail.
+fn texmf_var(dir: &FsPath) -> PathBuf {
+    let shared = crate::latex_packages::texmf_var();
+    if shared.join("fonts").join("map").is_dir() {
+        shared
+    } else {
+        dir.join(".texmf-var")
     }
 }
 
@@ -171,6 +184,9 @@ pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Pa
             };
             tokio::fs::write(&target, bytes).await.map_err(|e| ApiError::Internal(e.to_string()))?;
         }
+        // Images EPS : pdfLaTeX les convertit par le shell escape, coupé ici. Looty les convertit avant (epstopdf, Ghostscript
+        // en mode sûr) sous le nom que cherche le paquet epstopdf (`logo-eps-converted-to.pdf`), sauf si le projet l'a déjà.
+        convert_eps(&dir, &files).await;
         let stem = main.trim_end_matches(".tex").to_string();
         // Compilation depuis la racine du projet (chemins relatifs à la racine, comme Overleaf).
         let main_dir = dir.clone();
@@ -239,16 +255,58 @@ pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     let _ = tokio::fs::remove_dir_all(&dir).await;
     let (ok, produced, log, issues) = result?;
     sqlx::query("UPDATE projects SET last_build_at = NOW(), last_build_ok = $2 WHERE id = $1").bind(id).bind(ok).execute(&state.pool).await?;
+    let missing = if ok { Vec::new() } else { crate::latex_packages::missing(&state, &log).await };
+    // Bouton « Installer et recompiler » : fonction active et personne qui peut modifier le projet.
+    let can_install = !missing.is_empty() && crate::latex_packages::enabled(&state).await && project_for(&state, &user, id, Need::Write).await.is_ok();
     // Journal limité aux 200 derniers Ko.
-    let log = if log.len() > 200_000 { log[log.len() - 200_000..].to_string() } else { log };
+    let log = if log.len() > 200_000 {
+        let mut cut = log.len() - 200_000;
+        while !log.is_char_boundary(cut) {
+            cut += 1;
+        }
+        log[cut..].to_string()
+    } else {
+        log
+    };
     Ok(Json(json!({
         "ok": ok,
         "pdf": produced,
         "engine": engine,
         "duration_ms": started.elapsed().as_millis() as u64,
         "issues": issues,
+        "missing": missing,
+        "can_install": can_install,
         "log": log,
     })))
+}
+
+/// PDF des images `.eps` du projet (50 au plus, 30 s chacune), à côté de l'original.
+async fn convert_eps(dir: &FsPath, files: &[crate::projects::FileRow]) {
+    let Some(epstopdf) = find("epstopdf") else { return };
+    let eps = files.iter().filter(|f| !f.is_dir && f.path.to_ascii_lowercase().ends_with(".eps")).take(50);
+    for f in eps {
+        let stem = &f.path[..f.path.len() - 4];
+        let out = format!("{stem}-eps-converted-to.pdf");
+        if files.iter().any(|g| g.path == out) {
+            continue;
+        }
+        let mut cmd = tokio::process::Command::new(&epstopdf);
+        cmd.arg("--safer")
+            .arg(format!("--outfile={out}"))
+            .arg(&f.path)
+            .current_dir(dir)
+            .env("HOME", dir)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        let Ok(child) = cmd.spawn() else { return };
+        match tokio::time::timeout(Duration::from_secs(30), child.wait_with_output()).await {
+            Ok(Ok(o)) if !o.status.success() => tracing::info!("epstopdf {}: {}", f.path, String::from_utf8_lossy(&o.stderr)),
+            Err(_) => tracing::info!("epstopdf {}: timeout", f.path),
+            _ => {}
+        }
+    }
 }
 
 async fn log_needs_rerun(dir: &FsPath, base: &str) -> bool {
