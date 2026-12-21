@@ -60,7 +60,7 @@ How to bring any screen of Looty (web app, presentation site, Android app) to th
 
 ## How to work on an issue
 
-1. Read the issue, this guide, `DESIGN.md` and the mock-up functions it names. The repo has a knowledge graph: run `graphify query "<question>"` before broad searching.
+1. Read the issue, this guide, `DESIGN.md` and the mock-up functions it names.
 2. Branch from an up-to-date `main`.
 3. Keep every feature working. Restyle, and restructure the layout where it serves the design.
 4. Check:
