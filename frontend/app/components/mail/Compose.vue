@@ -36,14 +36,15 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const signatureHtml = (sig?: string | null) => (sig ? `<p>-- <br>${esc(sig).replace(/\n/g, '<br>')}</p>` : '')
 
 // Nouveau brouillon : corps vide, pièces jointes remises à zéro (la signature du compte
-// expéditeur est ajoutée à l'envoi).
-watch(() => draft.value && `${draft.value.mode}:${draft.value.account}:${draft.value.reply?.uid ?? draft.value.forward?.uid ?? ''}:${draft.value.subject}`, (k, old) => {
-  if (!k || k === old || !draft.value) return
+// expéditeur est ajoutée à l'envoi). On surveille `draft` lui-même, remplacé à chaque ouverture :
+// ses champs (sujet, expéditeur, destinataires) changent pendant la rédaction.
+watch(draft, (d) => {
+  if (!d) return
   body.value = ''
   files.value = []
   minimized.value = false
-  showCc.value = draft.value.cc.length > 0 || draft.value.bcc.length > 0
-  showQuote.value = draft.value.mode === 'forward'
+  showCc.value = d.cc.length > 0 || d.bcc.length > 0
+  showQuote.value = d.mode === 'forward'
   nextTick(() => (draft.value?.mode === 'new' || draft.value?.mode === 'forward' ? toInput.value?.focus() : lite.value?.focus()))
 }, { immediate: true })
 
