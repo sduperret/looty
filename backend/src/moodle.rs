@@ -247,8 +247,6 @@ struct SiteQuery {
     url: Option<String>,
 }
 
-/// Le service de l'application mobile, seul à délivrer une clé à Looty, est-il activé ?
-/// Une plateforme qui ne le précise pas est supposée l'avoir.
 fn mobile_enabled(config: &Value) -> bool {
     let v = &config["enablemobilewebservice"];
     !(*v == json!(0) || *v == json!(false) || *v == json!("0"))

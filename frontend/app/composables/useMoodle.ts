@@ -20,9 +20,7 @@ export interface MoodleSite {
   site_name: string | null
   logo: string | null
   sso: boolean
-  /** Service de l'application mobile activé ; `false` : aucune clé possible, donc pas de connexion. */
   mobile_enabled?: boolean
-  /** Page Moodle d'export du calendrier (lien ICS). */
   calendar_export_url?: string
   /** Portail officiel, clé renvoyée en moodlemobile:// (application de bureau). */
   launch_url: string

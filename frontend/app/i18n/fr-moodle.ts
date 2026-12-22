@@ -26,7 +26,7 @@ export default {
     connected: 'Moodle connecté : {name}', calendarUnavailable: 'Le calendrier Moodle n’a pas pu être importé',
     tokenExpired: 'La connexion à Moodle a expiré ou a été révoquée.', reconnect: 'Reconnecter',
     unavailable: 'Votre université n’a pas activé l’accès des applications mobiles sur ce Moodle. Looty en a besoin pour se connecter : aucune clé ni aucun mot de passe ne fonctionnera pour l’instant.',
-    unavailableAsk: 'Seule l’équipe qui gère Moodle peut l’activer. Demandez-lui « Activer les services web pour les appareils mobiles ».',
+    unavailableAsk: 'Seule l’équipe qui gère Moodle peut l’activer. Demandez-lui d’activer les services web pour les appareils mobiles.',
     unavailableCalendar: 'En attendant, vous pouvez suivre vos échéances : exportez votre calendrier depuis Moodle, copiez son adresse (URL), puis ajoutez-la dans le calendrier Looty.',
     exportCalendar: 'Exporter le calendrier Moodle', openCalendar: 'Ouvrir le calendrier Looty',
     webStep1: 'Connectez-vous avec le portail de l’université', webStep1Hint: 'Une fenêtre s’ouvre sur la connexion habituelle (CAS). Une fois connecté, elle reste blanche : c’est normal, la clé de l’application vient d’être créée.',
