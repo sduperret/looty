@@ -57,7 +57,6 @@ watch(() => [overview.value?.url, connected.value] as const, async ([url]) => {
   if (!url) return
   try { site.value = await api<MoodleSite>(`/api/workspaces/${wsId.value}/moodle/site`, { silent: true }) } catch (e) { if (!connected.value) siteError.value = errorMessage(e) }
 }, { immediate: true })
-/** Service mobile de Moodle désactivé par l'université : rien à connecter, on l'explique. */
 const unavailable = computed(() => site.value?.mobile_enabled === false)
 const method = ref<'password' | 'token'>('token')
 const otherWays = ref(false)
@@ -462,7 +461,6 @@ useHead({ title: () => t('moodle.title') })
 .md-hero { color: var(--accent); align-self: center; }
 .md-card.wide .md-hero, .md-logo { align-self: flex-start; }
 .btn.md-portal { align-self: stretch; justify-content: center; height: auto; min-height: 38px; padding-block: 8px; white-space: normal; }
-/* Nom de plateforme long : le bouton passe à la ligne au lieu de sortir de la carte. */
 .md-steps li > .btn { max-width: 100%; height: auto; min-height: 26px; padding-block: 5px; white-space: normal; text-align: left; }
 .md-why { font-size: var(--fs-sm); color: var(--text-2); }
 .md-alt { display: flex; flex-wrap: wrap; gap: 6px 16px; }
