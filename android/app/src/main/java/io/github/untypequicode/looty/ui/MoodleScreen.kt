@@ -204,7 +204,7 @@ private fun MoodleConnect(state: AppState, overview: MoodleOverview, onConnected
     var busy by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { state.moodleSite().onSuccess { site = it }.onFailure { error = errorText(ctx, it) } }
+    LaunchedEffect(Unit) { state.moodleSite().onSuccess { site = it; if (!it.mobile_enabled) error = ctx.getString(R.string.err_moodle_ws_disabled) }.onFailure { error = errorText(ctx, it) } }
     fun connect(body: kotlinx.serialization.json.JsonObject) {
         busy = true; error = null
         state.launch { state.moodleConnect(body).onSuccess { onConnected() }.onFailure { error = errorText(ctx, it) }; busy = false }
@@ -223,7 +223,7 @@ private fun MoodleConnect(state: AppState, overview: MoodleOverview, onConnected
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Button(enabled = site?.launch_url != null && !busy, onClick = {
+        Button(enabled = site?.launch_url != null && site?.mobile_enabled == true && !busy, onClick = {
             login.launch(Intent(ctx, MoodleLoginActivity::class.java).putExtra(MoodleLoginActivity.EXTRA_URL, site!!.launch_url))
         }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Login, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.moodle_sign_in)) }
         HorizontalDivider()
@@ -231,7 +231,7 @@ private fun MoodleConnect(state: AppState, overview: MoodleOverview, onConnected
         OutlinedTextField(username, { username = it }, singleLine = true, label = { Text(stringResource(R.string.mail_username)) }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(password, { password = it }, singleLine = true, label = { Text(stringResource(R.string.mail_password)) }, modifier = Modifier.fillMaxWidth(),
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-        OutlinedButton(enabled = username.isNotBlank() && password.isNotEmpty() && !busy, onClick = { connect(buildJsonObject { put("username", username.trim()); put("password", password) }) },
+        OutlinedButton(enabled = username.isNotBlank() && password.isNotEmpty() && site?.mobile_enabled != false && !busy, onClick = { connect(buildJsonObject { put("username", username.trim()); put("password", password) }) },
             modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.moodle_connect)) }
     }
 }
