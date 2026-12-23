@@ -5,7 +5,6 @@ import { toast } from './useToast'
 
 export interface GithubAccount { login: string; broken: boolean }
 export interface GithubMe { available: boolean; install_url: string | null; account: GithubAccount | null }
-/** Fenêtre à rouvrir au retour de GitHub : réglages du tableau, ou nouveau tableau. */
 export type GithubReturn = 'settings' | 'board'
 
 export const GITHUB_CONNECT_ERRORS = new Set(['github_not_connected', 'github_reconnect'])
@@ -36,13 +35,11 @@ export async function connectGithub(reopen?: GithubReturn) {
   window.location.assign(url)
 }
 
-/** GitHub rend `state` à Looty après l'installation. */
 export const installLink = (installUrl: string, reopen?: GithubReturn) => `${installUrl}?state=${encodeURIComponent(here(reopen))}`
 
 const REFUSED = 'looty.github.refused'
 interface Refused { url: string; method: string; body?: unknown; at: number }
 
-/** Garde l'action refusée faute de compte, pour la proposer au retour. */
 export function connectThenResume(url: string, method = 'GET', body?: unknown) {
   if (url.startsWith('/api/boards/tasks/')) sessionStorage.setItem(REFUSED, JSON.stringify({ url, method, body, at: Date.now() } satisfies Refused))
   connectGithub().catch(() => {})

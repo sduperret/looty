@@ -146,7 +146,7 @@ async fn fake_github() -> Fake {
         .route("/repos/acme/site/issues", get(fake_list))
         .route("/repos/acme/site/issues/{n}", get(fake_issue).patch(fake_patch))
         .route("/repos/acme/site/issues/{n}/events", get(|State(h): State<Fake>, Path(n): Path<i64>| async move { Json(h.lock().unwrap().events.get(&n).cloned().unwrap_or(json!([]))) }))
-        .route("/app", get(|| async { Json(json!({ "id": 1 })) }))
+        .route("/app", get(|State(h): State<Fake>| async move { if h.lock().unwrap().down { code(502) } else { Json(json!({ "id": 1 })).into_response() } }))
         .route("/app/installations", get(|headers: HeaderMap| async move { if who(&headers).split('.').count() == 3 { Json(json!([{ "account": { "login": "acme" } }])).into_response() } else { code(401) } }))
         .route("/search/issues", get(|Query(q): Query<HashMap<String, String>>| async move { Json(json!({ "total_count": if q["q"] == "repo:acme/site is:issue is:open label:\"good first\"" { 3 } else { 42 } })) }))
         .route("/login/oauth/access_token", post(fake_token))
@@ -590,6 +590,9 @@ async fn labels_follow_github_without_touching_those_of_looty(pool: PgPool) {
     w.set(1, |i| i["labels"] = json!([{ "name": "docs", "color": "0075ca" }]));
     w.event("labeled", 1, "ana").await;
     assert_eq!(labels().await.unwrap(), [("docs".into(), "#0075ca".into()), ("Mine".into(), "#000000".to_string())]);
+    w.set(1, |i| i["labels"] = json!([{ "name": "Docs", "color": "0075ca" }]));
+    w.event("labeled", 1, "ana").await;
+    assert_eq!(labels().await.unwrap().len(), 2, "a change of case keeps the label");
 }
 
 #[sqlx::test]
@@ -598,6 +601,8 @@ async fn the_administrator_sees_what_is_left_to_do(pool: PgPool) {
     assert_eq!(w.api(w.ben, "GET", "/api/admin/github/installations", Value::Null).await.0, 403);
     assert_eq!(w.api(w.ana, "GET", "/api/admin/github/installations", Value::Null).await.1["accounts"], json!(["acme"]));
     assert_eq!(crate::github::diagnose(&w.pool).await.unwrap().0, "github_no_message");
+    w.hub.lock().unwrap().down = true;
+    assert_eq!(crate::github::diagnose(&w.pool).await.unwrap().0, "github_unreachable");
     let sid = w.session(w.ana).await;
     for (query, want) in [
         ("setup_action=install&state=%2Fw%2Fx%3Fgh%3Dboard", "/w/x?gh=board&github=installed"),
