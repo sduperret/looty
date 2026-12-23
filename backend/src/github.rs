@@ -307,7 +307,6 @@ async fn admin_status(State(state): State<AppState>, user: AuthUser) -> ApiResul
     })))
 }
 
-/// Appel fait au nom de l'application elle-même.
 async fn get_as_app(pool: &PgPool, path: &str) -> ApiResult<Value> {
     let app = require_app(pool).await?;
     let jwt = app_jwt(app.app_id, &secret(&app.private_key_enc)?, Utc::now().timestamp())?;
@@ -320,13 +319,13 @@ async fn installations(State(state): State<AppState>, user: AuthUser) -> ApiResu
     Ok(Json(json!({ "accounts": list.as_array().into_iter().flatten().filter_map(|i| i["account"]["login"].as_str()).collect::<Vec<_>>() })))
 }
 
-/// Pour le diagnostic : code du problème (vide si tout va bien) et détail.
+/// Code du problème, vide si tout va bien.
 pub(crate) async fn diagnose(pool: &PgPool) -> Option<(&'static str, String)> {
     let app = app(pool).await.ok().flatten()?;
     Some(match get_as_app(pool, "/app").await {
         Err(ApiError::BadRequest(m)) if m == "github_secret_unreadable" => ("github_secret", app.name),
-        Err(ApiError::BadRequest(m)) if m == "github_unreachable" => ("github_unreachable", app.name),
-        Err(_) => ("github_app_refused", app.name),
+        Err(ApiError::BadRequest(m)) if m == "github_unauthorized" || m == "github_not_found" => ("github_app_refused", app.name),
+        Err(_) => ("github_unreachable", app.name),
         Ok(_) if app.webhook_secret_enc.is_none() => ("github_no_webhook", app.name),
         Ok(_) if app.last_webhook_at.is_none() => ("github_no_message", app.name),
         Ok(_) => ("", app.name),
@@ -572,7 +571,7 @@ struct Installed {
     setup_action: Option<String>,
 }
 
-/// Retour après l'installation. Simple redirection : `installation_id` peut être falsifié, on ne s'en sert pas.
+/// `installation_id` peut être falsifié : on ne s'en sert pas.
 async fn installed(Query(q): Query<Installed>) -> Response {
     let done = if q.setup_action.as_deref() == Some("request") { "requested" } else { "installed" };
     back_to(&crate::auth::safe_redirect(q.state.as_deref()), "github", done)

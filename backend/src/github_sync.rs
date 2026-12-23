@@ -158,7 +158,7 @@ struct CountReq {
     label: Option<String>,
 }
 
-/// Issues ouvertes qui seraient importées (la recherche de GitHub, elle, sait écarter les pull requests).
+/// Par la recherche, qui sait écarter les pull requests.
 async fn count(State(state): State<AppState>, user: AuthUser, Query(p): Query<CountReq>) -> ApiResult<Json<Value>> {
     if !valid_repo(&p.repo) {
         return Err(ApiError::bad_request("github_not_found"));
@@ -224,7 +224,6 @@ async fn check_repo(state: &AppState, user: Uuid, repo: &str, label: Option<&str
     Ok(Repo { id, name: name.into(), private: v["private"] != false, label })
 }
 
-/// Relie le tableau et rend ses automatisations.
 async fn attach(conn: &mut PgConnection, board: Uuid, user: Uuid, repo: &Repo, open: Uuid, done: Uuid) -> ApiResult<Value> {
     let n = sqlx::query(
         "INSERT INTO github_boards (board_id, repo_id, repo, private, label, open_column_id, linked_by) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
@@ -352,7 +351,6 @@ fn has_label(issue: &Value, label: Option<&str>) -> bool {
 }
 
 fn spawn_sync(state: AppState, board: Uuid) {
-    // Les tests synchronisent eux-mêmes, au moment voulu.
     if cfg!(test) {
         return;
     }
@@ -596,7 +594,7 @@ async fn sync_labels(state: &AppState, link: &Link, task: Uuid, issue: &Value, o
         };
         sqlx::query("INSERT INTO task_labels (task_id, label_id) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(task).bind(id).execute(pool).await?;
     }
-    let gone: Vec<String> = old.iter().filter(|o| !names.contains(o)).map(|o| o.to_lowercase()).collect();
+    let gone: Vec<String> = old.iter().map(|o| o.to_lowercase()).filter(|o| !names.iter().any(|n| n.to_lowercase() == *o)).collect();
     sqlx::query("DELETE FROM task_labels tl USING labels l WHERE tl.task_id = $1 AND l.id = tl.label_id AND l.board_id = $2 AND lower(l.name) = ANY($3)").bind(task).bind(link.board_id).bind(&gone).execute(pool).await?;
     sqlx::query("UPDATE github_issues SET labels = $2 WHERE task_id = $1").bind(task).bind(&names).execute(pool).await?;
     Ok(true)

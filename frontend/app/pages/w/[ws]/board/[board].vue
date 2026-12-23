@@ -344,7 +344,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
         <TaskLabelPicker v-if="picker === 'label'" v-model="pLabels" v-model:open="pickerOpen" :labels="board.labels" :can-create="canWrite" :virtual-rect="ctxPos" @create="pCreateLabel" />
         <TaskDatePicker v-if="picker === 'due'" v-model="pDue" v-model:open="pickerOpen" :virtual-rect="ctxPos" />
       </template>
-      <BoardSettingsDialog v-model:open="settingsOpen" :board="board" :initial-tab="settingsTab" />
+      <BoardSettingsDialog v-if="canManage" v-model:open="settingsOpen" :board="board" :initial-tab="settingsTab" />
     </template>
   </div>
 </template>

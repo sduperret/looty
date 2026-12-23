@@ -39,7 +39,7 @@ export default {
   },
   github: {
     installed: 'GitHub app installed', requested: 'Installation requested: an owner of the organization must accept it',
-    resume: 'Resume the action', invite: 'This board follows a GitHub repository. Connect your account to close and reopen its issues.',
+    resume: 'Resume the action', resumed: 'Action done', invite: 'This board follows a GitHub repository. Connect your account to close and reopen its issues.',
     scope: 'Looty only accesses issues, never your code.',
     fromRepo: 'GitHub repository', fromRepoHint: 'To triage · To do · In progress · In review · Done',
     willImport: 'Open issues to import: {count}',

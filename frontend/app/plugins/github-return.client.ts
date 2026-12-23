@@ -13,7 +13,7 @@ export default defineNuxtPlugin((nuxt) => {
     if (error) toast.error(errorMessage({ code: error }))
     else if (done === 'connected') {
       const refused = takeRefused()
-      const resume = refused && { label: translate('github.resume'), run: () => { api(refused.url, { method: refused.method as 'PUT', body: refused.body as object }).catch(() => {}) } }
+      const resume = refused && { label: translate('github.resume'), run: () => { api(refused.url, { method: refused.method as 'PUT', body: refused.body as object }).then(() => toast.success(translate('github.resumed')), () => {}) } }
       toast.success(translate('github.connected'), resume ? { duration: 15_000, action: resume } : {})
     } else if (done === 'created' || done === 'installed' || done === 'requested') toast.success(translate(`github.${done}`))
     if (query.get('gh') === 'board') {

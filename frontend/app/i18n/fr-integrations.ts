@@ -39,7 +39,7 @@ export default {
   },
   github: {
     installed: 'Application GitHub installée', requested: 'Installation demandée : un propriétaire de l’organisation doit l’accepter',
-    resume: 'Reprendre l’action', invite: 'Ce tableau suit un dépôt GitHub. Connectez votre compte pour fermer et rouvrir ses issues.',
+    resume: 'Reprendre l’action', resumed: 'Action effectuée', invite: 'Ce tableau suit un dépôt GitHub. Connectez votre compte pour fermer et rouvrir ses issues.',
     scope: 'Looty n’accède qu’aux issues, jamais à votre code.',
     fromRepo: 'Dépôt GitHub', fromRepoHint: 'À trier · À faire · En cours · En revue · Terminé',
     willImport: 'Issues ouvertes à importer : {count}',
