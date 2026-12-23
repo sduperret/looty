@@ -73,6 +73,8 @@ function copy() { navigator.clipboard.writeText(created.value!); toast.success(t
     </SettingsRow>
   </SettingsSection>
 
+  <SettingsGithubAccount />
+
   <SettingsSection :title="t('settings.security.tokens')" :description="t('settings.security.tokensHint')">
     <template #actions><UiButton size="sm" :icon="Plus" @click="createOpen = true">{{ t('settings.security.newToken') }}</UiButton></template>
     <SettingsRow v-for="tk in apiTokens" :key="tk.id" :label="tk.name" :hint="[t('settings.security.createdOn', { date: formatDate(tk.created_at) }), tk.last_used_at ? t('settings.security.lastUsed', { time: relativeTime(tk.last_used_at) }) : t('settings.security.neverUsed'), ...limits(tk)].join(' · ')">

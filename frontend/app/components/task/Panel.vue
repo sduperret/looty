@@ -3,7 +3,7 @@ import { useAppHandoff } from '~/composables/useAppHandoff'
 import { X, ChevronUp, ChevronDown, ChevronRight, Link2, MoreHorizontal, Trash2, CalendarDays, CalendarClock, UserRound, Tag, Users, Kanban, CornerLeftUp, Copy, LockKeyhole } from 'lucide-vue-next'
 import { useDebounceFn, onClickOutside } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
-import { CalendarSync, CalendarRange, ExternalLink, Repeat } from 'lucide-vue-next'
+import { CalendarSync, CalendarRange, CircleDot, ExternalLink, Repeat } from 'lucide-vue-next'
 import type { CalEvent, EventDetail } from '~/composables/useCalendar'
 import { isTimed, timeOf } from '~/utils/dates'
 import { api, errorMessage } from '~/composables/api'
@@ -49,6 +49,8 @@ const task = computed<Task | undefined>(() => allTasks(props.board).find((x) => 
 const parent = computed(() => (task.value?.parent_id ? allTasks(props.board).find((x) => x.id === task.value!.parent_id) : undefined))
 const subtasks = computed(() => allTasks(props.board).filter((x) => x.parent_id === props.taskId).sort((a, b) => a.position - b.position))
 const column = computed(() => props.board.columns.find((c) => c.id === task.value?.column_id))
+
+const canWriteText = computed(() => props.canWrite && !task.value?.github)
 
 const open = ref(true)
 function close() { emit('close') }
@@ -207,7 +209,7 @@ const { setPersonal } = usePersonal()
 // (sauf dans un tableau ou sous une tâche personnels).
 const personalItems = computed<MenuItem[]>(() => {
   const tk = task.value
-  if (!tk || !props.canWrite || props.board.private_to || parent.value?.private_to) return []
+  if (!tk || !props.canWrite || tk.github || props.board.private_to || parent.value?.private_to) return []
   if (tk.private_to) return tk.private_to === user.value?.id ? [{ divider: true }, { label: t('personalItem.makeShared'), icon: Users, onSelect: () => setPersonal('task', tk.id, false) }] : []
   return [{ divider: true }, { label: t('personalItem.makePersonal'), icon: LockKeyhole, onSelect: () => setPersonal('task', tk.id, true, tk.title) }]
 })
@@ -215,7 +217,7 @@ const menu = computed<MenuItem[]>(() => [
   { label: t('common.copyLink'), icon: Link2, shortcut: ['mod', '.'], onSelect: copyLink },
   { label: t('task.copyId'), icon: Copy, onSelect: () => { navigator.clipboard.writeText(props.taskId); toast.success(t('common.copied')) } },
   ...openInAppItems(links.task(wsId.value, props.board.id, props.taskId)),
-  ...(props.canWrite && task.value && otherBoards.value.length
+  ...(props.canWrite && task.value && !task.value.github && otherBoards.value.length
     ? [{ divider: true }, { heading: t('task.moveToBoard') }, ...otherBoards.value.map((b) => ({ label: b.name, icon: Kanban, onSelect: () => moveToBoard(b) }))]
     : []),
   ...personalItems.value,
@@ -260,7 +262,7 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
               v-model="title"
               class="title tp-title"
               rows="1"
-              :readonly="!canWrite"
+              :readonly="!canWriteText"
               :placeholder="t('task.titlePlaceholder')"
               @input="autosize"
               @keydown.enter.prevent="($event.target as HTMLElement).blur()"
@@ -271,7 +273,7 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
           <p v-if="awaited" class="mine-note" role="status"><Users :size="13" aria-hidden="true" /> {{ t('task.validatedForMe', { names: awaited }) }}</p>
 
           <div class="desc" @focusin="descFocused = true" @focusout="descFocused = false; saveDesc()">
-            <EditorLite v-model="description" :editable="canWrite" :placeholder="t('task.descriptionPlaceholder')" />
+            <EditorLite v-model="description" :editable="canWriteText" :placeholder="t('task.descriptionPlaceholder')" />
           </div>
 
           <TaskSubtasks
@@ -289,6 +291,13 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
         </div>
 
         <div class="panel-props tp-props">
+          <div v-if="task.github" class="prop">
+            <span class="prop-label">GitHub</span>
+            <a class="prop-val" :href="task.github.url" target="_blank" rel="noopener" :title="t('github.editThere')">
+              <CircleDot :size="14" class="faint" /> <span class="truncate">{{ task.github.repo }}#{{ task.github.number }}</span> <ExternalLink :size="12" class="faint" />
+            </a>
+            <p v-if="task.github.state_by" class="gh-by">{{ t(task.is_completed ? 'github.closedBy' : 'github.reopenedBy', { login: task.github.state_by }) }}</p>
+          </div>
           <div class="prop">
             <span class="prop-label">{{ t('task.status') }}</span>
             <TaskStatusPicker v-model="columnModel" :board="board">
@@ -343,7 +352,7 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
               </button>
             </TaskDatePicker>
           </div>
-          <div class="prop">
+          <div v-if="!task.github" class="prop">
             <span class="prop-label">{{ t('taskRepeat.label') }}</span>
             <UiCombobox v-model:open="repeatOpen" :model-value="task.repeat ?? ''" :items="repeatItems" :width="230" @update:model-value="(v) => setRepeat(String(v))">
               <button class="prop-val" :disabled="!canWrite" :title="t('taskRepeat.hint')">
@@ -379,11 +388,11 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
           </div>
 
           <div class="prop-sep" />
-          <label class="prop-switch">
+          <label v-if="!task.github" class="prop-switch">
             <span><Users :size="14" class="faint" /> {{ t('task.perPerson') }}</span>
             <UiSwitch :model-value="task.is_per_person" :disabled="!canWrite" @update:model-value="setPerPerson" />
           </label>
-          <p class="prop-hint">{{ t('task.perPersonHint') }}</p>
+          <p v-if="!task.github" class="prop-hint">{{ t('task.perPersonHint') }}</p>
           <label v-if="task.is_per_person" class="prop-switch">
             <span>{{ t('task.requireAll') }}</span>
             <UiSwitch :model-value="task.require_all_validations" :disabled="!canWrite" @update:model-value="setRequireAll" />
@@ -466,6 +475,7 @@ a.crumb:hover { color: var(--text); }
 .prop-val:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 .prop-val:disabled, .prop-val.static { cursor: default; }
 .prop-val.static:hover { background: none; }
+.gh-by { margin: 0 8px 4px; font-size: var(--fs-xs); color: var(--text-2); }
 .prop-val.overdue { color: var(--red); }
 .avatars { display: flex; }
 .avatars > * + * { margin-left: -5px; }

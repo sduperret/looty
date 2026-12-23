@@ -74,6 +74,17 @@ export interface BoardSummary {
 export interface Board extends BoardSummary {
   columns: Column[]
   labels: Label[]
+  github?: BoardGithub
+}
+
+export interface BoardGithub {
+  repo: string
+  private: boolean
+  label: string | null
+  open_column_id: string | null
+  imported: boolean
+  last_sync_at: string | null
+  last_error: string | null
 }
 
 export interface Column {
@@ -116,6 +127,7 @@ export interface Task {
   repeat?: TaskRepeat | null
   /** Rappels avant l'échéance : absent = rappel par défaut de chaque personne, [] = aucun. */
   reminders?: TaskReminder[] | null
+  github?: { number: number; url: string; repo: string; state_by: string | null }
   created_at?: string
   updated_at?: string
 }
