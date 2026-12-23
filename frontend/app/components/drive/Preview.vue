@@ -2,6 +2,7 @@
 import { ChevronLeft, ChevronRight, Download, X, FileQuestion } from 'lucide-vue-next'
 import { fileSize, type PreviewItem } from '~/composables/useProjects'
 import { useI18n } from '~/composables/useI18n'
+import { useLayer } from '~/composables/useLayer'
 
 /**
  * Aperçu d'un fichier du drive : images, PDF, vidéo, audio et texte, avec navigation
@@ -42,11 +43,11 @@ function go(delta: number) {
   if (!list.length || index.value < 0) return
   current.value = list[(index.value + delta + list.length) % list.length]!
 }
+useLayer(computed(() => !!current.value), () => { current.value = null }, { modal: true })
 function onKey(e: KeyboardEvent) {
   if (!current.value) return
   if (e.key === 'ArrowRight') { e.preventDefault(); go(1) }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1) }
-  else if (e.key === 'Escape') current.value = null
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
@@ -55,7 +56,7 @@ function download() { if (current.value) window.location.href = url(current.valu
 
 <template>
   <Teleport to="body">
-    <div v-if="current" class="pv" role="dialog" :aria-label="current.name" @click.self="current = null">
+    <div v-if="current" class="pv" role="dialog" aria-modal="true" :aria-label="current.name" @click.self="current = null">
       <header class="pv-head">
         <span class="pv-name truncate">{{ current.name }}</span>
         <span class="pv-meta">{{ fileSize(current.size) }}<template v-if="current.expires_at"> · {{ t('drive.expires') }} {{ formatDateTime(current.expires_at) }}</template></span>
