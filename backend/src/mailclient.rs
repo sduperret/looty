@@ -53,6 +53,7 @@ pub fn routes() -> Router<AppState> {
         .route("/accounts/{id}/folders/rename", post(rename_folder))
         .route("/accounts/{id}/folders/delete", post(delete_folder))
         .route("/accounts/{id}/folders/empty", post(empty_folder))
+        .route("/accounts/{id}/folders/read-all", post(read_all_folder))
         .route("/accounts/{id}/folder", get(list_folder))
         .route("/accounts/{id}/folder/message", get(read_message))
         .route("/accounts/{id}/folder/attachment", get(attachment))
@@ -391,6 +392,21 @@ async fn empty_folder(State(state): State<AppState>, user: AuthUser, Path(id): P
     release(a.id, s).await;
     if is_inbox(&p.name) {
         sqlx::query("DELETE FROM mail_messages WHERE account_id = $1").bind(id).execute(&state.pool).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Marque comme lus tous les messages d'un dossier, y compris ceux que l'interface n'a pas chargés.
+async fn read_all_folder(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>, Json(p): Json<FolderReq>) -> ApiResult<StatusCode> {
+    let a = own_account(&state, &user, id).await?;
+    let mut s = open(&a).await?;
+    let mb = s.select(&p.name).await.map_err(imap_err)?;
+    if mb.exists > 0 {
+        let _: Vec<_> = s.uid_store("1:*", "+FLAGS.SILENT (\\Seen)").await.map_err(imap_err)?.try_collect().await.map_err(imap_err)?;
+    }
+    release(a.id, s).await;
+    if is_inbox(&p.name) {
+        sqlx::query("UPDATE mail_messages SET seen = TRUE WHERE account_id = $1 AND NOT seen").bind(id).execute(&state.pool).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -943,6 +959,8 @@ struct AttachRef {
 
 #[derive(Deserialize)]
 struct MsgRef {
+    /// Boîte du message ; absente : celle qui envoie.
+    account: Option<Uuid>,
     folder: String,
     uid: u32,
 }
@@ -1041,9 +1059,25 @@ fn content_type(mime: &str) -> ContentType {
     ContentType::parse(mime).unwrap_or_else(|_| ContentType::parse("application/octet-stream").unwrap())
 }
 
+/// Boîte du message d'origine quand ce n'est pas celle qui envoie (même propriétaire exigé).
+async fn source_account(state: &AppState, user: &AuthUser, sender: Uuid, r: Option<&MsgRef>) -> ApiResult<Option<Account>> {
+    match r.and_then(|r| r.account).filter(|id| *id != sender) {
+        Some(id) => own_account(state, user, id).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+async fn mark_answered(s: &mut Imap, r: &MsgRef) -> ApiResult<()> {
+    s.select(&r.folder).await.map_err(imap_err)?;
+    let _: Vec<_> = s.uid_store(r.uid.to_string(), "+FLAGS.SILENT (\\Answered)").await.map_err(imap_err)?.try_collect().await.map_err(imap_err)?;
+    Ok(())
+}
+
 async fn send(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>, Json(p): Json<SendReq>) -> ApiResult<Json<serde_json::Value>> {
     let a = own_account(&state, &user, id).await?;
     let cfg = smtp_cfg(&a)?;
+    let reply_from = source_account(&state, &user, a.id, p.reply.as_ref()).await?;
+    let forward_from = source_account(&state, &user, a.id, p.forward.as_ref()).await?;
     let (to, cc, bcc) = (parse_mailboxes(&p.to)?, parse_mailboxes(&p.cc)?, parse_mailboxes(&p.bcc)?);
     if to.len() + cc.len() + bcc.len() == 0 {
         return Err(ApiError::bad_request("mail_no_recipient"));
@@ -1088,9 +1122,12 @@ async fn send(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid
     }
     let mut session: Option<Imap> = None;
     if let Some(f) = &p.forward {
-        let mut s = open(&a).await?;
+        let mut s = open(forward_from.as_ref().unwrap_or(&a)).await?;
         let raw = fetch_raw(&mut s, &f.folder, f.uid, true).await?;
-        session = Some(s);
+        match &forward_from {
+            Some(other) => release(other.id, s).await,
+            None => session = Some(s),
+        }
         if let Some(orig) = MessageParser::default().parse(&raw) {
             for part in orig.attachments() {
                 let mime = part.content_type().map(|c| format!("{}/{}", c.ctype(), c.subtype().unwrap_or("octet-stream"))).unwrap_or_else(|| "application/octet-stream".into());
@@ -1163,11 +1200,15 @@ async fn send(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid
             }
             sent_folder = sent;
         }
-        if let Some(r) = &p.reply {
-            s.select(&r.folder).await.map_err(imap_err)?;
-            let _: Vec<_> = s.uid_store(r.uid.to_string(), "+FLAGS.SILENT (\\Answered)").await.map_err(imap_err)?.try_collect().await.map_err(imap_err)?;
+        if let (Some(r), None) = (&p.reply, &reply_from) {
+            mark_answered(&mut s, r).await?;
         }
         release(a.id, s).await;
+        if let (Some(r), Some(other)) = (&p.reply, &reply_from) {
+            let mut s = open(other).await?;
+            mark_answered(&mut s, r).await?;
+            release(other.id, s).await;
+        }
         ApiResult::Ok(())
     };
     // Le message est parti : un échec ici n'est signalé qu'en avertissement.
@@ -1178,6 +1219,36 @@ async fn send(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[sqlx::test]
+    async fn the_original_message_is_read_in_its_own_mailbox(pool: sqlx::PgPool) {
+        let ws: Uuid = sqlx::query_scalar("INSERT INTO workspaces (name) VALUES ('W') RETURNING id").fetch_one(&pool).await.unwrap();
+        let mut boxes = Vec::new();
+        for (i, mail) in ["a@example.org", "b@example.org"].into_iter().enumerate() {
+            let user: Uuid = sqlx::query_scalar("INSERT INTO users (email, name) VALUES ($1, $1) RETURNING id").bind(mail).fetch_one(&pool).await.unwrap();
+            for _ in 0..2 - i {
+                let id: Uuid = sqlx::query_scalar("INSERT INTO mail_accounts (user_id, workspace_id, label, imap_host, username, password_enc) VALUES ($1, $2, 'x', 'imap.test', 'x', 'x') RETURNING id")
+                    .bind(user)
+                    .bind(ws)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                boxes.push((user, id));
+            }
+        }
+        let [(alice, sender), (_, other), (_, foreign)] = boxes[..] else { panic!() };
+        let state = AppState::new(pool.clone(), "http://localhost".into());
+        let user = AuthUser { id: alice, is_super_admin: false };
+        let msg = |account: Option<Uuid>| serde_json::from_value::<MsgRef>(serde_json::json!({ "folder": "INBOX", "uid": 7, "account": account })).unwrap();
+        // Ancien client (sans boîte) ou même boîte : la session de l'expéditeur sert.
+        assert!(serde_json::from_str::<MsgRef>(r#"{"folder":"INBOX","uid":7}"#).unwrap().account.is_none());
+        assert!(source_account(&state, &user, sender, Some(&msg(None))).await.unwrap().is_none());
+        assert!(source_account(&state, &user, sender, Some(&msg(Some(sender)))).await.unwrap().is_none());
+        // Autre boîte de la même personne : c'est là que le message est cherché.
+        assert_eq!(source_account(&state, &user, sender, Some(&msg(Some(other)))).await.unwrap().unwrap().id, other);
+        // Boîte de quelqu'un d'autre : refusée.
+        assert!(matches!(source_account(&state, &user, sender, Some(&msg(Some(foreign)))).await, Err(ApiError::NotFound)));
+    }
 
     #[test]
     fn mutf7_roundtrip() {

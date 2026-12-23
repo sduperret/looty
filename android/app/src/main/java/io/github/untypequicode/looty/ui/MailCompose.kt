@@ -92,6 +92,8 @@ fun ComposeScreen(state: AppState, mode: String, prefillTo: String, onClose: () 
     var accountId by remember { mutableStateOf(state.currentMailAccount?.takeIf { it.can_send }?.id ?: senders.firstOrNull()?.id) }
     val account = senders.firstOrNull { it.id == accountId }
     val original: MailMessage? = remember { if (mode == "new") null else state.openMail }
+    // Boîte du message d'origine : l'expéditeur choisi peut en être une autre.
+    val originalAccount = remember { state.currentMailAccount?.id }
     val wrote = stringResource(R.string.mail_wrote, mailFullDate(original?.date), original?.from?.firstOrNull()?.formatted().orEmpty())
     val fwdHeader = listOf(
         "---------- " + stringResource(R.string.forwarded_header) + " ----------",
@@ -186,9 +188,9 @@ fun ComposeScreen(state: AppState, mode: String, prefillTo: String, onClose: () 
             if (m != null && mode != "forward") {
                 m.message_id?.let { put("in_reply_to", it) } ?: put("in_reply_to", JsonNull)
                 putJsonArray("references") { (m.references + listOfNotNull(m.message_id)).takeLast(20).forEach { add(it) } }
-                putJsonObject("reply") { put("folder", m.folder); put("uid", m.uid) }
+                putJsonObject("reply") { put("account", originalAccount); put("folder", m.folder); put("uid", m.uid) }
             }
-            if (m != null && mode == "forward") putJsonObject("forward") { put("folder", m.folder); put("uid", m.uid) }
+            if (m != null && mode == "forward") putJsonObject("forward") { put("account", originalAccount); put("folder", m.folder); put("uid", m.uid) }
         }
         scope.launch {
             state.sendMail(acc.id, body)
