@@ -1,11 +1,12 @@
 /*
  * Écran Calendrier : fidélité aux maquettes (docs/design/simulator.html, pCal), dix thèmes.
  * Dans les maquettes, la teinte d'un événement dépend du thème (--t-*-bg et --t-*) : plage pleine (Métro),
- * neutre (Nocturne, Grille, Cocon), teinte légère à encre colorée (Sumi, Riso, Départs, Tampon, Graphite),
+ * teinte légère à encre teintée (Nocturne, Grille, Cocon), teinte légère à encre colorée (Sumi, Riso, Départs, Tampon, Graphite),
  * surligneur (Surligneur). Trois réglages par thème, en clair et en sombre :
  *   --evt : part de la couleur de l'événement dans le fond ;
  *   --evi : part de la couleur de l'événement dans l'encre (heure, filet) ;
  *   --evb : force du filet.
+ * --evt et --evi ne sont jamais nuls ensemble : la couleur distingue les calendriers, dans tous les thèmes.
  * Jetons uniquement (aucune couleur en dur).
  */
 
@@ -44,12 +45,10 @@
 :root[data-look] .wk-day.today b { border-radius: var(--r-sm); }
 
 /* Réglages par thème (clair puis sombre) */
-:root[data-look='nocturne'], :root[data-look='grille'] { --evt: 0%; --evi: 0%; }
-:root.dark[data-look='nocturne'], :root.dark[data-look='grille'] { --evt: 0%; --evi: 0%; }
+:root[data-look='nocturne'], :root[data-look='grille'], :root[data-look='cocon'] { --evt: 14%; --evi: 35%; --evb: 60%; }
+:root.dark[data-look='nocturne'], :root.dark[data-look='grille'], :root.dark[data-look='cocon'] { --evt: 24%; --evi: 40%; --evb: 60%; }
 :root[data-look='sumi'] { --evt: 9%; --evi: 70%; }
 :root.dark[data-look='sumi'] { --evt: 12%; --evi: 70%; }
-:root[data-look='cocon'] { --evt: 0%; --evi: 0%; }
-:root.dark[data-look='cocon'] { --evt: 0%; --evi: 0%; }
 :root[data-look='riso'] { --evt: 13%; --evi: 75%; }
 :root.dark[data-look='riso'] { --evt: 16%; --evi: 70%; }
 :root[data-look='surligneur'] { --evt: 50%; --evi: 0%; }
@@ -58,11 +57,6 @@
 :root.dark[data-look='departs'], :root.dark[data-look='tampon'] { --evt: 0%; --evi: 85%; }
 :root[data-look='graphite'] { --evt: 8%; --evi: 75%; }
 :root.dark[data-look='graphite'] { --evt: 15%; --evi: 70%; }
-
-/* Cocon : fonds neutres, la couleur n'est que dans les actions. */
-:root[data-look='cocon'] .wk-ev.wk-ev,
-:root[data-look='cocon'] .wk-cell .chip.filled.chip { background: color-mix(in srgb, var(--text) 5%, var(--bg-card)); }
-:root[data-look='cocon'] .wk-ev.wk-ev:hover { background: color-mix(in srgb, var(--text) 10%, var(--bg-card)); }
 
 /* Métro : plages pleines de la couleur de l'événement, encre noire ou blanche selon la clarté. */
 :root[data-look='metro'] .wk-ev.wk-ev,
