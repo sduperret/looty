@@ -174,6 +174,8 @@ import kotlinx.serialization.json.JsonObject
 @Serializable data class DeleteResult(val permanent: Boolean = false)
 @Serializable data class FolderCreated(val name: String = "")
 @Serializable data class Created(val id: String)
+@Serializable data class CallPerson(val id: String = "", val name: String = "")
+@Serializable data class CallPeople(val people: List<CallPerson> = emptyList())
 
 // --- Tableaux et tâches (G2) ---
 @Serializable data class Label(val id: String, val name: String, val color: String = "#5e6ad2")
@@ -193,6 +195,8 @@ import kotlinx.serialization.json.JsonObject
     val labels: List<Label> = emptyList(),
     val assignees: List<String> = emptyList(),
     val validations: List<String> = emptyList(),
+    /** Sous-ensemble de [validations] : ne feront pas la tâche (résolue, pas validée). */
+    val wont_do: List<String> = emptyList(),
     val updated_at: String? = null,
     /** Répétition (daily, weekly, biweekly, monthly, yearly) : terminée, la tâche crée la suivante. */
     val repeat: String? = null,

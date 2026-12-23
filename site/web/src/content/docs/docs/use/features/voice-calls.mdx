@@ -13,29 +13,35 @@ A **voice call** lets the people who can open a page or a project talk while the
 
 ## Start or join a call
 
-- Click **Start call** in the header of a page or a project. If a call is already running, the button reads **Join call · 2** with the number of people in it, and shows their names on hover.
-- Your browser asks for the microphone the first time. If you refuse, the call bar explains how to allow it again.
-- The call bar floats at the bottom of the screen and **stays while you change page**: keep talking while you open a board or another document. Use **Leave** (or close the tab) to hang up.
+- Click **Start call** in the header of a page, a project or a workspace home. If a call is already running, the button reads **Join call · 2** with the number of people in it, and shows their names on hover.
+- Your browser asks for the microphone the first time. If you refuse, a message explains how to allow it again.
+- Joining opens the **call view** in place of the content; the sidebar stays available. Use **Leave** (or close the tab) to hang up.
+
+## Keep using Looty
+
+- **Minimize**, `Esc` or opening another page turns the call into a **small window**: the person speaking, or the shared screen. Nothing goes back to full size by itself.
+- Drag the window to the corner you want (or focus its handle and use the arrow keys).
+- **Hide the video** leaves only a **pill** with the time, the microphone and hang up. A click on the time brings the small window back, **Expand** the call view.
 
 ## In the call
 
 - **Mute**: the microphone button, or `Ctrl`+`Alt`+`M` (`Cmd`+`Alt`+`M` on Mac). Others see who is muted.
 - **Push to talk** (optional, off by default): in the call settings, tick *Push to talk*. The microphone stays muted until you **hold a key** (the backtick key by default; *Change key* picks another). Releasing the key, or leaving the window, mutes you again. The key is ignored while you type in a text field and with `Ctrl`, `Alt` or `Cmd` held. The choice is kept on this device.
-- **Who is speaking** is shown by a ring around the avatar.
-- **Settings** (gear): choose the microphone and set the volume of each person. If the microphone is unplugged, Looty switches to the default one or tells you to pick another; you keep listening.
+- **Who is speaking** is shown by a ring around their tile. Click a tile to **pin** it large.
+- **Participants**: the volume of each person. **Call settings**: choose the microphone and the camera. If the microphone is unplugged, Looty switches to the default one or tells you to pick another; you keep listening.
 - Echo cancellation, noise suppression and automatic gain are on. Audio is Opus, tuned for voice, with silence suppression.
 
 ## On Android and desktop
 
-- **Android app**: the first call asks for the microphone (and the camera for video); only your own Looty instance can use them. During a call a notification stays visible with **Hang up** and **Speaker / Earpiece**, so you can lock the phone or open another app and keep talking. Wired, USB and Bluetooth headsets are used automatically, otherwise the speaker. Same in the direct and F-Droid builds. If you refused the permission, allow *Microphone* in Android settings, *Apps*, *Looty*, *Permissions*.
-- Leaving the web screen with the back gesture hangs up (the call lives in that screen); use the home gesture to put the app aside. Some phone makers kill background apps to save battery: set Looty to "unrestricted" battery use if calls cut off.
+- **Android app**: the phone icon of a document, a project or the workspace home starts or joins the call, with the number of people in it (server 0.102 or later). The first call asks for the microphone (and the camera for video); only your own Looty instance can use them. During a call a notification stays visible with **Mute**, **Hang up** and **Speaker / Earpiece**, so you can lock the phone or open another app and keep talking. Wired, USB and Bluetooth headsets are used automatically, otherwise the speaker. Same in the direct and F-Droid builds. If you refused the permission, allow *Microphone* in Android settings, *Apps*, *Looty*, *Permissions*.
+- **Minimize**, the back gesture or the home gesture put the call in a **small floating window**; it ends only when you hang up. If you close the window, the notification or the phone icon brings you back. Some phone makers kill background apps to save battery: set Looty to "unrestricted" battery use if calls cut off.
 - **Screen sharing is not available in the Android app** (the system web view cannot do it): the button is hidden. Use the browser.
 - **Desktop app (Linux)**: the microphone and camera are allowed for Looty's own window (nothing else). **Screen sharing is not supported in the desktop app yet**; use the browser to share a screen. Windows asks for the microphone in its own prompt.
 
 ## Camera and screen sharing
 
-- **Camera**: the camera button turns your camera on or off; the call settings let you pick the device. You see your own preview and a thumbnail of everyone with a camera on, and the person speaking is highlighted.
-- **Share your screen**: the monitor button lets you share the whole screen, a window or a browser tab. System sound is shared when your browser allows it (Chrome and Edge, for a tab or a whole screen). Everyone sees the shared screen large, with **who is sharing**; **Stop sharing** is one click, in the call bar or under the preview, and closing the browser's own "stop sharing" bar works too.
+- **Camera**: the camera button turns your camera on or off; the call settings let you pick the device. Everyone has a tile, with their avatar when the camera is off.
+- **Share your screen**: the monitor button lets you share the whole screen, a window or a browser tab. System sound is shared when your browser allows it (Chrome and Edge, for a tab or a whole screen). Everyone sees the shared screen large, with **who is sharing**; **Stop sharing** is one click, in the call view, and closing the browser's own "stop sharing" bar works too.
 - **Full screen** and **picture in picture** are on every video (hover it).
 - The screen is sent sharp but with few frames per second (5 to 15), which is what text needs; cameras are 640x360 at 24 fps for two people and lighter as more people join.
 - **Audio keeps priority**: when the network is weak the video drops quality first, and Looty lowers the video bitrate when it measures packet loss or high latency.
@@ -43,7 +49,7 @@ A **voice call** lets the people who can open a page or a project talk while the
 
 ## Connection quality and recovery
 
-- A colored dot in the call bar shows the worst link: **good** (latency under 150 ms, loss under 3 %, jitter under 30 ms), **fair** (up to 300 ms, 8 % loss, 60 ms jitter) or **poor** beyond. **Call settings > Connection details** shows latency, loss, jitter and bitrate for each participant.
+- A colored dot at the top of the call view shows the worst link: **good** (latency under 150 ms, loss under 3 %, jitter under 30 ms), **fair** (up to 300 ms, 8 % loss, 60 ms jitter) or **poor** beyond. **Call settings > Connection details** shows latency, loss, jitter and bitrate for each participant.
 - After a network change (Wi-Fi to mobile data, cable unplugged) or a drop, each link restarts by itself (ICE restart) with growing delays (1 s, 2 s, 4 s ... up to 30 s) and is rebuilt from scratch if it keeps failing. You stay in the call.
 - If the connection to the Looty server is lost, voice and video **continue between participants**; a notice appears and the call is resynchronised when the server is back. Session revalidations never end a call.
 - Measured on the automated test with two browsers: round-trip time under 150 ms required (usually a few milliseconds on a local network).
