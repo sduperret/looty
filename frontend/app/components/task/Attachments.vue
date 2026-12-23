@@ -5,6 +5,7 @@ import type { TaskAttachment } from '~/types'
 import { api, uploadFile } from '~/composables/api'
 import { confirmDialog } from '~/composables/useConfirm'
 import { useI18n } from '~/composables/useI18n'
+import { useLayer } from '~/composables/useLayer'
 import { motion } from '~/composables/useMotion'
 
 const props = defineProps<{ taskId: string; canWrite: boolean }>()
@@ -67,6 +68,7 @@ function open(a: TaskAttachment) {
   else window.open(url(a), '_blank', 'noopener')
 }
 
+useLayer(computed(() => !!preview.value), () => { preview.value = null }, { modal: true })
 const lightbox = ref<HTMLElement | null>(null)
 watch(preview, (p) => { if (p) nextTick(() => motion.dialog.onEnter(lightbox.value!, () => {})) })
 </script>
@@ -107,7 +109,7 @@ watch(preview, (p) => { if (p) nextTick(() => motion.dialog.onEnter(lightbox.val
       <ViewerPdf v-if="pdfPreview" :src="url(pdfPreview)" :name="pdfPreview.filename" height="72vh" />
     </UiDialog>
     <Teleport to="body">
-      <div v-if="preview" class="lb" @click="preview = null">
+      <div v-if="preview" class="lb" role="dialog" aria-modal="true" :aria-label="preview.filename" @click="preview = null">
         <div ref="lightbox" class="lb-inner" @click.stop>
           <img :src="url(preview)" :alt="preview.filename" />
           <div class="lb-bar">

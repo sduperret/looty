@@ -26,7 +26,7 @@ function close() {
   open.value = false
   emit('close')
 }
-useLayer(open, close, { modal: true })
+useLayer(open, () => { if (props.closable) close() }, { modal: true })
 const { isMobile } = useBreakpoint()
 const panelMotion = computed(() => (isMobile.value && !props.top ? motion.sheet : motion.dialog))
 
