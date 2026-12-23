@@ -105,6 +105,11 @@ fn label(fr: bool, f: &str, e: &str, color: &str) -> LabelTpl {
     LabelTpl { name: pick(fr, f, e), color: color.to_string() }
 }
 
+pub(crate) fn github_board(fr: bool) -> BoardTpl {
+    let names = [("À trier", "To triage"), ("À faire", "To do"), ("En cours", "In progress"), ("En revue", "In review"), ("Terminé", "Done")];
+    BoardTpl { labels: vec![], columns: names.iter().enumerate().map(|(i, (f, e))| col(fr, f, e, i == 4, vec![])).collect() }
+}
+
 /// (identifiant, genre, nom) des modèles fournis.
 fn builtin_list(fr: bool) -> Vec<(&'static str, &'static str, String)> {
     vec![
@@ -175,7 +180,7 @@ fn builtin(id: &str, fr: bool) -> Option<Chosen> {
     })
 }
 
-async fn is_french(pool: &sqlx::PgPool, user: Uuid) -> bool {
+pub(crate) async fn is_french(pool: &sqlx::PgPool, user: Uuid) -> bool {
     let locale: Option<String> = sqlx::query_scalar("SELECT locale FROM users WHERE id = $1").bind(user).fetch_optional(pool).await.ok().flatten().flatten();
     locale.as_deref().map(|l| l.starts_with("fr")).unwrap_or(true)
 }

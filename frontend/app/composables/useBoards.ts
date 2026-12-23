@@ -22,6 +22,13 @@ export function useBoards() {
     return b
   }
 
+  async function createFromRepo(repo: string, label: string) {
+    const ws = wsId.value
+    const b = await api<BoardSummary>(`/api/workspaces/${ws}/github-boards`, { method: 'POST', body: { repo, label: label || null } })
+    qc.setQueryData<BoardSummary[]>(wsKeys.boards(ws), (old) => (old && !old.some((x) => x.id === b.id) ? [...old, b] : old))
+    await navigateTo(links.board(ws, b.id))
+  }
+
   async function renameBoard(id: string, name: string) {
     qc.setQueryData<BoardSummary[]>(wsKeys.boards(wsId.value), (old) => old?.map((b) => (b.id === id ? { ...b, name } : b)))
     await api(`/api/boards/${id}`, { method: 'PUT', body: { name } })
@@ -44,5 +51,5 @@ export function useBoards() {
     return true
   }
 
-  return { createBoard, renameBoard, deleteBoard }
+  return { createBoard, createFromRepo, renameBoard, deleteBoard }
 }

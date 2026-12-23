@@ -56,6 +56,10 @@ pub async fn run(pool: Option<&PgPool>, base_url: &str, local_accounts: bool, he
         Some(pool) => {
             out.extend(check_oidc(pool, base_url, local_accounts).await);
             out.push(check_smtp(pool).await);
+            out.push(match crate::github::diagnose(pool).await {
+                None => check("github", Status::Skip, "github_off", ""),
+                Some((code, name)) => check("github", match code { "" => Status::Ok, "github_no_webhook" | "github_no_message" => Status::Warn, _ => Status::Error }, code, name),
+            });
             out.push(check_database(pool).await);
         }
         None => out.push(check("database", Status::Error, "db_unreachable", "")),

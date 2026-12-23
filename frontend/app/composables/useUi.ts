@@ -11,6 +11,8 @@ const shortcutsOpen = ref(false)
 const createBoardOpen = ref(false)
 /** Espace où créer le tableau (vide : l'espace courant), ex. l'espace perso depuis un autre. */
 const createBoardIn = ref('')
+/** Ouvre « Nouveau tableau » sur le choix d'un dépôt GitHub. */
+const createBoardGithub = ref(false)
 /** Valeurs proposées à l'ouverture de « Nouvelle tâche » (ex. échéance Moodle). */
 export interface CreateTaskDefaults {
   boardId?: string; columnId?: string; title?: string; description?: string; dueDate?: string | null
@@ -49,6 +51,7 @@ export function useUi() {
     shortcutsOpen,
     createBoardOpen,
     createBoardIn,
+    createBoardGithub,
     createTaskOpen,
     createTaskDefaults,
     openCreateTask,

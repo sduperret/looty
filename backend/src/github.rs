@@ -117,13 +117,19 @@ pub(crate) async fn get_json(path: &str, token: &str) -> Result<Value, GhError> 
 pub(crate) struct App {
     app_id: i64,
     name: String,
-    pub(crate) html_url: String,
+    html_url: String,
     owner_login: Option<String>,
     client_id: String,
     client_secret_enc: String,
     private_key_enc: String,
     webhook_secret_enc: Option<String>,
     pub(crate) last_webhook_at: Option<DateTime<Utc>>,
+}
+
+impl App {
+    pub(crate) fn install_url(&self) -> String {
+        format!("{}/installations/new", self.html_url)
+    }
 }
 
 pub(crate) async fn app(pool: &PgPool) -> ApiResult<Option<App>> {
@@ -212,6 +218,8 @@ fn manifest(base: &str) -> Value {
         "url": base,
         "redirect_url": format!("{base}/api/github/app/callback"),
         "callback_urls": [format!("{base}/api/github/callback")],
+        "setup_url": format!("{base}/api/github/installed"),
+        "setup_on_update": true,
         // Une application privée n'est utilisable que par les membres de l'organisation qui la possède.
         "public": true,
         "default_permissions": { "issues": "write", "metadata": "read" },
@@ -281,7 +289,7 @@ fn finish(flow: &Flow, r: ApiResult<()>, done: &str) -> Response {
 }
 
 pub fn admin_routes() -> Router<AppState> {
-    Router::new().route("/", get(admin_status).delete(forget_app)).route("/manifest", post(start_manifest))
+    Router::new().route("/", get(admin_status).delete(forget_app)).route("/manifest", post(start_manifest)).route("/installations", get(installations))
 }
 
 async fn admin_status(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
@@ -297,6 +305,32 @@ async fn admin_status(State(state): State<AppState>, user: AuthUser) -> ApiResul
         "accounts": accounts,
         "boards": boards,
     })))
+}
+
+/// Appel fait au nom de l'application elle-même.
+async fn get_as_app(pool: &PgPool, path: &str) -> ApiResult<Value> {
+    let app = require_app(pool).await?;
+    let jwt = app_jwt(app.app_id, &secret(&app.private_key_enc)?, Utc::now().timestamp())?;
+    Ok(get_json(path, &jwt).await?)
+}
+
+async fn installations(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
+    require_super_admin(&user)?;
+    let list = get_as_app(&state.pool, "/app/installations?per_page=100").await?;
+    Ok(Json(json!({ "accounts": list.as_array().into_iter().flatten().filter_map(|i| i["account"]["login"].as_str()).collect::<Vec<_>>() })))
+}
+
+/// Pour le diagnostic : code du problème (vide si tout va bien) et détail.
+pub(crate) async fn diagnose(pool: &PgPool) -> Option<(&'static str, String)> {
+    let app = app(pool).await.ok().flatten()?;
+    Some(match get_as_app(pool, "/app").await {
+        Err(ApiError::BadRequest(m)) if m == "github_secret_unreadable" => ("github_secret", app.name),
+        Err(ApiError::BadRequest(m)) if m == "github_unreachable" => ("github_unreachable", app.name),
+        Err(_) => ("github_app_refused", app.name),
+        Ok(_) if app.webhook_secret_enc.is_none() => ("github_no_webhook", app.name),
+        Ok(_) if app.last_webhook_at.is_none() => ("github_no_message", app.name),
+        Ok(_) => ("", app.name),
+    })
 }
 
 #[derive(Deserialize)]
@@ -383,8 +417,10 @@ pub(crate) async fn login_of(pool: &PgPool, user: Uuid) -> ApiResult<Option<(Str
 
 async fn my_account(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     let account = login_of(&state.pool, user.id).await?;
+    let app = app(&state.pool).await?;
     Ok(Json(json!({
-        "available": app(&state.pool).await?.is_some(),
+        "available": app.is_some(),
+        "install_url": app.map(|a| a.install_url()),
         "account": account.map(|(login, broken)| json!({ "login": login, "broken": broken })),
     })))
 }
@@ -527,7 +563,19 @@ pub(crate) async fn user_token(pool: &PgPool, user: Uuid) -> ApiResult<String> {
 }
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/app/callback", get(app_callback)).route("/callback", get(account_callback)).route("/webhook", post(webhook))
+    Router::new().route("/app/callback", get(app_callback)).route("/callback", get(account_callback)).route("/installed", get(installed)).route("/webhook", post(webhook))
+}
+
+#[derive(Deserialize)]
+struct Installed {
+    state: Option<String>,
+    setup_action: Option<String>,
+}
+
+/// Retour après l'installation. Simple redirection : `installation_id` peut être falsifié, on ne s'en sert pas.
+async fn installed(Query(q): Query<Installed>) -> Response {
+    let done = if q.setup_action.as_deref() == Some("request") { "requested" } else { "installed" };
+    back_to(&crate::auth::safe_redirect(q.state.as_deref()), "github", done)
 }
 
 fn signed(secret: &str, header: Option<&str>, body: &[u8]) -> bool {
