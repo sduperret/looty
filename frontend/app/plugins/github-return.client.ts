@@ -2,7 +2,6 @@ import { translate } from '~/composables/useI18n'
 import { errorMessage } from '~/composables/api'
 import { toast } from '~/composables/useToast'
 
-/** Retour de GitHub : annonce le résultat, puis nettoie l'adresse. */
 export default defineNuxtPlugin((nuxt) => {
   const query = new URLSearchParams(window.location.search)
   const done = query.get('github')

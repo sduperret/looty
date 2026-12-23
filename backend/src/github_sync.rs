@@ -1,9 +1,4 @@
 //! Tableaux reliés à un dépôt GitHub : lien, import et synchronisation des issues (ADR 0026).
-//!
-//! - GitHub fait foi pour le titre, la description et l'état ouvert/fermé ; tout le reste (colonne, dates,
-//!   personnes, commentaires) appartient à Looty et n'est pas envoyé.
-//! - Looty vers GitHub : fermer et rouvrir seulement, avec le compte GitHub de la personne (`push_state`).
-//! - GitHub vers Looty : un webhook signale l'issue à relire ; un rattrapage périodique couvre les messages perdus.
 
 use axum::{
     extract::{Path, State},
@@ -26,7 +21,6 @@ use crate::github::{self, GhError};
 use crate::state::AppState;
 
 const PER_PAGE: usize = 100;
-/// Au plus 5 000 issues par passage ; seul le premier import ne reprend pas la suite.
 const MAX_PAGES: usize = 50;
 const MAX_TITLE: usize = 255;
 
@@ -37,7 +31,6 @@ pub struct IssueRef {
     pub number: i64,
     pub url: String,
     pub repo: String,
-    /// Compte GitHub à l'origine du dernier changement d'état.
     pub state_by: Option<String>,
 }
 
@@ -69,10 +62,6 @@ pub(crate) async fn board_link(pool: &PgPool, board_id: Uuid) -> ApiResult<Optio
         .await?)
 }
 
-// ---------------------------------------------------------------------------
-// Looty vers GitHub
-// ---------------------------------------------------------------------------
-
 /// Ferme ou rouvre l'issue de la tâche, au nom de `user`. À appeler **avant** de changer la tâche : si GitHub
 /// refuse, la tâche ne bouge pas. Sans effet pour une tâche sans issue.
 pub(crate) async fn push_state(state: &AppState, user: Uuid, task_id: Uuid, done: bool) -> ApiResult<()> {
@@ -99,7 +88,6 @@ pub(crate) async fn push_state(state: &AppState, user: Uuid, task_id: Uuid, done
     Ok(())
 }
 
-/// Délie la tâche si l'application, elle, a accès au dépôt et n'y trouve plus l'issue.
 async fn detach_if_gone(state: &AppState, task_id: Uuid) -> ApiResult<bool> {
     let Some((board, number)) = sqlx::query_as::<_, (Uuid, i64)>("SELECT board_id, number FROM github_issues WHERE task_id = $1").bind(task_id).fetch_optional(&state.pool).await? else { return Ok(true) };
     let Some(link) = load_link(&state.pool, board).await? else { return Ok(true) };
@@ -110,10 +98,6 @@ async fn detach_if_gone(state: &AppState, task_id: Uuid) -> ApiResult<bool> {
     detach(state, &link, number).await?;
     Ok(true)
 }
-
-// ---------------------------------------------------------------------------
-// Lien d'un tableau (administrateurs de l'espace)
-// ---------------------------------------------------------------------------
 
 pub fn board_routes() -> Router<AppState> {
     Router::new().route("/", get(status).put(link).delete(unlink)).route("/repos", get(repos)).route("/sync", post(sync_now))
@@ -265,10 +249,6 @@ async fn sync_now(State(state): State<AppState>, user: AuthUser, Path(board): Pa
     board_link(&state.pool, board).await?.map(Json).ok_or(ApiError::NotFound)
 }
 
-// ---------------------------------------------------------------------------
-// GitHub vers Looty
-// ---------------------------------------------------------------------------
-
 #[derive(sqlx::FromRow)]
 struct Link {
     board_id: Uuid,
@@ -343,7 +323,6 @@ fn stable_html(html: &str) -> String {
     text
 }
 
-/// Premier import (issues ouvertes), puis issues modifiées depuis le dernier passage.
 pub(crate) async fn sync_board(state: &AppState, board: Uuid) -> ApiResult<()> {
     let lock = lock_of(board);
     let _one = lock.lock().await;
@@ -380,7 +359,6 @@ async fn pull(state: &AppState, link: &Link) -> ApiResult<()> {
         None => "state=open&sort=created&direction=asc".to_string(),
         Some(t) => format!("state=all&sort=updated&direction=asc&since={}", t.format("%Y-%m-%dT%H:%M:%SZ")),
     };
-    // Une minute de marge pour les horloges : relire une issue est sans effet.
     let mut until = started - chrono::Duration::minutes(1);
     for page in 1..=MAX_PAGES {
         let v = github::get_json(&format!("/repos/{}/issues?{query}&per_page={PER_PAGE}&page={page}", link.repo), &token).await?;
@@ -407,7 +385,6 @@ async fn last_state_actor(repo: &str, token: &str, issue: &Value, closed: bool) 
     }
     let url = format!("/repos/{repo}/issues/{}/events?per_page=100", issue["number"].as_i64()?);
     let (mut events, headers) = github::send(github::http().get(format!("{}{url}", github::api_base())).bearer_auth(token)).await.ok()?;
-    // Les plus récents sont sur la dernière page.
     if let Some(n) = headers.get("link").and_then(|l| l.to_str().ok()).and_then(last_page) {
         events = github::get_json(&format!("{url}&page={n}"), token).await.ok()?;
     }
@@ -420,7 +397,6 @@ fn last_page(link: &str) -> Option<u32> {
     reqwest::Url::parse(url).ok()?.query_pairs().find(|(k, _)| k == "page")?.1.parse().ok()
 }
 
-/// Met la tâche en accord avec l'issue ; la crée si elle est ouverte et n'a pas encore été importée.
 async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, actor: Option<Actor>, first: bool) -> ApiResult<()> {
     // L'API des issues renvoie aussi les pull requests.
     if issue.get("pull_request").is_some_and(|p| !p.is_null()) {
@@ -445,7 +421,6 @@ async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, 
         None => return create_task(state, link, number, url, &title, description, &hash, first).await,
     };
 
-    // Table complète, corbeille comprise : une tâche restaurée est ainsi à jour.
     let (trashed, done, old_title, old_description): (bool, bool, String, Option<String>) =
         sqlx::query_as("SELECT deleted_at IS NOT NULL, is_completed, title, description FROM tasks_all WHERE id = $1").bind(task_id).fetch_one(pool).await?;
     let mut changed = false;
@@ -512,7 +487,6 @@ async fn create_task(state: &AppState, link: &Link, number: i64, url: &str, titl
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    // Premier import : un seul message à la fin, pas un par issue (ni autant de webhooks sortants).
     if !first {
         crate::board::emit_task(state, link.workspace_id, "TASK_CREATED", task).await;
     }
@@ -576,7 +550,6 @@ async fn detach(state: &AppState, link: &Link, number: i64) -> ApiResult<()> {
     Ok(())
 }
 
-/// Rattrapage : toutes les heures si un webhook est arrivé dans la semaine, sinon toutes les cinq minutes.
 pub fn start_worker(state: AppState) {
     tokio::spawn(async move {
         loop {

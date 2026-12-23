@@ -125,7 +125,6 @@ pub struct TaskWithEnrichment {
     pub wont_do: Vec<String>,
     /// Groupes reliés (GLOSSARY) : la tâche suit leurs membres.
     pub groups: Vec<Uuid>,
-    /// Issue GitHub suivie (ADR 0026).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub github: Option<crate::github_sync::IssueRef>,
 }
@@ -562,8 +561,7 @@ async fn apply_completion_automation(pool: &PgPool, board_id: Uuid, task: &Task)
     Ok(())
 }
 
-/// État décidé hors de Looty (issue GitHub fermée ou rouverte) : mêmes suites que dans l'interface, sans contrôle
-/// d'accès.
+/// Sans contrôle d'accès : l'état a été décidé sur GitHub.
 pub(crate) async fn set_completed_externally(state: &AppState, board_id: Uuid, task_id: Uuid, done: bool, actor: Option<Uuid>, reopen_in: Option<Uuid>) -> ApiResult<()> {
     let pool = &state.pool;
     sqlx::query("UPDATE tasks SET is_completed = $2, updated_at = NOW() WHERE id = $1").bind(task_id).bind(done).execute(pool).await?;

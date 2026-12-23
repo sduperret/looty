@@ -25,7 +25,6 @@ use crate::github_sync::{issue_event, sync_board};
 const KEY: &str = include_str!("github_test_key.b64");
 const REPO: &str = "acme/site";
 
-/// Jeton `t-<login>` pour chaque personne, `install-<dépôt>` pour l'application.
 #[derive(Default)]
 struct Hub {
     issues: BTreeMap<i64, Value>,
@@ -33,9 +32,7 @@ struct Hub {
     installed: bool,
     down: bool,
     no_issues: bool,
-    /// La liste montre encore toutes les issues ouvertes.
     stale: bool,
-    /// (auteur, numéro, état demandé)
     patches: Vec<(String, i64, String)>,
     refreshes: Vec<String>,
     queries: Vec<String>,
@@ -180,7 +177,6 @@ struct W {
 }
 
 impl W {
-    /// Ana (propriétaire, écrit sur GitHub) et Ben (membre, sans compte GitHub), un tableau à trois colonnes.
     async fn new(pool: PgPool) -> W {
         let hub = fake_github().await;
         let store = crate::session_store::PgSessionStore::new(pool.clone());
@@ -334,7 +330,6 @@ async fn nobody_acts_under_another_name(pool: PgPool) {
         }
     };
     refused("github_not_connected").await;
-    // Connecté, mais sans droit sur le dépôt.
     w.connect(w.ben, "ben").await;
     refused("github_no_permission").await;
     w.connect(w.ben, "revoked").await;
@@ -357,7 +352,6 @@ async fn text_belongs_to_github_and_the_rest_to_looty(pool: PgPool) {
     for b in [json!({ "title": "Mine" }), json!({ "description": "x" }), json!({ "repeat": "daily" }), json!({ "is_per_person": true })] {
         assert_eq!(put(b.clone()).await.1["error"], "github_read_only", "{b}");
     }
-    // Un client qui renvoie tous les champs, inchangés, n'est pas refusé.
     let (s, v) = put(json!({ "title": "First", "description": "<p>First</p>", "priority": 2, "due_date": "2027-01-01T00:00:00Z" })).await;
     assert_eq!((s, &v["priority"]), (200, &json!(2)));
     assert_eq!(w.api(w.ana, "PUT", &format!("/api/personal/task/{t}"), json!({ "personal": true })).await.0, 400);
@@ -380,14 +374,12 @@ async fn changes_on_github_are_attributed_too(pool: PgPool) {
     w.event("closed", 1, "ana").await;
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM task_activities WHERE task_id = $1").bind(t).fetch_one(&w.pool).await.unwrap();
     assert_eq!(n, 1);
-    // Rouverte par quelqu'un d'inconnu de Looty, message perdu : le rattrapage retrouve l'auteur.
     w.set(1, |i| i["state"] = json!("open"));
     w.hub.lock().unwrap().events.insert(1, json!([{ "event": "reopened", "actor": { "id": 1, "login": "older" } }, { "event": "reopened", "actor": { "id": 2, "login": "zoe" } }, { "event": "labeled", "actor": { "id": 3, "login": "bot" } }]));
     sync_board(&w.state, w.board).await.unwrap();
     assert_eq!(w.row(t).await, ("First".into(), false, w.todo));
     let by: String = sqlx::query_scalar("SELECT state_by FROM github_issues WHERE task_id = $1").bind(t).fetch_one(&w.pool).await.unwrap();
     assert_eq!(by, "zoe");
-    // Une modification du texte faite pendant que l'état a changé n'est pas prise pour l'auteur de la fermeture.
     w.set(2, |i| (i["state"], i["closed_by"]) = (json!("closed"), json!({ "id": 9, "login": "carl" })));
     w.event("edited", 2, "ana").await;
     let by: String = sqlx::query_scalar("SELECT state_by FROM github_issues WHERE task_id = $1").bind(t2).fetch_one(&w.pool).await.unwrap();
@@ -398,7 +390,6 @@ async fn changes_on_github_are_attributed_too(pool: PgPool) {
 async fn deleted_items_are_not_imported_again(pool: PgPool) {
     let w = W::linked(pool, vec![issue(1, "First", "open"), issue(2, "Second", "open")]).await;
     let (t1, t2) = (w.task(1).await, w.task(2).await);
-    // À la corbeille : suit quand même, sans revenir.
     assert_eq!(w.api(w.ben, "DELETE", &format!("/api/boards/tasks/{t1}"), Value::Null).await.0, 204);
     w.set(1, |i| (i["state"], i["title"], i["body"]) = (json!("closed"), json!("New title"), json!("b")));
     sync_board(&w.state, w.board).await.unwrap();
@@ -407,7 +398,6 @@ async fn deleted_items_are_not_imported_again(pool: PgPool) {
     w.set(1, |i| i["state"] = json!("open"));
     sync_board(&w.state, w.board).await.unwrap();
     assert_eq!(w.count().await, 1);
-    // Issue supprimée sur GitHub : la tâche reste, ordinaire et modifiable.
     w.hub.lock().unwrap().issues.remove(&2);
     w.event("deleted", 2, "ana").await;
     assert_eq!(w.api(w.ben, "PUT", &format!("/api/boards/tasks/{t2}"), json!({ "title": "Mine", "is_completed": true })).await.0, 200);
@@ -460,7 +450,6 @@ async fn sign_in_flows_belong_to_the_browser_that_started_them(pool: PgPool) {
     for (sid, path) in [(&other, cb.clone()), (&ana, "/api/github/callback?code=ana&state=x".into())] {
         assert_eq!(w.call(sid, "GET", &path, Value::Null).await.1, "/?github_error=github_flow_expired");
     }
-    // Un état ne sert qu'une fois, même après un essai raté.
     assert_eq!(w.call(&ana, "GET", &cb, Value::Null).await.1, "/?github_error=github_flow_expired");
     w.connect(w.ana, "ana").await;
     assert_eq!(w.connect(w.ben, "ana").await, "/w/x?a=1&github_error=github_account_taken");

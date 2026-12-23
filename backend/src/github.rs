@@ -1,5 +1,4 @@
 //! Application GitHub de l'instance et comptes GitHub des membres (ADR 0026).
-//! Les tableaux reliés et la synchronisation sont dans `github_sync.rs`.
 
 use axum::{
     body::Bytes,
@@ -50,10 +49,6 @@ fn web_base() -> String {
     "https://github.com".into()
 }
 
-// ---------------------------------------------------------------------------
-// Appels
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, PartialEq)]
 pub(crate) enum GhError {
     Unreachable,
@@ -94,7 +89,6 @@ fn error_of(status: u16, headers: &HeaderMap) -> GhError {
 }
 
 pub(crate) async fn send(req: reqwest::RequestBuilder) -> Result<(Value, HeaderMap), GhError> {
-    // `full` : ajoute la description déjà mise en forme (`body_html`).
     let r = req
         .header("accept", "application/vnd.github.full+json")
         .header("x-github-api-version", "2022-11-28")
@@ -118,10 +112,6 @@ pub(crate) async fn send(req: reqwest::RequestBuilder) -> Result<(Value, HeaderM
 pub(crate) async fn get_json(path: &str, token: &str) -> Result<Value, GhError> {
     Ok(send(http().get(format!("{}{path}", api_base())).bearer_auth(token)).await?.0)
 }
-
-// ---------------------------------------------------------------------------
-// Application
-// ---------------------------------------------------------------------------
 
 #[derive(sqlx::FromRow)]
 pub(crate) struct App {
@@ -184,7 +174,6 @@ pub(crate) async fn repo_token(pool: &PgPool, repo_id: i64, repo: &str) -> ApiRe
     new_repo_token(pool, repo_id, repo).await
 }
 
-/// Sans le cache : échoue si l'application n'est plus installée sur le dépôt.
 pub(crate) async fn new_repo_token(pool: &PgPool, repo_id: i64, repo: &str) -> ApiResult<String> {
     let app = require_app(pool).await?;
     let jwt = app_jwt(app.app_id, &secret(&app.private_key_enc)?, Utc::now().timestamp())?;
@@ -202,7 +191,6 @@ pub(crate) async fn new_repo_token(pool: &PgPool, repo_id: i64, repo: &str) -> A
     Ok(token)
 }
 
-/// Sinon l'application est créée sans webhook : GitHub refuserait l'adresse.
 fn reachable(base: &str) -> bool {
     let Ok(u) = reqwest::Url::parse(base) else { return false };
     let host = u.host_str().unwrap_or_default().trim_matches(['[', ']']).to_lowercase();
@@ -218,7 +206,6 @@ fn reachable(base: &str) -> bool {
 fn manifest(base: &str) -> Value {
     let base = base.trim_end_matches('/');
     let host = reqwest::Url::parse(base).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
-    // Limite de GitHub : 34 caractères.
     let name: String = format!("Looty {host}").chars().take(34).collect();
     let mut m = json!({
         "name": name.trim(),
@@ -235,10 +222,6 @@ fn manifest(base: &str) -> Value {
     }
     m
 }
-
-// ---------------------------------------------------------------------------
-// Aller-retour par GitHub
-// ---------------------------------------------------------------------------
 
 /// Gardé en session : le retour n'est accepté que dans le navigateur, et pour la personne, qui a lancé l'étape.
 #[derive(Serialize, Deserialize)]
@@ -279,7 +262,6 @@ async fn resume(session: &Session, kind: &str, user: Option<AuthUser>, q: &Callb
     let Some(user) = user.filter(|u| u.id == flow.user) else {
         return Err(back_to("/", "github_error", "github_flow_expired"));
     };
-    // Pas de code : la personne a annulé sur GitHub.
     let code = q.code.clone().filter(|c| !c.is_empty() && c.len() <= 200 && c.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)));
     match code {
         Some(code) => Ok((flow, user, code)),
@@ -297,10 +279,6 @@ fn finish(flow: &Flow, r: ApiResult<()>, done: &str) -> Response {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Administration de l'instance
-// ---------------------------------------------------------------------------
 
 pub fn admin_routes() -> Router<AppState> {
     Router::new().route("/", get(admin_status).delete(forget_app)).route("/manifest", post(start_manifest))
@@ -395,10 +373,6 @@ async fn forget_app(State(state): State<AppState>, user: AuthUser) -> ApiResult<
     Ok(StatusCode::NO_CONTENT)
 }
 
-// ---------------------------------------------------------------------------
-// Compte GitHub d'un membre
-// ---------------------------------------------------------------------------
-
 pub fn user_routes() -> Router<AppState> {
     Router::new().route("/", get(my_account).delete(disconnect)).route("/connect", post(connect))
 }
@@ -474,7 +448,6 @@ async fn save_account(state: &AppState, user: Uuid, code: &str, verifier: &str) 
     let t = exchange(&app, &[("code", code), ("redirect_uri", &redirect), ("code_verifier", verifier)]).await?;
     let me = get_json("/user", &t.access).await?;
     let (Some(id), Some(login)) = (me["id"].as_i64(), me["login"].as_str()) else { return Err(GhError::Other(200).into()) };
-    // Sinon on ne saurait plus à qui attribuer ses actions.
     let taken: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM github_accounts WHERE github_id = $1 AND user_id <> $2)").bind(id).bind(user).fetch_one(&state.pool).await?;
     if taken {
         return Err(ApiError::Conflict("github_account_taken".into()));
@@ -553,10 +526,6 @@ pub(crate) async fn user_token(pool: &PgPool, user: Uuid) -> ApiResult<String> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Retours de GitHub
-// ---------------------------------------------------------------------------
-
 pub fn routes() -> Router<AppState> {
     Router::new().route("/app/callback", get(app_callback)).route("/callback", get(account_callback)).route("/webhook", post(webhook))
 }
@@ -606,7 +575,6 @@ mod tests {
 
     #[test]
     fn signature_must_match_the_exact_body() {
-        // Exemple de la documentation de GitHub.
         let sig = "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17";
         assert!(signed("It's a Secret to Everybody", Some(sig), b"Hello, World!"));
         assert!(!signed("It's a Secret to Everybody", Some(sig), b"Hello, World"));

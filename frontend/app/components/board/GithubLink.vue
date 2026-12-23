@@ -22,7 +22,6 @@ const key = computed(() => ['board-github', props.board.id])
 const { data, isError } = useQuery({ queryKey: key, queryFn: () => api<Status>(base.value, { silent: true }) })
 const ready = computed(() => !!data.value?.account && !data.value.account.broken)
 
-// Relu au retour de GitHub, où l'on vient peut-être d'installer l'application sur un dépôt.
 const repos = useQuery({
   queryKey: computed(() => [...key.value, 'repos']),
   queryFn: () => api<{ repo: string; private: boolean; issues: boolean }[]>(`${base.value}/repos`, { silent: true }),
