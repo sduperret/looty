@@ -150,6 +150,7 @@ export const mailActions = {
   renameFolder: (account: string, name: string, label: string) =>
     api<{ name: string }>(`/api/mail/accounts/${account}/folders/rename`, { method: 'POST', body: { name, label } }),
   deleteFolder: (account: string, name: string) => api(`/api/mail/accounts/${account}/folders/delete`, { method: 'POST', body: { name } }),
+  readAll: (account: string, name: string) => api(`/api/mail/accounts/${account}/folders/read-all`, { method: 'POST', body: { name } }),
   emptyFolder: (account: string, name: string) => api(`/api/mail/accounts/${account}/folders/empty`, { method: 'POST', body: { name } }),
 }
 
@@ -163,13 +164,15 @@ export interface ComposeDraft {
   html: string
   in_reply_to?: string | null
   references?: string[]
-  reply?: { folder: string; uid: number }
-  forward?: { folder: string; uid: number; attachments: { name: string; size: number }[] }
+  /** `account` : boîte du message d'origine, qui peut différer de l'expéditeur choisi. */
+  reply?: { account: string; folder: string; uid: number }
+  forward?: { account: string; folder: string; uid: number; attachments: { name: string; size: number }[] }
   /** Message cité (réponse) ou transféré, ajouté sous le texte à l'envoi. */
   quote?: string | null
 }
 /** Brouillon en cours (un seul à la fois, partagé entre la page et le panneau). */
 export const useComposeDraft = () => useState<ComposeDraft | null>('mail-compose', () => null)
+export const useComposeDirty = () => useState('mail-compose-dirty', () => false)
 
 export function useMailAccounts() {
   return useQuery({ queryKey: mailKeys.accounts, queryFn: () => api<MailAccount[]>('/api/mail/accounts', { silent: true }), staleTime: 5 * 60_000, refetchInterval: 120_000 })

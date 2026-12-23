@@ -16,8 +16,8 @@ import { useWorkspace } from '~/composables/useWorkspace'
 import { confirmDialog, promptDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
 import {
-  useMailAccounts, useMailFolders, useMailFolder, useFolderMessage, useMailInvalidate, useComposeDraft, mailDoc, mailKeys, mailActions, attachmentUrl,
-  type MailAccount, type MailFolder, type FolderSummary, type MailAddress, type MailFilter, type FolderRole,
+  useMailAccounts, useMailFolders, useMailFolder, useFolderMessage, useMailInvalidate, useComposeDraft, useComposeDirty, mailDoc, mailKeys, mailActions, attachmentUrl,
+  type MailAccount, type MailFolder, type FolderSummary, type MailAddress, type MailFilter, type FolderRole, type ComposeDraft,
 } from '~/composables/useMail'
 
 definePageMeta({ layout: 'workspace' })
@@ -29,6 +29,7 @@ const router = useRouter()
 const qc = useQueryClient()
 const invalidate = useMailInvalidate()
 const draft = useComposeDraft()
+const draftDirty = useComposeDirty()
 
 // --- Comptes ---
 const { data: accounts, isLoading: loadingAccounts } = useMailAccounts()
@@ -223,9 +224,13 @@ function needSending(): string | null {
   dialogOpen.value = true
   return null
 }
+async function openDraft(d: ComposeDraft) {
+  if (draft.value && draftDirty.value && !(await confirmDialog({ title: t('mail.discardTitle'), message: t('mail.discardHint'), danger: true, confirmLabel: t('mail.discard') }))) return
+  draft.value = d
+}
 function compose(to: string[] = []) {
   const id = needSending()
-  if (id) draft.value = { account: id, mode: 'new', to, cc: [], bcc: [], subject: '', html: '' }
+  if (id) openDraft({ account: id, mode: 'new', to, cc: [], bcc: [], subject: '', html: '' })
 }
 function originalBody() {
   const m = message.value!
@@ -242,13 +247,13 @@ function reply(all: boolean) {
   const cc = all ? [...(mine ? [] : m.to), ...m.cc].filter((a) => a.address && !me.has(a.address.toLowerCase()) && !toAddr.has(a.address.toLowerCase())).map(fmt) : []
   if (!to.length) to = cc.splice(0, 1)
   const subject = m.subject ?? ''
-  draft.value = {
+  openDraft({
     account: id, mode: all ? 'replyAll' : 'reply', to, cc, bcc: [],
     subject: /^(re|réf?)\s*:/i.test(subject) ? subject : `Re: ${subject}`, html: '',
     in_reply_to: m.message_id, references: [...m.references, ...(m.message_id ? [m.message_id] : [])].slice(-20),
-    reply: { folder: m.folder, uid: m.uid },
+    reply: { account: accountId.value!, folder: m.folder, uid: m.uid },
     quote: `<p>${esc(t('mail.wrote', { date: fullDate(m.date), who: m.from[0] ? fmt(m.from[0]) : '' }))}</p>${originalBody()}`,
-  }
+  })
 }
 function forward() {
   const m = message.value
@@ -262,12 +267,12 @@ function forward() {
     `${t('mail.subject')} : ${subject}`,
     `${t('mail.to')} : ${m.to.map(fmt).join(', ')}`,
   ].map(esc).join('<br>')
-  draft.value = {
+  openDraft({
     account: id, mode: 'forward', to: [], cc: [], bcc: [],
     subject: /^(fwd?|tr)\s*:/i.test(subject) ? subject : `Fwd: ${subject}`, html: '',
-    forward: { folder: m.folder, uid: m.uid, attachments: m.attachments.map((a) => ({ name: a.name, size: a.size })) },
+    forward: { account: accountId.value!, folder: m.folder, uid: m.uid, attachments: m.attachments.map((a) => ({ name: a.name, size: a.size })) },
     quote: `<p>${head}</p>${originalBody()}`,
-  }
+  })
 }
 
 // --- Dossiers : actions ---
@@ -305,12 +310,9 @@ async function emptyFolder(f: MailFolder) {
   refreshCounts()
 }
 async function readAllIn(f: MailFolder) {
-  if (f.role === 'inbox') await api(`/api/mail/accounts/${accountId.value}/read-all`, { method: 'POST' })
-  else {
-    const uids = messages.value.filter((m) => !m.seen).map((m) => m.uid)
-    if (uids.length) await mailActions.flags(accountId.value!, f.name, uids, { seen: true })
-  }
-  if (folderName.value === f.name) pages.refetch()
+  const id = accountId.value!
+  await mailActions.readAll(id, f.name)
+  qc.invalidateQueries({ queryKey: ['mail', 'folder', id, f.name] })
   refreshCounts()
 }
 const folderMenuOpen = ref<string | null>(null)
