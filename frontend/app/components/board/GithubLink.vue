@@ -25,20 +25,20 @@ const ready = computed(() => !!data.value?.account && !data.value.account.broken
 // Relu au retour de GitHub, où l'on vient peut-être d'installer l'application sur un dépôt.
 const repos = useQuery({
   queryKey: computed(() => [...key.value, 'repos']),
-  queryFn: () => api<{ repo: string; private: boolean }[]>(`${base.value}/repos`, { silent: true }),
+  queryFn: () => api<{ repo: string; private: boolean; issues: boolean }[]>(`${base.value}/repos`, { silent: true }),
   enabled: computed(() => ready.value && !data.value?.link),
   staleTime: 0,
   refetchOnWindowFocus: true,
   retry: false,
 })
-const repoItems = computed(() => (repos.data.value ?? []).map((r) => ({ value: r.repo, label: r.repo, hint: r.private ? t('github.private') : undefined })))
+const repoItems = computed(() => (repos.data.value ?? []).map((r) => ({ value: r.repo, label: r.repo, hint: !r.issues ? t('github.issuesOff') : r.private ? t('github.private') : undefined })))
 const columnItems = computed(() => props.board.columns.map((c) => ({ value: c.id, label: c.name })))
 const columnName = (id: string) => props.board.columns.find((c) => c.id === id)?.name ?? t('github.chooseColumn')
 
 const doneDefault = props.board.columns.some((c) => c.id === props.board.automations?.on_complete_move_to) ? props.board.automations!.on_complete_move_to! : ''
 const form = reactive({ repo: '', label: '', open: props.board.columns.find((c) => c.id !== doneDefault)?.id ?? '', done: doneDefault })
-const isPrivate = computed(() => !!repos.data.value?.find((r) => r.repo === form.repo)?.private)
-const valid = computed(() => !!form.repo && !!form.open && !!form.done && form.open !== form.done)
+const chosen = computed(() => repos.data.value?.find((r) => r.repo === form.repo))
+const valid = computed(() => !!chosen.value?.issues && !!form.open && !!form.done && form.open !== form.done)
 
 const busy = ref(false)
 async function run(fn: () => Promise<unknown>) {
@@ -100,7 +100,8 @@ async function connect() {
         </UiCombobox>
         <p v-if="repos.error.value" class="field-hint bad">{{ errorMessage(repos.error.value) }}</p>
         <p class="field-hint">{{ t('github.repoMissing') }} <a :href="data.install_url!" target="_blank" rel="noopener" class="link">{{ t('github.install') }}</a></p>
-        <p v-if="isPrivate" class="field-hint warn"><LockKeyhole :size="13" aria-hidden="true" /> {{ t('github.privateWarning') }}</p>
+        <p v-if="chosen && !chosen.issues" class="field-hint warn" role="status"><TriangleAlert :size="13" aria-hidden="true" /> <span>{{ t('errors.github_issues_disabled') }} <a :href="`https://github.com/${chosen.repo}/settings#features`" target="_blank" rel="noopener" class="link">{{ t('github.openSettings') }}</a></span></p>
+        <p v-if="chosen?.private" class="field-hint warn"><LockKeyhole :size="13" aria-hidden="true" /> {{ t('github.privateWarning') }}</p>
       </div>
       <div class="cols">
         <div class="field">

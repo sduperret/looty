@@ -505,8 +505,12 @@ async fn disconnect(State(state): State<AppState>, user: AuthUser) -> ApiResult<
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub(crate) async fn mark_broken(pool: &PgPool, user: Uuid) {
-    let _ = sqlx::query("UPDATE github_accounts SET broken = TRUE WHERE user_id = $1").bind(user).execute(pool).await;
+/// `used` : le jeton refusé. S'il vient d'être renouvelé par une autre requête, le compte reste valable.
+pub(crate) async fn mark_broken(pool: &PgPool, user: Uuid, used: &str) {
+    let enc: Option<String> = sqlx::query_scalar("SELECT token_enc FROM github_accounts WHERE user_id = $1").bind(user).fetch_optional(pool).await.ok().flatten();
+    if let Some(enc) = enc.filter(|e| crate::crypto::decrypt(e).as_deref() == Some(used)) {
+        let _ = sqlx::query("UPDATE github_accounts SET broken = TRUE WHERE user_id = $1 AND token_enc = $2").bind(user).bind(enc).execute(pool).await;
+    }
 }
 
 pub(crate) async fn user_token(pool: &PgPool, user: Uuid) -> ApiResult<String> {

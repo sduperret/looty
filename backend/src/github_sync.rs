@@ -84,11 +84,11 @@ pub(crate) async fn push_state(state: &AppState, user: Uuid, task_id: Uuid, done
     let v = match github::send(req).await {
         Ok((v, _)) => v,
         Err(GhError::Unauthorized) => {
-            github::mark_broken(&state.pool, user).await;
+            github::mark_broken(&state.pool, user, &token).await;
             return Err(ApiError::bad_request("github_reconnect"));
         }
-        // GitHub répond « introuvable » quand la personne n'a pas accès au dépôt.
-        Err(GhError::NotFound) => return Err(GhError::Forbidden.into()),
+        // « Introuvable » : issue supprimée, ou personne sans accès au dépôt.
+        Err(GhError::NotFound) => return if detach_if_gone(state, task_id).await? { Ok(()) } else { Err(GhError::Forbidden.into()) },
         Err(e) => return Err(e.into()),
     };
     if v["state"] != want {
@@ -97,6 +97,18 @@ pub(crate) async fn push_state(state: &AppState, user: Uuid, task_id: Uuid, done
     let login = github::login_of(&state.pool, user).await?.map(|a| a.0);
     sqlx::query("UPDATE github_issues SET state = $2, state_by = $3 WHERE task_id = $1").bind(task_id).bind(want).bind(login).execute(&state.pool).await?;
     Ok(())
+}
+
+/// Délie la tâche si l'application, elle, a accès au dépôt et n'y trouve plus l'issue.
+async fn detach_if_gone(state: &AppState, task_id: Uuid) -> ApiResult<bool> {
+    let Some((board, number)) = sqlx::query_as::<_, (Uuid, i64)>("SELECT board_id, number FROM github_issues WHERE task_id = $1").bind(task_id).fetch_optional(&state.pool).await? else { return Ok(true) };
+    let Some(link) = load_link(&state.pool, board).await? else { return Ok(true) };
+    let Ok(token) = github::repo_token(&state.pool, link.repo_id, &link.repo).await else { return Ok(false) };
+    if !matches!(github::get_json(&format!("/repos/{}/issues/{number}", link.repo), &token).await, Err(GhError::NotFound)) {
+        return Ok(false);
+    }
+    detach(state, &link, number).await?;
+    Ok(true)
 }
 
 // ---------------------------------------------------------------------------
@@ -136,14 +148,14 @@ fn can_write(repo: &Value) -> bool {
 async fn repos(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>) -> ApiResult<Json<Vec<Value>>> {
     require_board_admin(&state, &user, board).await?;
     let token = github::user_token(&state.pool, user.id).await?;
-    let installs = as_user(&state, user.id, github::get_json("/user/installations?per_page=100", &token).await).await?;
+    let installs = as_user(&state, user.id, &token, github::get_json("/user/installations?per_page=100", &token).await).await?;
     let mut out = Vec::new();
     for i in installs["installations"].as_array().into_iter().flatten() {
         let Some(id) = i["id"].as_i64() else { continue };
         for page in 1..=10 {
-            let v = as_user(&state, user.id, github::get_json(&format!("/user/installations/{id}/repositories?per_page=100&page={page}"), &token).await).await?;
+            let v = as_user(&state, user.id, &token, github::get_json(&format!("/user/installations/{id}/repositories?per_page=100&page={page}"), &token).await).await?;
             let list = v["repositories"].as_array().cloned().unwrap_or_default();
-            out.extend(list.iter().filter(|r| can_write(r) && r["has_issues"] != false).map(|r| json!({ "repo": r["full_name"], "private": r["private"] })));
+            out.extend(list.iter().filter(|r| can_write(r)).map(|r| json!({ "repo": r["full_name"], "private": r["private"], "issues": r["has_issues"] != false })));
             if list.len() < 100 {
                 break;
             }
@@ -153,10 +165,10 @@ async fn repos(State(state): State<AppState>, user: AuthUser, Path(board): Path<
     Ok(Json(out))
 }
 
-async fn as_user<T>(state: &AppState, user: Uuid, r: Result<T, GhError>) -> ApiResult<T> {
+async fn as_user<T>(state: &AppState, user: Uuid, token: &str, r: Result<T, GhError>) -> ApiResult<T> {
     match r {
         Err(GhError::Unauthorized) => {
-            github::mark_broken(&state.pool, user).await;
+            github::mark_broken(&state.pool, user, token).await;
             Err(ApiError::bad_request("github_reconnect"))
         }
         r => Ok(r?),
@@ -202,9 +214,12 @@ async fn link(State(state): State<AppState>, user: AuthUser, Path(board): Path<U
     // L'application est commune à l'instance : c'est l'accès de la personne qui compte, pas celui de l'application,
     // sinon un espace pourrait lire les dépôts privés d'un autre.
     let token = github::user_token(pool, user.id).await?;
-    let repo = as_user(&state, user.id, github::get_json(&format!("/repos/{}", p.repo), &token).await).await?;
+    let repo = as_user(&state, user.id, &token, github::get_json(&format!("/repos/{}", p.repo), &token).await).await?;
     if !can_write(&repo) {
         return Err(GhError::Forbidden.into());
+    }
+    if repo["has_issues"] == false {
+        return Err(ApiError::bad_request("github_issues_disabled"));
     }
     let (Some(repo_id), Some(name)) = (repo["id"].as_i64(), repo["full_name"].as_str()) else { return Err(GhError::Other(200).into()) };
     github::new_repo_token(pool, repo_id, name).await?;
@@ -293,8 +308,39 @@ fn has_label(issue: &Value, label: Option<&str>) -> bool {
 
 fn spawn_sync(state: AppState, board: Uuid) {
     tokio::spawn(async move {
-        crate::bg::guard_result("github", sync_board(&state, board)).await;
+        // Deux passages : le second rattrape ce qui a changé pendant l'import.
+        for _ in 0..2 {
+            crate::bg::guard_result("github", sync_board(&state, board)).await;
+        }
     });
+}
+
+/// Images : GitHub signe leur adresse pour cinq minutes, on remet la durable. Cases à cocher : le nettoyage les
+/// retirerait avec leur état.
+fn stable_html(html: &str) -> String {
+    const SIGNED: &str = "https://private-user-images.githubusercontent.com/";
+    let mut parts = html.split(SIGNED);
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let (url, rest) = part.split_at(part.find(['"', '\'', '<', ' ']).unwrap_or(part.len()));
+        let file = url.split('?').next().unwrap_or_default();
+        let stem = file.rsplit_once('.').map_or(file, |f| f.0);
+        match stem.len().checked_sub(36).and_then(|i| stem.get(i..)).and_then(|u| Uuid::parse_str(u).ok()) {
+            Some(id) => out.push_str(&format!("https://github.com/user-attachments/assets/{id}")),
+            None => out.push_str(&format!("{SIGNED}{url}")),
+        }
+        out.push_str(rest);
+    }
+    let mut parts = out.split("<input ");
+    let mut text = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let (tag, rest) = part.split_once('>').unwrap_or((part, ""));
+        if tag.contains("checkbox") {
+            text.push(if tag.contains("checked") { '☑' } else { '☐' });
+        }
+        text.push_str(rest);
+    }
+    text
 }
 
 /// Premier import (issues ouvertes), puis issues modifiées depuis le dernier passage.
@@ -385,7 +431,7 @@ async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, 
     let closed = issue["state"] == "closed";
     let title: String = issue["title"].as_str().unwrap_or_default().trim().chars().take(MAX_TITLE).collect();
     let title = if title.is_empty() { format!("#{number}") } else { title };
-    let html = crate::board::sanitize_rich_text(issue["body_html"].as_str().unwrap_or_default());
+    let html = crate::board::sanitize_rich_text(&stable_html(issue["body_html"].as_str().unwrap_or_default()));
     let description = Some(html.trim()).filter(|h| !h.is_empty());
     // Sur le texte d'origine : le HTML de GitHub contient des liens d'images signés, différents à chaque lecture.
     let hash = crate::access::hash_token(&format!("{title}\n{}", issue["body"].as_str().unwrap_or_default()));
@@ -408,13 +454,16 @@ async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, 
         sqlx::query("UPDATE github_issues SET content_hash = $2, url = $3 WHERE task_id = $1").bind(task_id).bind(&hash).bind(url).execute(pool).await?;
         changed = old_title != title || old_description.as_deref() != description;
     }
-    if done != closed {
+    // Une liste a pu être lue avant qu'une personne termine la tâche dans Looty : on vérifie l'état du moment.
+    let differs = done != closed && (actor.is_some() || (github::get_json(&format!("/repos/{}/issues/{number}", link.repo), token).await?["state"] == "closed") == closed);
+    if differs {
         let actor = match actor {
             Some(a) => Some(a),
             None => last_state_actor(&link.repo, token, issue, closed).await,
         };
         let member: Option<Uuid> = match &actor {
-            Some(a) => sqlx::query_scalar("SELECT user_id FROM github_accounts WHERE github_id = $1").bind(a.id).fetch_optional(pool).await?,
+            // Dans cet espace seulement : ailleurs, on ne révèle pas à qui est ce compte GitHub.
+            Some(a) => sqlx::query_scalar("SELECT g.user_id FROM github_accounts g JOIN workspace_members m ON m.user_id = g.user_id::text WHERE g.github_id = $1 AND m.workspace_id = $2").bind(a.id).bind(link.workspace_id).fetch_optional(pool).await?,
             None => None,
         };
         sqlx::query("UPDATE github_issues SET state = $2, state_by = $3 WHERE task_id = $1")
@@ -527,14 +576,14 @@ async fn detach(state: &AppState, link: &Link, number: i64) -> ApiResult<()> {
     Ok(())
 }
 
-/// Rattrapage : toutes les heures quand les webhooks arrivent, sinon toutes les cinq minutes.
+/// Rattrapage : toutes les heures si un webhook est arrivé dans la semaine, sinon toutes les cinq minutes.
 pub fn start_worker(state: AppState) {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
             crate::bg::tick("github");
             let Ok(Some(app)) = github::app(&state.pool).await else { continue };
-            let minutes = if app.last_webhook_at.is_some() { 60 } else { 5 };
+            let minutes = if app.last_webhook_at.is_some_and(|t| t > Utc::now() - chrono::Duration::days(7)) { 60 } else { 5 };
             let due: Vec<Uuid> = sqlx::query_scalar("SELECT board_id FROM github_boards WHERE last_sync_at IS NULL OR last_sync_at < NOW() - make_interval(mins => $1) ORDER BY last_sync_at NULLS FIRST LIMIT 50")
                 .bind(minutes)
                 .fetch_all(&state.pool)

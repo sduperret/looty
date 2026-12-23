@@ -28,7 +28,7 @@ The app is registered as *public* by default, because only members of the owning
 
 **GitHub to Looty: the webhook is a signal, not the data.** Looty checks `X-Hub-Signature-256`, answers within GitHub's 10 seconds, then reads the issue again through the API. Events that arrive late, twice or out of order are therefore harmless, and the echo of Looty's own action finds nothing to change. The event's sender is shown as the author: the Looty member who connected that account, otherwise the GitHub login.
 
-GitHub does not resend failed deliveries. A catch-up reads the issues changed since the last pass, every hour, and every 5 minutes when no webhook has ever arrived (an instance unreachable from the Internet). It does not know who closed an issue, so it asks GitHub for that issue's events. A "Synchronize" button runs it at once.
+GitHub does not resend failed deliveries. A catch-up reads the issues changed since the last pass, every hour, and every 5 minutes when no webhook has arrived for a week (an instance unreachable from the Internet, or a broken webhook). It does not know who closed an issue, so it asks GitHub for that issue's events. A "Synchronize" button runs it at once.
 
 **Ends of life.** Deleting a linked task never deletes the issue, and the issue is not imported again. The first import takes open issues only; an issue closed before it was ever imported stays out. An issue deleted or transferred on GitHub keeps its task, unlinked. Unlinking a board keeps its tasks as ordinary ones. If the app is uninstalled or loses the repository, the board says so and stops synchronizing.
 
