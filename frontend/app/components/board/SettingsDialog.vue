@@ -16,7 +16,9 @@ const { isAdmin, workspace } = useWorkspace()
 const canSaveTemplate = computed(() => isAdmin.value && !props.board.private_to && !workspace.data.value?.personal)
 const { saveAutomations, createLabel, updateLabel, deleteLabel } = useBoardActions(boardId)
 
-const tab = ref<'automations' | 'labels'>('automations')
+const canLinkGithub = computed(() => isAdmin.value && !props.board.private_to)
+
+const tab = ref<'automations' | 'labels' | 'github'>('automations')
 const doneColumn = ref<string>('')
 const autoValidate = ref(false)
 const applySub = ref(false)
@@ -55,7 +57,7 @@ const colorOpen = ref<Record<string, boolean>>({})
 
 <template>
   <UiDialog v-model:open="open" :title="t('board.settings')" :width="560">
-    <UiSegmented v-model="tab" size="md" :options="[{ value: 'automations', label: t('board.automations') }, { value: 'labels', label: t('task.labels') }]" />
+    <UiSegmented v-model="tab" size="md" :options="[{ value: 'automations', label: t('board.automations') }, { value: 'labels', label: t('task.labels') }, ...(canLinkGithub ? [{ value: 'github' as const, label: t('github.title') }] : [])]" />
 
     <div v-if="tab === 'automations'" class="pane">
       <div class="field">
@@ -87,6 +89,8 @@ const colorOpen = ref<Record<string, boolean>>({})
         <p class="field-hint">{{ t('tpl.saveBoardHint') }}</p>
       </div>
     </div>
+
+    <BoardGithubLink v-else-if="tab === 'github'" :board="board" />
 
     <div v-else class="pane">
       <div class="lbl-list">

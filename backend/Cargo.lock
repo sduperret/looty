@@ -403,6 +403,7 @@ dependencies = [
  "pdf-extract",
  "rand 0.10.3",
  "reqwest 0.13.5",
+ "ring",
  "rmp-serde",
  "roxmltree",
  "rrule",
