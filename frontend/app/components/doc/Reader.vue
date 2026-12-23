@@ -188,7 +188,7 @@ watch(tab, () => nextTick(() => { collect(); onScroll() }))
       </aside>
     </Transition>
 
-    <main ref="scroller" class="rd-scroll" @scroll.passive="onScroll" @click="settingsOpen = false">
+    <main ref="scroller" class="rd-scroll" @scroll.passive="onScroll" @click="settingsOpen = outlineOpen = false">
       <article v-if="page" ref="article" class="rd-article" :class="{ wide: project && tab === 'project' }">
         <p v-if="page.icon" class="rd-icon">{{ page.icon }}</p>
         <h1 class="rd-title">{{ page.title || t('docs.untitled') }}</h1>

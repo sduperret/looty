@@ -204,7 +204,7 @@ watch(grouped, () => nextTick(() => {
 </script>
 
 <template>
-  <UiDialog v-model:open="commandOpen" :width="620" :closable="false" top>
+  <UiDialog v-model:open="commandOpen" :width="620" headless top>
     <div class="cmd">
       <div class="cmd-search">
         <Search :size="16" class="faint" />
