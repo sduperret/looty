@@ -27,7 +27,7 @@ fn api_unavailable(method: &str, seg: &[&str]) -> bool {
         ["admin", ..] => true,
         ["mail", ..] => true,
         ["user", "caldav" | "push" | "notifications" | "github", ..] => true,
-        ["github", ..] | ["boards", _, "github", ..] => true,
+        ["github", ..] | ["boards", _, "github", ..] | ["workspaces", _, "github-boards"] => true,
         ["projects", _, "compile" | "output.pdf"] => true,
         ["projects", _, "latex", "packages"] => true,
         ["projects", _, "jupyter", ..] => true,

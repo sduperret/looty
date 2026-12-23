@@ -1,7 +1,7 @@
 //! Tableaux reliés à un dépôt GitHub : lien, import et synchronisation des issues (ADR 0026).
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use uuid::Uuid;
@@ -100,7 +100,11 @@ async fn detach_if_gone(state: &AppState, task_id: Uuid) -> ApiResult<bool> {
 }
 
 pub fn board_routes() -> Router<AppState> {
-    Router::new().route("/", get(status).put(link).delete(unlink)).route("/repos", get(repos)).route("/sync", post(sync_now))
+    Router::new().route("/", get(status).put(link).delete(unlink)).route("/sync", post(sync_now))
+}
+
+pub fn user_routes() -> Router<AppState> {
+    Router::new().route("/repos", get(repos)).route("/count", get(count))
 }
 
 async fn require_board_admin(state: &AppState, user: &AuthUser, board: Uuid) -> ApiResult<Uuid> {
@@ -119,7 +123,7 @@ async fn status(State(state): State<AppState>, user: AuthUser, Path(board): Path
     let account = github::login_of(&state.pool, user.id).await?;
     Ok(Json(json!({
         "available": app.is_some(),
-        "install_url": app.map(|a| format!("{}/installations/new", a.html_url)),
+        "install_url": app.map(|a| a.install_url()),
         "account": account.map(|(login, broken)| json!({ "login": login, "broken": broken })),
         "link": board_link(&state.pool, board).await?,
     })))
@@ -129,8 +133,7 @@ fn can_write(repo: &Value) -> bool {
     ["push", "maintain", "admin"].iter().any(|p| repo["permissions"][p] == true)
 }
 
-async fn repos(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>) -> ApiResult<Json<Vec<Value>>> {
-    require_board_admin(&state, &user, board).await?;
+async fn repos(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Vec<Value>>> {
     let token = github::user_token(&state.pool, user.id).await?;
     let installs = as_user(&state, user.id, &token, github::get_json("/user/installations?per_page=100", &token).await).await?;
     let mut out = Vec::new();
@@ -147,6 +150,25 @@ async fn repos(State(state): State<AppState>, user: AuthUser, Path(board): Path<
     }
     out.sort_by_key(|r| r["repo"].as_str().unwrap_or_default().to_lowercase());
     Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+struct CountReq {
+    repo: String,
+    label: Option<String>,
+}
+
+/// Issues ouvertes qui seraient importées (la recherche de GitHub, elle, sait écarter les pull requests).
+async fn count(State(state): State<AppState>, user: AuthUser, Query(p): Query<CountReq>) -> ApiResult<Json<Value>> {
+    if !valid_repo(&p.repo) {
+        return Err(ApiError::bad_request("github_not_found"));
+    }
+    let token = github::user_token(&state.pool, user.id).await?;
+    let label = p.label.unwrap_or_default().replace(['"', '\\'], "");
+    let q = format!("repo:{} is:issue is:open{}", p.repo, if label.trim().is_empty() { String::new() } else { format!(" label:\"{}\"", label.trim()) });
+    let req = github::http().get(format!("{}/search/issues", github::api_base())).query(&[("q", q.as_str()), ("per_page", "1")]).bearer_auth(&token);
+    let (v, _) = as_user(&state, user.id, &token, github::send(req).await).await?;
+    Ok(Json(json!({ "count": v["total_count"] })))
 }
 
 async fn as_user<T>(state: &AppState, user: Uuid, token: &str, r: Result<T, GhError>) -> ApiResult<T> {
@@ -172,11 +194,63 @@ struct LinkReq {
     done_column_id: Uuid,
 }
 
+struct Repo {
+    id: i64,
+    name: String,
+    private: bool,
+    label: Option<String>,
+}
+
+async fn check_repo(state: &AppState, user: Uuid, repo: &str, label: Option<&str>) -> ApiResult<Repo> {
+    if !valid_repo(repo) {
+        return Err(ApiError::bad_request("github_not_found"));
+    }
+    let label = label.map(str::trim).filter(|l| !l.is_empty()).map(str::to_string);
+    if label.as_ref().is_some_and(|l| l.chars().count() > 100) {
+        return Err(ApiError::bad_request("invalid_name"));
+    }
+    // L'application est commune à l'instance : c'est l'accès de la personne qui compte, pas celui de l'application,
+    // sinon un espace pourrait lire les dépôts privés d'un autre.
+    let token = github::user_token(&state.pool, user).await?;
+    let v = as_user(state, user, &token, github::get_json(&format!("/repos/{repo}"), &token).await).await?;
+    if !can_write(&v) {
+        return Err(GhError::Forbidden.into());
+    }
+    if v["has_issues"] == false {
+        return Err(ApiError::bad_request("github_issues_disabled"));
+    }
+    let (Some(id), Some(name)) = (v["id"].as_i64(), v["full_name"].as_str()) else { return Err(GhError::Other(200).into()) };
+    github::new_repo_token(&state.pool, id, name).await?;
+    Ok(Repo { id, name: name.into(), private: v["private"] != false, label })
+}
+
+/// Relie le tableau et rend ses automatisations.
+async fn attach(conn: &mut PgConnection, board: Uuid, user: Uuid, repo: &Repo, open: Uuid, done: Uuid) -> ApiResult<Value> {
+    let n = sqlx::query(
+        "INSERT INTO github_boards (board_id, repo_id, repo, private, label, open_column_id, linked_by) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
+    )
+    .bind(board)
+    .bind(repo.id)
+    .bind(&repo.name)
+    .bind(repo.private)
+    .bind(&repo.label)
+    .bind(open)
+    .bind(user)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(ApiError::Conflict("github_already_linked".into()));
+    }
+    let auto = json!({ "on_complete_move_to": done.to_string(), "auto_validate_on_move": true });
+    Ok(sqlx::query_scalar("UPDATE boards SET automations = automations || $2, updated_at = NOW() WHERE id = $1 RETURNING automations").bind(board).bind(auto).fetch_one(conn).await?)
+}
+
 async fn link(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>, Json(p): Json<LinkReq>) -> ApiResult<Json<BoardLink>> {
     let ws = require_board_admin(&state, &user, board).await?;
     let pool = &state.pool;
-    let (private_to, columns): (Option<Uuid>, i64) =
-        sqlx::query_as("SELECT b.private_to, (SELECT count(*) FROM board_columns c WHERE c.board_id = b.id AND c.id IN ($2, $3)) FROM boards b WHERE b.id = $1")
+    let (name, private_to, columns): (String, Option<Uuid>, i64) =
+        sqlx::query_as("SELECT b.name, b.private_to, (SELECT count(*) FROM board_columns c WHERE c.board_id = b.id AND c.id IN ($2, $3)) FROM boards b WHERE b.id = $1")
             .bind(board)
             .bind(p.open_column_id)
             .bind(p.done_column_id)
@@ -188,51 +262,42 @@ async fn link(State(state): State<AppState>, user: AuthUser, Path(board): Path<U
     if columns != 2 {
         return Err(ApiError::bad_request("invalid_column"));
     }
-    if !valid_repo(&p.repo) {
-        return Err(ApiError::bad_request("github_not_found"));
-    }
-    let label = p.label.as_deref().map(str::trim).filter(|l| !l.is_empty());
-    if label.is_some_and(|l| l.chars().count() > 100) {
-        return Err(ApiError::bad_request("invalid_name"));
-    }
-    // L'application est commune à l'instance : c'est l'accès de la personne qui compte, pas celui de l'application,
-    // sinon un espace pourrait lire les dépôts privés d'un autre.
-    let token = github::user_token(pool, user.id).await?;
-    let repo = as_user(&state, user.id, &token, github::get_json(&format!("/repos/{}", p.repo), &token).await).await?;
-    if !can_write(&repo) {
-        return Err(GhError::Forbidden.into());
-    }
-    if repo["has_issues"] == false {
-        return Err(ApiError::bad_request("github_issues_disabled"));
-    }
-    let (Some(repo_id), Some(name)) = (repo["id"].as_i64(), repo["full_name"].as_str()) else { return Err(GhError::Other(200).into()) };
-    github::new_repo_token(pool, repo_id, name).await?;
-
+    let repo = check_repo(&state, user.id, &p.repo, p.label.as_deref()).await?;
     let mut tx = pool.begin().await?;
-    let n = sqlx::query(
-        "INSERT INTO github_boards (board_id, repo_id, repo, private, label, open_column_id, linked_by) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
-    )
-    .bind(board)
-    .bind(repo_id)
-    .bind(name)
-    .bind(repo["private"] != false)
-    .bind(label)
-    .bind(p.open_column_id)
-    .bind(user.id)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if n == 0 {
-        return Err(ApiError::Conflict("github_already_linked".into()));
-    }
-    let auto = json!({ "on_complete_move_to": p.done_column_id.to_string(), "auto_validate_on_move": true });
-    let (bname, automations): (String, Value) =
-        sqlx::query_as("UPDATE boards SET automations = automations || $2, updated_at = NOW() WHERE id = $1 RETURNING name, automations").bind(board).bind(auto).fetch_one(&mut *tx).await?;
+    let automations = attach(&mut tx, board, user.id, &repo, p.open_column_id, p.done_column_id).await?;
     tx.commit().await?;
-    state.emit(ws, json!({ "type": "BOARD_UPDATED", "board": { "id": board, "name": bname, "automations": automations } })).await;
+    state.emit(ws, json!({ "type": "BOARD_UPDATED", "board": { "id": board, "name": name, "automations": automations } })).await;
     announce(&state, ws, board).await;
     spawn_sync(state.clone(), board);
     board_link(pool, board).await?.map(Json).ok_or(ApiError::NotFound)
+}
+
+#[derive(Deserialize)]
+pub struct CreateReq {
+    repo: String,
+    label: Option<String>,
+}
+
+pub async fn create_board(State(state): State<AppState>, user: AuthUser, Path(ws): Path<Uuid>, Json(p): Json<CreateReq>) -> ApiResult<Json<crate::board::Board>> {
+    require_ws_admin(&state.pool, &user, ws).await?;
+    let repo = check_repo(&state, user.id, &p.repo, p.label.as_deref()).await?;
+    let name: String = repo.name.split('/').next_back().unwrap_or_default().chars().take(120).collect();
+    let tpl = crate::templates::github_board(crate::templates::is_french(&state.pool, user.id).await);
+    let mut tx = state.pool.begin().await?;
+    let mut board: crate::board::Board =
+        sqlx::query_as("INSERT INTO boards (workspace_id, name, created_by) VALUES ($1, $2, $3) RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to")
+            .bind(ws)
+            .bind(name)
+            .bind(user.id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let done = crate::templates::apply_board(&mut tx, board.id, &tpl).await?.ok_or(ApiError::NotFound)?;
+    let open: Uuid = sqlx::query_scalar("SELECT id FROM board_columns WHERE board_id = $1 ORDER BY position LIMIT 1").bind(board.id).fetch_one(&mut *tx).await?;
+    board.automations = attach(&mut tx, board.id, user.id, &repo, open, done).await?;
+    tx.commit().await?;
+    state.emit(ws, json!({ "type": "BOARD_CREATED", "board": &board })).await;
+    spawn_sync(state.clone(), board.id);
+    Ok(Json(board))
 }
 
 async fn unlink(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>) -> ApiResult<StatusCode> {
@@ -287,6 +352,10 @@ fn has_label(issue: &Value, label: Option<&str>) -> bool {
 }
 
 fn spawn_sync(state: AppState, board: Uuid) {
+    // Les tests synchronisent eux-mêmes, au moment voulu.
+    if cfg!(test) {
+        return;
+    }
     tokio::spawn(async move {
         // Deux passages : le second rattrape ce qui a changé pendant l'import.
         for _ in 0..2 {
@@ -412,22 +481,30 @@ async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, 
     // Sur le texte d'origine : le HTML de GitHub contient des liens d'images signés, différents à chaque lecture.
     let hash = crate::access::hash_token(&format!("{title}\n{}", issue["body"].as_str().unwrap_or_default()));
 
-    let known: Option<(Option<Uuid>, String)> =
-        sqlx::query_as("SELECT task_id, content_hash FROM github_issues WHERE board_id = $1 AND number = $2").bind(link.board_id).bind(number).fetch_optional(pool).await?;
-    let (task_id, old_hash) = match known {
-        Some((Some(t), h)) => (t, h),
-        Some((None, _)) => return Ok(()),
+    let known: Option<(Option<Uuid>, String, Vec<String>)> =
+        sqlx::query_as("SELECT task_id, content_hash, labels FROM github_issues WHERE board_id = $1 AND number = $2").bind(link.board_id).bind(number).fetch_optional(pool).await?;
+    let (task_id, old_hash, old_labels) = match known {
+        Some((Some(t), h, l)) => (t, h, l),
+        Some((None, ..)) => return Ok(()),
         None if closed || !has_label(issue, link.label.as_deref()) => return Ok(()),
-        None => return create_task(state, link, number, url, &title, description, &hash, first).await,
+        None => {
+            let task = create_task(state, link, number, url, &title, description, &hash).await?;
+            sync_labels(state, link, task, issue, &[], first).await?;
+            // Premier import : un seul message à la fin, pas un par issue (ni autant de webhooks sortants).
+            if !first {
+                crate::board::emit_task(state, link.workspace_id, "TASK_CREATED", task).await;
+            }
+            return Ok(());
+        }
     };
 
     let (trashed, done, old_title, old_description): (bool, bool, String, Option<String>) =
         sqlx::query_as("SELECT deleted_at IS NOT NULL, is_completed, title, description FROM tasks_all WHERE id = $1").bind(task_id).fetch_one(pool).await?;
-    let mut changed = false;
+    let mut changed = sync_labels(state, link, task_id, issue, &old_labels, first).await?;
     if hash != old_hash {
         sqlx::query("UPDATE tasks_all SET title = $2, description = $3, updated_at = NOW() WHERE id = $1").bind(task_id).bind(&title).bind(description).execute(pool).await?;
         sqlx::query("UPDATE github_issues SET content_hash = $2, url = $3 WHERE task_id = $1").bind(task_id).bind(&hash).bind(url).execute(pool).await?;
-        changed = old_title != title || old_description.as_deref() != description;
+        changed |= old_title != title || old_description.as_deref() != description;
     }
     // Une liste a pu être lue avant qu'une personne termine la tâche dans Looty : on vérifie l'état du moment.
     let differs = done != closed && (actor.is_some() || (github::get_json(&format!("/repos/{}/issues/{number}", link.repo), token).await?["state"] == "closed") == closed);
@@ -461,7 +538,7 @@ async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, 
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn create_task(state: &AppState, link: &Link, number: i64, url: &str, title: &str, description: Option<&str>, hash: &str, first: bool) -> ApiResult<()> {
+async fn create_task(state: &AppState, link: &Link, number: i64, url: &str, title: &str, description: Option<&str>, hash: &str) -> ApiResult<Uuid> {
     let pool = &state.pool;
     let column: Option<Uuid> = sqlx::query_scalar("SELECT id FROM board_columns WHERE board_id = $1 ORDER BY (id = $2) IS TRUE DESC, position LIMIT 1")
         .bind(link.board_id)
@@ -487,10 +564,42 @@ async fn create_task(state: &AppState, link: &Link, number: i64, url: &str, titl
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    if !first {
-        crate::board::emit_task(state, link.workspace_id, "TASK_CREATED", task).await;
+    Ok(task)
+}
+
+/// Reporte sur la tâche les étiquettes ajoutées ou retirées sur GitHub ; celles posées dans Looty restent.
+async fn sync_labels(state: &AppState, link: &Link, task: Uuid, issue: &Value, old: &[String], first: bool) -> ApiResult<bool> {
+    let pool = &state.pool;
+    let short = |n: &str| n.trim().chars().take(50).collect::<String>();
+    let now: Vec<(String, &str)> = issue["labels"].as_array().into_iter().flatten().filter_map(|l| Some((short(l["name"].as_str()?), l["color"].as_str().unwrap_or("888888")))).filter(|l| !l.0.is_empty()).collect();
+    let names: Vec<String> = now.iter().map(|l| l.0.clone()).collect();
+    if names == old {
+        return Ok(false);
     }
-    Ok(())
+    for (name, color) in now.iter().filter(|l| !old.contains(&l.0)) {
+        let found: Option<Uuid> = sqlx::query_scalar("SELECT id FROM labels WHERE board_id = $1 AND lower(name) = lower($2) ORDER BY created_at LIMIT 1").bind(link.board_id).bind(name).fetch_optional(pool).await?;
+        let id = match found {
+            Some(id) => id,
+            None => {
+                let color = if color.len() == 6 && color.chars().all(|c| c.is_ascii_hexdigit()) { *color } else { "888888" };
+                let label: crate::board::Label = sqlx::query_as("INSERT INTO labels (board_id, name, color) VALUES ($1, $2, '#' || $3) RETURNING id, board_id, name, color, created_at")
+                    .bind(link.board_id)
+                    .bind(name)
+                    .bind(color)
+                    .fetch_one(pool)
+                    .await?;
+                if !first {
+                    state.emit(link.workspace_id, json!({ "type": "LABEL_CREATED", "label": &label })).await;
+                }
+                label.id
+            }
+        };
+        sqlx::query("INSERT INTO task_labels (task_id, label_id) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(task).bind(id).execute(pool).await?;
+    }
+    let gone: Vec<String> = old.iter().filter(|o| !names.contains(o)).map(|o| o.to_lowercase()).collect();
+    sqlx::query("DELETE FROM task_labels tl USING labels l WHERE tl.task_id = $1 AND l.id = tl.label_id AND l.board_id = $2 AND lower(l.name) = ANY($3)").bind(task).bind(link.board_id).bind(&gone).execute(pool).await?;
+    sqlx::query("UPDATE github_issues SET labels = $2 WHERE task_id = $1").bind(task).bind(&names).execute(pool).await?;
+    Ok(true)
 }
 
 pub(crate) fn on_issue_event(state: AppState, event: Value) {
