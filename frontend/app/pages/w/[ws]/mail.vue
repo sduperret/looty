@@ -2,11 +2,11 @@
 import {
   Mail, MailOpen, RefreshCw, ExternalLink, Plus, MoreHorizontal, Pencil, Trash2, Paperclip, AlertTriangle, ArrowLeft, Image, Star,
   Inbox, Send, FileText, Archive, ShieldAlert, Folder, FolderPlus, ChevronRight, Reply, ReplyAll, Forward, FolderInput, Search, X,
-  CornerUpLeft, PenSquare, Eraser, CheckCheck, Menu as MenuIcon, Download, CirclePlus,
+  CornerUpLeft, PenSquare, Eraser, CheckCheck, PanelLeft, Download, CirclePlus,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { useQueryClient, type InfiniteData } from '@tanstack/vue-query'
-import { useLocalStorage, refDebounced } from '@vueuse/core'
+import { useLocalStorage, useElementSize, refDebounced } from '@vueuse/core'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { useAppHandoff } from '~/composables/useAppHandoff'
 import { api, errorMessage } from '~/composables/api'
@@ -16,8 +16,8 @@ import { useWorkspace } from '~/composables/useWorkspace'
 import { confirmDialog, promptDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
 import {
-  useMailAccounts, useMailFolders, useMailFolder, useFolderMessage, useMailInvalidate, useComposeDraft, mailDoc, mailKeys, mailActions, attachmentUrl,
-  type MailAccount, type MailFolder, type FolderSummary, type MailAddress, type MailFilter, type FolderRole,
+  useMailAccounts, useMailFolders, useMailFolder, useFolderMessage, useMailInvalidate, useComposeDraft, useComposeDirty, mailDoc, mailKeys, mailActions, attachmentUrl,
+  type MailAccount, type MailFolder, type FolderSummary, type MailAddress, type MailFilter, type FolderRole, type ComposeDraft,
 } from '~/composables/useMail'
 
 definePageMeta({ layout: 'workspace' })
@@ -29,6 +29,7 @@ const router = useRouter()
 const qc = useQueryClient()
 const invalidate = useMailInvalidate()
 const draft = useComposeDraft()
+const draftDirty = useComposeDirty()
 
 // --- Comptes ---
 const { data: accounts, isLoading: loadingAccounts } = useMailAccounts()
@@ -82,7 +83,19 @@ const folderLabel = (f?: MailFolder | null) => (!f ? '' : f.role && ['inbox', 's
 function toggleCollapse(name: string) {
   collapsed.value = collapsed.value.includes(name) ? collapsed.value.filter((n) => n !== name) : [...collapsed.value, name]
 }
+// Volet des boîtes et dossiers : ancré à gauche quand la page est assez large (l'écran partagé la réduit), sinon tiroir.
+const pageEl = ref<HTMLElement | null>(null)
+const { width: pageWidth } = useElementSize(pageEl)
+const wide = computed(() => pageWidth.value >= 960)
+const pinned = useLocalStorage('looty.mail.pane', true)
+const docked = computed(() => wide.value && pinned.value)
+/** Tiroir ouvert (sans effet quand le volet est ancré). */
 const foldersOpen = ref(false)
+const paneVisible = computed(() => docked.value || foldersOpen.value)
+function togglePane() {
+  if (wide.value) { pinned.value = !pinned.value; foldersOpen.value = false } else foldersOpen.value = !foldersOpen.value
+}
+watch(docked, (d) => { if (d) foldersOpen.value = false })
 
 // --- Liste ---
 const filter = useLocalStorage<MailFilter>('looty.mail.filter2', 'all')
@@ -223,9 +236,13 @@ function needSending(): string | null {
   dialogOpen.value = true
   return null
 }
+async function openDraft(d: ComposeDraft) {
+  if (draft.value && draftDirty.value && !(await confirmDialog({ title: t('mail.discardTitle'), message: t('mail.discardHint'), danger: true, confirmLabel: t('mail.discard') }))) return
+  draft.value = d
+}
 function compose(to: string[] = []) {
   const id = needSending()
-  if (id) draft.value = { account: id, mode: 'new', to, cc: [], bcc: [], subject: '', html: '' }
+  if (id) openDraft({ account: id, mode: 'new', to, cc: [], bcc: [], subject: '', html: '' })
 }
 function originalBody() {
   const m = message.value!
@@ -242,13 +259,13 @@ function reply(all: boolean) {
   const cc = all ? [...(mine ? [] : m.to), ...m.cc].filter((a) => a.address && !me.has(a.address.toLowerCase()) && !toAddr.has(a.address.toLowerCase())).map(fmt) : []
   if (!to.length) to = cc.splice(0, 1)
   const subject = m.subject ?? ''
-  draft.value = {
+  openDraft({
     account: id, mode: all ? 'replyAll' : 'reply', to, cc, bcc: [],
     subject: /^(re|réf?)\s*:/i.test(subject) ? subject : `Re: ${subject}`, html: '',
     in_reply_to: m.message_id, references: [...m.references, ...(m.message_id ? [m.message_id] : [])].slice(-20),
-    reply: { folder: m.folder, uid: m.uid },
+    reply: { account: accountId.value!, folder: m.folder, uid: m.uid },
     quote: `<p>${esc(t('mail.wrote', { date: fullDate(m.date), who: m.from[0] ? fmt(m.from[0]) : '' }))}</p>${originalBody()}`,
-  }
+  })
 }
 function forward() {
   const m = message.value
@@ -262,12 +279,12 @@ function forward() {
     `${t('mail.subject')} : ${subject}`,
     `${t('mail.to')} : ${m.to.map(fmt).join(', ')}`,
   ].map(esc).join('<br>')
-  draft.value = {
+  openDraft({
     account: id, mode: 'forward', to: [], cc: [], bcc: [],
     subject: /^(fwd?|tr)\s*:/i.test(subject) ? subject : `Fwd: ${subject}`, html: '',
-    forward: { folder: m.folder, uid: m.uid, attachments: m.attachments.map((a) => ({ name: a.name, size: a.size })) },
+    forward: { account: accountId.value!, folder: m.folder, uid: m.uid, attachments: m.attachments.map((a) => ({ name: a.name, size: a.size })) },
     quote: `<p>${head}</p>${originalBody()}`,
-  }
+  })
 }
 
 // --- Dossiers : actions ---
@@ -305,12 +322,9 @@ async function emptyFolder(f: MailFolder) {
   refreshCounts()
 }
 async function readAllIn(f: MailFolder) {
-  if (f.role === 'inbox') await api(`/api/mail/accounts/${accountId.value}/read-all`, { method: 'POST' })
-  else {
-    const uids = messages.value.filter((m) => !m.seen).map((m) => m.uid)
-    if (uids.length) await mailActions.flags(accountId.value!, f.name, uids, { seen: true })
-  }
-  if (folderName.value === f.name) pages.refetch()
+  const id = accountId.value!
+  await mailActions.readAll(id, f.name)
+  qc.invalidateQueries({ queryKey: ['mail', 'folder', id, f.name] })
   refreshCounts()
 }
 const folderMenuOpen = ref<string | null>(null)
@@ -351,20 +365,21 @@ async function refresh() {
 }
 const moreOpen = ref(false)
 const { openInAppItems } = useAppHandoff()
-const moreItems = computed<MenuItem[]>(() => [
-  ...openInAppItems(route.path),
-  ...(account.value?.webmail_url ? [{ label: t('mail.openWebmail'), icon: ExternalLink, onSelect: openWebmail }, { divider: true }] : []),
-  { label: t('mail.editAccount'), icon: Pencil, onSelect: () => { editing.value = account.value; dialogOpen.value = true } },
-  { label: t('mail.addAccount'), icon: Plus, onSelect: addAccount },
+const moreItems = computed<MenuItem[]>(() => openInAppItems(route.path))
+const accountMenuOpen = ref<string | null>(null)
+const accountItems = (a: MailAccount): MenuItem[] => [
+  ...(a.webmail_url ? [{ label: t('mail.openWebmail'), icon: ExternalLink, onSelect: () => openWebmail(a) }] : []),
+  { label: t('mail.editAccount'), icon: Pencil, onSelect: () => { editing.value = a; dialogOpen.value = true } },
   { divider: true },
-  { label: t('mail.removeAccount'), icon: Trash2, danger: true, onSelect: removeAccount },
-])
-async function removeAccount() {
-  const a = account.value
-  if (!a || !(await confirmDialog({ title: t('mail.removeTitle', { name: a.label }), message: t('mail.removeHint'), danger: true, confirmLabel: t('common.delete') }))) return
+  { label: t('mail.removeAccount'), icon: Trash2, danger: true, onSelect: () => removeAccount(a) },
+]
+async function removeAccount(a: MailAccount) {
+  if (!(await confirmDialog({ title: t('mail.removeTitle', { name: a.label }), message: t('mail.removeHint'), danger: true, confirmLabel: t('common.delete') }))) return
   await api(`/api/mail/accounts/${a.id}`, { method: 'DELETE' })
-  accountId.value = null
-  router.replace({ query: {} })
+  if (a.id === accountId.value) {
+    accountId.value = null
+    router.replace({ query: {} })
+  }
   invalidate()
 }
 const readMoreOpen = ref(false)
@@ -389,7 +404,7 @@ async function createTask(boardId: string) {
 const taskItems = computed<MenuItem[]>(() => (boards.data.value ?? []).length
   ? (boards.data.value ?? []).map((b) => ({ label: b.name, onSelect: () => createTask(b.id) }))
   : [{ label: t('mail.taskNoBoard'), disabled: true, onSelect: () => {} }])
-function openWebmail() { if (account.value?.webmail_url) window.open(account.value.webmail_url, '_blank', 'noopener') }
+function openWebmail(a: MailAccount | null) { if (a?.webmail_url) window.open(a.webmail_url, '_blank', 'noopener') }
 
 // --- Raccourcis clavier ---
 const searchInput = ref<HTMLInputElement | null>(null)
@@ -422,16 +437,15 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 </script>
 
 <template>
-  <div class="page">
+  <div ref="pageEl" class="page">
     <AppDemoLock>
-    <AppPageHeader :crumbs="[{ label: t('mail.title'), icon: Mail }, ...(account && folder ? [{ label: folderLabel(folder) }] : [])]">
+    <AppPageHeader :crumbs="[{ label: t('mail.title'), icon: Mail }, ...(account && accounts!.length > 1 ? [{ label: account.label }] : []), ...(account && folder ? [{ label: folderLabel(folder) }] : [])]">
       <template v-if="account">
-        <UiButton size="sm" variant="ghost" :icon="MenuIcon" :aria-label="t('mail.foldersTitle')" :aria-expanded="foldersOpen" @click="foldersOpen = !foldersOpen" />
         <UiTooltip :text="t('mail.refresh')">
           <UiButton size="sm" variant="ghost" :icon="RefreshCw" :loading="refreshing" :aria-label="t('mail.refresh')" @click="refresh" />
         </UiTooltip>
-        <UiMenu v-model:open="moreOpen" :items="moreItems" placement="bottom-end">
-          <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('mail.account')" />
+        <UiMenu v-if="moreItems.length" v-model:open="moreOpen" :items="moreItems" placement="bottom-end">
+          <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('mail.more')" />
         </UiMenu>
         <UiButton size="sm" variant="primary" :icon="PenSquare" @click="compose()">{{ t('mail.write') }}</UiButton>
       </template>
@@ -442,44 +456,52 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
       <UiButton variant="primary" :icon="Plus" @click="addAccount">{{ t('mail.addAccount') }}</UiButton>
     </UiEmpty>
 
-    <div v-else class="mail" :class="{ reading: selected != null, 'folders-open': foldersOpen }">
-      <!-- Comptes et dossiers -->
-      <nav class="m-nav" :aria-label="t('mail.foldersTitle')" :inert="!foldersOpen || undefined" @keydown.esc="foldersOpen = false">
-        <template v-for="a in accounts" :key="a.id">
-          <button class="n-account" :class="{ on: a.id === accountId }" @click="a.id !== accountId && go(a.id)">
-            <span class="n-acc-label truncate">{{ a.label }}</span>
-            <span v-if="a.id !== accountId && a.unread" class="n-count">{{ a.unread }}</span>
-          </button>
-          <template v-if="a.id === accountId">
-            <p v-if="foldersError" class="n-error">{{ errorMessage(foldersError) }}</p>
-            <div v-else-if="!folders.length" class="n-skel"><div v-for="i in 4" :key="i" class="skeleton" style="height: 26px; margin: 3px 0" /></div>
-            <div
-              v-for="{ f, depth, hasChildren } in tree" :key="f.name"
-              class="n-folder" :class="{ on: f.name === folderName, drop: dropTarget === f.name, disabled: !f.selectable }"
-              :style="{ paddingLeft: `${8 + depth * 14}px` }" role="button" :tabindex="f.selectable ? 0 : -1"
-              @click="f.selectable && go(a.id, f.name)" @keydown.enter="f.selectable && go(a.id, f.name)"
-              @dragover.prevent="f.selectable && (dropTarget = f.name)" @dragleave="dropTarget === f.name && (dropTarget = null)" @drop.prevent="onDrop($event, f)"
-            >
-              <button v-if="hasChildren" class="n-caret" :class="{ open: !collapsed.includes(f.name) }" :aria-label="f.label" @click.stop="toggleCollapse(f.name)"><ChevronRight :size="12" /></button>
-              <span v-else class="n-caret-space" />
-              <component :is="f.role ? roleIcon[f.role] ?? Folder : Folder" :size="14" class="n-icon" />
-              <span class="n-label truncate">{{ folderLabel(f) }}</span>
-              <span v-if="f.unread && f.role !== 'sent' && f.role !== 'trash'" class="n-count">{{ f.unread }}</span>
-              <span class="n-more-wrap" @click.stop @keydown.enter.stop>
-                <UiMenu :open="folderMenuOpen === f.name" :items="folderItems(f)" placement="bottom-end" @update:open="(o: boolean) => (folderMenuOpen = o ? f.name : null)">
-                  <button class="n-more" :class="{ open: folderMenuOpen === f.name }" :aria-label="t('mail.folderActions')"><MoreHorizontal :size="13" /></button>
-                </UiMenu>
-              </span>
-            </div>
-            <button v-if="folders.length" class="n-new" @click="newFolder()"><FolderPlus :size="13" /> {{ t('mail.newFolder') }}</button>
-          </template>
-        </template>
+    <div v-else class="mail" :class="{ reading: selected != null, docked, 'folders-open': paneVisible }">
+      <!-- Boîtes (toujours en haut), puis dossiers de la boîte ouverte -->
+      <nav class="m-nav" :aria-label="t('mail.foldersTitle')" :inert="!paneVisible || undefined" @keydown.esc="foldersOpen = false">
+        <div class="n-accounts">
+          <div v-for="a in accounts" :key="a.id" class="n-account" :class="{ on: a.id === accountId }">
+            <button class="n-acc-btn" :title="a.email" :aria-current="a.id === accountId ? 'true' : undefined" @click="go(a.id)">
+              <span class="n-acc-label truncate">{{ a.label }}</span>
+              <AlertTriangle v-if="a.last_error" :size="13" class="n-acc-err" :aria-label="t('mail.accountError')" />
+              <span v-if="a.unread" class="n-count">{{ a.unread }}</span>
+            </button>
+            <UiMenu :open="accountMenuOpen === a.id" :items="accountItems(a)" placement="bottom-end" @update:open="(o: boolean) => (accountMenuOpen = o ? a.id : null)">
+              <button class="n-more" :class="{ open: accountMenuOpen === a.id }" :aria-label="t('mail.accountActions', { name: a.label })"><MoreHorizontal :size="13" /></button>
+            </UiMenu>
+          </div>
+          <button class="n-new" @click="addAccount"><Plus :size="13" /> {{ t('mail.addAccount') }}</button>
+        </div>
+        <p v-if="foldersError" class="n-error">{{ errorMessage(foldersError) }}</p>
+        <div v-else-if="!folders.length" class="n-skel"><div v-for="i in 4" :key="i" class="skeleton" style="height: 26px; margin: 3px 0" /></div>
+        <div
+          v-for="{ f, depth, hasChildren } in tree" :key="f.name"
+          class="n-folder" :class="{ on: f.name === folderName, drop: dropTarget === f.name, disabled: !f.selectable }"
+          :style="{ paddingLeft: `${8 + depth * 14}px` }" role="button" :tabindex="f.selectable ? 0 : -1"
+          @click="f.selectable && go(account.id, f.name)" @keydown.enter="f.selectable && go(account.id, f.name)"
+          @dragover.prevent="f.selectable && (dropTarget = f.name)" @dragleave="dropTarget === f.name && (dropTarget = null)" @drop.prevent="onDrop($event, f)"
+        >
+          <button v-if="hasChildren" class="n-caret" :class="{ open: !collapsed.includes(f.name) }" :aria-label="f.label" @click.stop="toggleCollapse(f.name)"><ChevronRight :size="12" /></button>
+          <span v-else class="n-caret-space" />
+          <component :is="f.role ? roleIcon[f.role] ?? Folder : Folder" :size="14" class="n-icon" />
+          <span class="n-label truncate">{{ folderLabel(f) }}</span>
+          <span v-if="f.unread && f.role !== 'sent' && f.role !== 'trash'" class="n-count">{{ f.unread }}</span>
+          <span class="n-more-wrap" @click.stop @keydown.enter.stop>
+            <UiMenu :open="folderMenuOpen === f.name" :items="folderItems(f)" placement="bottom-end" @update:open="(o: boolean) => (folderMenuOpen = o ? f.name : null)">
+              <button class="n-more" :class="{ open: folderMenuOpen === f.name }" :aria-label="t('mail.folderActions')"><MoreHorizontal :size="13" /></button>
+            </UiMenu>
+          </span>
+        </div>
+        <button v-if="folders.length" class="n-new" @click="newFolder()"><FolderPlus :size="13" /> {{ t('mail.newFolder') }}</button>
       </nav>
-      <div v-if="foldersOpen" class="m-nav-backdrop" @click="foldersOpen = false" />
+      <div v-if="foldersOpen && !docked" class="m-nav-backdrop" @click="foldersOpen = false" />
 
       <!-- Liste -->
       <section class="m-list">
         <div class="l-head">
+          <UiTooltip :text="t('mail.foldersTitle')">
+            <UiButton class="l-pane" size="sm" variant="ghost" :icon="PanelLeft" :aria-label="t('mail.foldersTitle')" :aria-expanded="paneVisible" @click="togglePane" />
+          </UiTooltip>
           <div class="l-search">
             <Search :size="14" />
             <input ref="searchInput" v-model="search" :placeholder="t('mail.searchIn', { folder: folderLabel(folder) || 'INBOX' })" @keydown.esc="search = ''; ($event.target as HTMLInputElement).blur()" />
@@ -512,7 +534,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
           <div
             v-for="m in messages" v-else :key="m.uid" class="m-row" role="button" tabindex="0" draggable="true"
             :class="{ unread: !m.seen, on: m.uid === selected, checked: selection.has(m.uid), selecting: selection.size > 0 }"
-            @click="selection.size ? toggleSelect(m.uid, $event) : open(m)" @keydown.enter="open(m)" @dragstart="onDragStart($event, m); foldersOpen = true" @dragend="dropTarget = null"
+            @click="selection.size ? toggleSelect(m.uid, $event) : open(m)" @keydown.enter="open(m)" @dragstart="onDragStart($event, m); foldersOpen = !docked" @dragend="dropTarget = null"
           >
             <input type="checkbox" class="m-check" :checked="selection.has(m.uid)" :aria-label="t('mail.select')" @click.stop="toggleSelect(m.uid, $event)" />
             <span class="m-main">
@@ -584,7 +606,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
               <UiButton size="sm" variant="ghost" :icon="Trash2" :aria-label="t('common.delete')" @click="remove([current])" />
             </UiTooltip>
             <span class="l-spacer" />
-            <UiMenu v-if="account.webmail_url" v-model:open="readMoreOpen" :items="[{ label: t('mail.openWebmail'), icon: ExternalLink, onSelect: openWebmail }]" placement="bottom-end">
+            <UiMenu v-if="account.webmail_url" v-model:open="readMoreOpen" :items="[{ label: t('mail.openWebmail'), icon: ExternalLink, onSelect: () => openWebmail(account) }]" placement="bottom-end">
               <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('mail.more')" />
             </UiMenu>
           </div>
@@ -609,12 +631,19 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 .m-nav { overflow-y: auto; border-right: 1px solid var(--border); padding: 8px 6px; display: flex; flex-direction: column; gap: 1px; background: var(--bg-panel); position: absolute; inset: 0 auto 0 0; width: 260px; z-index: 20; transform: translateX(-100%); visibility: hidden; transition: transform .18s, visibility 0s .18s; box-shadow: var(--shadow-lg); }
 .mail.folders-open .m-nav { transform: none; visibility: visible; transition: transform .18s; }
 .m-nav-backdrop { position: absolute; inset: 0; z-index: 19; background: var(--bg-overlay); }
-@media (prefers-reduced-motion: reduce) { .m-nav { transition: none; } }
-.n-account { display: flex; align-items: center; gap: 6px; padding: 6px 8px 4px; font-family: var(--font-display); font-size: var(--fs-md); font-weight: 600; color: var(--text-2); text-align: left; border-radius: var(--r-sm); }
-.n-account:not(:first-child) { margin-top: 8px; }
-.n-account:not(.on):hover { background: var(--bg-hover); color: var(--text-2); }
+/* Volet ancré : première colonne de la grille */
+.mail.docked { grid-template-columns: 220px minmax(260px, 360px) minmax(0, 1fr); }
+.mail.docked .m-nav { position: static; width: auto; z-index: auto; box-shadow: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { .m-nav, .mail.folders-open .m-nav { transition: none; } }
+/* Les boîtes restent en haut quand les dossiers défilent */
+.n-accounts { position: sticky; top: -8px; z-index: 1; background: var(--bg-panel); display: flex; flex-direction: column; gap: 1px; flex: none; margin: -8px 0 7px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.n-account { display: flex; align-items: center; height: 30px; padding-right: 4px; border-radius: var(--r-sm); color: var(--text-2); }
+.n-account:hover { background: var(--bg-hover); }
+.n-account.on { background: var(--bg-active, var(--bg-hover)); color: var(--text); }
+.n-acc-btn { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 8px; font-family: var(--font-display); font-size: var(--fs-md); font-weight: 600; color: inherit; text-align: left; border-radius: var(--r-sm); }
+.n-acc-err { flex: none; color: var(--orange); }
 .n-acc-label { flex: 1; min-width: 0; }
-.n-folder { display: flex; align-items: center; gap: 4px; height: 28px; padding-right: 4px; border-radius: var(--r-sm); color: var(--text-2); cursor: pointer; font-size: var(--fs-md); }
+.n-folder { flex: none; display: flex; align-items: center; gap: 4px; height: 28px; padding-right: 4px; border-radius: var(--r-sm); color: var(--text-2); cursor: pointer; font-size: var(--fs-md); }
 .n-folder:hover { background: var(--bg-hover); }
 .n-folder.on { background: var(--bg-active, var(--bg-hover)); color: var(--text); font-weight: 500; }
 .n-folder.drop { background: var(--accent-soft); outline: 1px dashed var(--accent); }
@@ -628,16 +657,17 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 .n-label { flex: 1; min-width: 0; }
 .n-count { font-size: var(--fs-xs); font-weight: 600; color: var(--accent-text); min-width: 18px; text-align: right; }
 .n-more { width: 20px; height: 20px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--text-3); opacity: 0; flex: none; }
-.n-folder:hover .n-more, .n-more:focus-visible, .n-more.open { opacity: 1; }
+.n-folder:hover .n-more, .n-account:hover .n-more, .n-more:focus-visible, .n-more.open { opacity: 1; }
 .n-more-wrap { display: contents; }
 .n-more:hover { background: var(--bg-active); color: var(--text); }
 @media (hover: none) { .n-more { opacity: 1; } }
-.n-new { display: flex; align-items: center; gap: 6px; padding: 5px 8px; margin-top: 4px; font-size: var(--fs-sm); color: var(--text-3); border-radius: var(--r-sm); text-align: left; }
+.n-new { flex: none; display: flex; align-items: center; gap: 6px; padding: 5px 8px; margin-top: 4px; font-size: var(--fs-sm); color: var(--text-3); border-radius: var(--r-sm); text-align: left; }
 .n-new:hover { background: var(--bg-hover); color: var(--text-2); }
 .n-error { margin: 4px 8px; font-size: var(--fs-sm); color: var(--red); }
 
 .m-list { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); }
 .l-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px; }
+.l-pane { flex: none; }
 .l-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border-radius: var(--r-md); background: var(--bg-input); border: 1px solid var(--border); color: var(--text-3); }
 .l-search:focus-within { border-color: var(--accent); }
 .l-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); }
@@ -697,7 +727,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 .r-body.html { background: #fff; }
 
 @media (max-width: 1100px) and (min-width: 768px) {
-  .mail { grid-template-columns: minmax(240px, 320px) 1fr; }
+  .mail:not(.docked) { grid-template-columns: minmax(240px, 320px) 1fr; }
 }
 @media (max-width: 767px) {
   .mail { grid-template-columns: 1fr; }

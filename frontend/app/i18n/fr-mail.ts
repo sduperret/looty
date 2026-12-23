@@ -16,7 +16,7 @@ export default {
   inbox: { kinds: { mail: 'Nouveau message' } },
   settings: { notify: { ev: { mail_received: 'Nouveaux e-mails' }, evHint: { mail_received: 'Un message arrive dans une boîte connectée (page Mail).' } } },
   mail: {
-    title: 'Mail', account: 'Compte', emailPlaceholder: 'prenom.nom@etu.univ.fr', refresh: 'Relever maintenant', openWebmail: 'Webmail', addAccount: 'Ajouter une boîte mail',
+    title: 'Mail', emailPlaceholder: 'prenom.nom@etu.univ.fr', refresh: 'Relever maintenant', openWebmail: 'Webmail', addAccount: 'Ajouter une boîte mail',
     editAccount: 'Modifier la boîte', removeAccount: 'Retirer la boîte', removeTitle: 'Retirer « {name} » ?', removeHint: 'Looty oublie cette boîte. Vos messages restent sur le serveur.',
     emptyTitle: 'Lisez vos e-mails dans Looty', emptyHint: 'Connectez une boîte (université, travail…) pour voir vos messages et être notifié des nouveaux. Lisez, rangez, recherchez et envoyez vos messages sans quitter Looty.',
     addTitle: 'Connecter une boîte mail', addHint: 'Réception par IMAP, envoi par SMTP. Les mots de passe sont stockés chiffrés.', editTitle: 'Réglages de la boîte',
@@ -29,7 +29,7 @@ export default {
     loadFailed: 'Impossible de charger ce message.', all: 'Tous', unread: 'Non lus', noUnread: 'Aucun message non lu.',
     markRead: 'Marquer comme lu', markUnread: 'Marquer comme non lu', readAll: 'Tout marquer comme lu', loadMore: 'Charger les messages plus anciens', newCount: { one: '1 nouveau message', other: '{count} nouveaux messages' },
     folders: { inbox: 'Boîte de réception', sent: 'Envoyés', drafts: 'Brouillons', archive: 'Archives', junk: 'Indésirables', trash: 'Corbeille' },
-    foldersTitle: 'Dossiers', folderActions: 'Actions du dossier', newFolder: 'Nouveau dossier', newSubfolder: 'Nouveau sous-dossier', folderName: 'Nom du dossier',
+    foldersTitle: 'Boîtes et dossiers', accountActions: 'Actions de la boîte {name}', accountError: 'La dernière relève a échoué', folderActions: 'Actions du dossier', newFolder: 'Nouveau dossier', newSubfolder: 'Nouveau sous-dossier', folderName: 'Nom du dossier',
     renameFolder: 'Renommer', deleteFolderTitle: 'Supprimer le dossier « {name} » ?', deleteFolderHint: 'Le dossier, ses sous-dossiers et leurs messages sont supprimés du serveur.',
     emptyFolder: 'Vider', emptyFolderTitle: 'Vider « {name} » ?', emptyFolderHint: 'Tous les messages de ce dossier sont supprimés définitivement.',
     searchIn: 'Rechercher dans {folder}', flagged: 'Suivis', noFlagged: 'Aucun message suivi.', noResults: 'Aucun message trouvé.', emptyFolderList: 'Ce dossier est vide.',

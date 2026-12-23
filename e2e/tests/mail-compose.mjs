@@ -62,6 +62,8 @@ const discard = async () => {
   await cp.waitFor({ state: 'detached' })
 }
 
+const replaceDraft = async () => { await p.locator('[role=dialog]:not(.cp)').getByRole('button', { name: /^\s*(Supprimer le brouillon|Discard draft)\s*$/ }).click(); await settle() }
+
 // --- Nouveau message : l'objet au clavier (#571) ---
 await write()
 ok('nouveau : curseur dans « À »', await focus() === 'to', await focus())
@@ -124,6 +126,7 @@ await editor.click()
 await type('Brouillon abandonné')
 await attach()
 await write()
+await replaceDraft()
 ok('nouveau aux champs identiques : corps et pièces jointes vides', await body() === '' && await files() === '', JSON.stringify([await body(), await files()]))
 ok('nouveau aux champs identiques : curseur dans « À »', await focus() === 'to', await focus())
 
@@ -133,7 +136,7 @@ await type('Encore un brouillon')
 await p.locator('.m-row').first().click()
 const actions = p.locator('.r-acts')
 await actions.getByRole('button', { name: /^\s*(Répondre|Reply)\s*$/ }).click()
-await settle()
+await replaceDraft()
 ok('réponse : corps vide, objet repris', await body() === '' && await subject.inputValue() === 'Re: Réunion', JSON.stringify([await body(), await subject.inputValue()]))
 ok('réponse : curseur dans le corps', await focus() === 'body', await focus())
 await type('Oui, à lundi.')
@@ -147,7 +150,7 @@ ok('réponse : le curseur reste dans l’objet', await focus() === 'subject', aw
 // --- Transfert : curseur dans « À », pièces jointes d'origine ---
 await attach()
 await actions.getByRole('button', { name: /^(Transférer|Forward)$/ }).click()
-await settle()
+await replaceDraft()
 ok('transfert : corps et pièces jointes ajoutées vides', await body() === '' && await files() === '', JSON.stringify([await body(), await files()]))
 ok('transfert : pièce jointe d’origine présente', (await cp.locator('.cp-file.fwd').count()) === 1)
 ok('transfert : curseur dans « À »', await focus() === 'to', await focus())

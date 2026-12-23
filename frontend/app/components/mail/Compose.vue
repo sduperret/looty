@@ -5,7 +5,7 @@ import { useI18n } from '~/composables/useI18n'
 import { useBreakpoint } from '~/composables/useBreakpoint'
 import { confirmDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
-import { useComposeDraft, useMailAccounts, useMailInvalidate } from '~/composables/useMail'
+import { useComposeDraft, useComposeDirty, useMailAccounts, useMailInvalidate } from '~/composables/useMail'
 
 /**
  * Rédaction d'un message (nouveau, réponse, transfert) dans un panneau flottant :
@@ -67,6 +67,8 @@ const dirty = computed(() => {
   if (!d) return false
   return (d.mode === 'new' && (d.to.length > 0 || d.subject.trim() !== '')) || body.value !== '' || files.value.length > 0
 })
+const sharedDirty = useComposeDirty()
+watch(dirty, (d) => (sharedDirty.value = d), { immediate: true, flush: 'sync' })
 async function close() {
   if (dirty.value && !(await confirmDialog({ title: t('mail.discardTitle'), message: t('mail.discardHint'), danger: true, confirmLabel: t('mail.discard') }))) return
   draft.value = null
@@ -95,11 +97,12 @@ async function send() {
         to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, html, text,
         in_reply_to: d.in_reply_to, references: d.references ?? [],
         attachments: files.value.map((f) => ({ url: f.url, name: f.name })),
-        reply: d.reply, forward: d.forward ? { folder: d.forward.folder, uid: d.forward.uid } : undefined,
+        reply: d.reply, forward: d.forward ? { account: d.forward.account, folder: d.forward.folder, uid: d.forward.uid } : undefined,
       },
     })
     toast.success(r.warning ? t('mail.sentNoCopy') : t('mail.sent'))
-    draft.value = null
+    // Un autre brouillon a pu être ouvert pendant l'envoi : il reste.
+    if (draft.value === d) draft.value = null
     invalidate()
   } catch (e) {
     toast.error(errorMessage(e))
