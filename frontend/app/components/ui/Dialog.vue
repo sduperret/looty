@@ -15,6 +15,7 @@ const props = withDefaults(defineProps<{
   description?: string
   width?: number
   closable?: boolean
+  headless?: boolean
   /** Position haute (palette de commandes) plutôt que centrée. */
   top?: boolean
 }>(), { width: 460, closable: true })
@@ -50,7 +51,7 @@ onBeforeUnmount(() => track(false))
     <div v-if="open" class="dialog-wrap" :style="{ zIndex: z + 1 }" :class="{ top, mobile: isMobile && !top }" @mousedown.self="closable && close()">
       <Transition appear :css="false" @enter="panelMotion.onEnter" @leave="panelMotion.onLeave">
         <div class="dialog ui-float" :style="{ width: `${width}px` }" role="dialog" aria-modal="true" :aria-labelledby="title ? titleId : undefined">
-          <header v-if="title || closable" class="dialog-header" :class="{ bare: !title }">
+          <header v-if="!headless && (title || closable)" class="dialog-header" :class="{ bare: !title }">
             <div class="dialog-heading">
               <h2 v-if="title" :id="titleId" class="dialog-title">{{ title }}</h2>
               <p v-if="description" class="dialog-desc">{{ description }}</p>
