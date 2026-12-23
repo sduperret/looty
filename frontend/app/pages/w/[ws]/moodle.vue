@@ -57,11 +57,14 @@ watch(() => [overview.value?.url, connected.value] as const, async ([url]) => {
   if (!url) return
   try { site.value = await api<MoodleSite>(`/api/workspaces/${wsId.value}/moodle/site`, { silent: true }) } catch (e) { if (!connected.value) siteError.value = errorMessage(e) }
 }, { immediate: true })
+const unavailable = computed(() => site.value?.mobile_enabled === false)
 const method = ref<'password' | 'token'>('token')
 const otherWays = ref(false)
 const form = reactive({ token: '', username: '', password: '' })
 const connecting = ref(false)
 const connectError = ref('')
+// Un refus ne concerne que ce qui a été envoyé : il disparaît dès que la saisie change.
+watch(() => [form.token, form.username, form.password], () => { connectError.value = '' })
 async function connect(body?: Record<string, string>) {
   connecting.value = true
   connectError.value = ''
@@ -299,8 +302,19 @@ useHead({ title: () => t('moodle.title') })
         <img v-if="site?.logo" :src="site.logo" alt="" class="md-logo" referrerpolicy="no-referrer" />
         <GraduationCap v-else :size="28" class="md-hero" />
         <h2>{{ t('moodle.connectTitle', { site: site?.site_name || overview?.url }) }}</h2>
-        <p class="muted">{{ t('moodle.connectHint') }}</p>
+        <p v-if="!unavailable" class="muted">{{ t('moodle.connectHint') }}</p>
         <p v-if="siteError" class="md-err">{{ siteError }}</p>
+        <template v-if="unavailable">
+          <div class="md-banner warn" role="status"><AlertTriangle :size="14" /><span>{{ t('moodle.unavailable') }}</span></div>
+          <p class="md-why">{{ t('moodle.unavailableAsk') }}</p>
+          <p class="md-why">{{ t('moodle.unavailableCalendar') }}</p>
+          <div class="md-alt">
+            <a v-if="site?.calendar_export_url" class="md-link" :href="site.calendar_export_url" target="_blank" rel="noopener">{{ t('moodle.exportCalendar') }}</a>
+            <NuxtLink class="md-link" :to="`/w/${wsId}/calendar`">{{ t('moodle.openCalendar') }}</NuxtLink>
+            <a v-if="site" class="md-link" :href="site.base_url" target="_blank" rel="noopener">{{ t('moodle.open') }}</a>
+          </div>
+        </template>
+        <template v-else>
         <!-- Application de bureau : portail officiel dans une fenêtre, connexion automatique. -->
         <template v-if="portal">
           <UiButton class="md-portal" variant="primary" :icon="LogIn" :disabled="!site" :loading="connecting" @click="portalLogin">{{ t('moodle.portalLogin', { site: site?.site_name || 'Moodle' }) }}</UiButton>
@@ -343,6 +357,7 @@ useHead({ title: () => t('moodle.title') })
           <UiButton :icon="KeyRound" :loading="connecting" :disabled="usesPassword ? !form.username || !form.password : !form.token.trim()" @click="connectOther">{{ t('moodle.connect') }}</UiButton>
         </template>
         <p class="md-small">{{ t('moodle.privacy') }}</p>
+        </template>
       </div>
     </div>
 
@@ -445,7 +460,11 @@ useHead({ title: () => t('moodle.title') })
 .md-card p { margin: 0; }
 .md-hero { color: var(--accent); align-self: center; }
 .md-card.wide .md-hero, .md-logo { align-self: flex-start; }
-.md-portal { align-self: stretch; justify-content: center; height: 38px; }
+.btn.md-portal { align-self: stretch; justify-content: center; height: auto; min-height: 38px; padding-block: 8px; white-space: normal; }
+.md-steps li > .btn { max-width: 100%; height: auto; min-height: 26px; padding-block: 5px; white-space: normal; text-align: left; }
+.md-why { font-size: var(--fs-sm); color: var(--text-2); }
+.md-alt { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.md-link { font-size: var(--fs-sm); color: var(--accent-text); text-decoration: underline; }
 .md-wait { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r-md); background: var(--bg-hover); font-size: var(--fs-sm); color: var(--text-2); }
 .md-other { align-self: flex-start; font-size: var(--fs-sm); color: var(--text-3); text-decoration: underline; }
 .md-other:hover { color: var(--text); }

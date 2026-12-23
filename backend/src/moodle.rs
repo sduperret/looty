@@ -247,6 +247,11 @@ struct SiteQuery {
     url: Option<String>,
 }
 
+fn mobile_enabled(config: &Value) -> bool {
+    let v = &config["enablemobilewebservice"];
+    !(*v == json!(0) || *v == json!(false) || *v == json!("0"))
+}
+
 /// Informations publiques de la plateforme : nom, logo, type de connexion (1 : dans
 /// l'application, 2/3 : SSO dans le navigateur) et lien de lancement SSO.
 async fn site_probe(State(state): State<AppState>, user: AuthUser, Path(ws): Path<Uuid>, Query(q): Query<SiteQuery>) -> ApiResult<Json<Value>> {
@@ -277,6 +282,8 @@ async fn site_probe(State(state): State<AppState>, user: AuthUser, Path(ws): Pat
         "site_name": data["sitename"],
         "logo": data["compactlogourl"].as_str().or(data["logourl"].as_str()),
         "sso": typeoflogin != 1,
+        "mobile_enabled": mobile_enabled(&data),
+        "calendar_export_url": format!("{base}/calendar/export.php"),
         "launch_url": launch("moodlemobile"),
         "launch_url_web": launch("web%2Blooty"),
         "tokens_url": format!("{base}/user/managetoken.php"),
@@ -781,6 +788,14 @@ async fn conversation(State(state): State<AppState>, user: AuthUser, Path((ws, i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mobile_service() {
+        assert!(!mobile_enabled(&json!({ "enablemobilewebservice": 0 })));
+        assert!(!mobile_enabled(&json!({ "enablemobilewebservice": false })));
+        assert!(mobile_enabled(&json!({ "enablemobilewebservice": 1 })));
+        assert!(mobile_enabled(&json!({ "sitename": "Moodle" })));
+    }
 
     #[test]
     fn tokens() {

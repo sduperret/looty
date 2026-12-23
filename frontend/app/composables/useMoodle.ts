@@ -20,6 +20,8 @@ export interface MoodleSite {
   site_name: string | null
   logo: string | null
   sso: boolean
+  mobile_enabled?: boolean
+  calendar_export_url?: string
   /** Portail officiel, clé renvoyée en moodlemobile:// (application de bureau). */
   launch_url: string
   /** Portail officiel, clé renvoyée en web+looty:// (navigateur, si la plateforme le permet). */

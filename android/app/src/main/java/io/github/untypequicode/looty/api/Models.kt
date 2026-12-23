@@ -266,7 +266,7 @@ import kotlinx.serialization.json.JsonObject
     /** Site ouvert déjà connecté (sinon : se reconnecter une fois). Vrai par défaut pour les anciens serveurs. */
     val autologin: Boolean = true)
 @Serializable data class MoodleOverview(val url: String? = null, val default_url: String = "", val can_configure: Boolean = false, val connection: MoodleConnection? = null)
-@Serializable data class MoodleSite(val base_url: String = "", val site_name: String? = null, val sso: Boolean = true, val launch_url: String? = null, val tokens_url: String? = null)
+@Serializable data class MoodleSite(val base_url: String = "", val site_name: String? = null, val sso: Boolean = true, val mobile_enabled: Boolean = true, val launch_url: String? = null, val tokens_url: String? = null)
 @Serializable data class MoodleCourse(val id: Long, val fullname: String? = null, val shortname: String? = null, val category: String? = null, val progress: Double? = null,
     val favourite: Boolean = false, val hidden: Boolean = false, val lastaccess: Long? = null, val startdate: Long? = null, val enddate: Long? = null,
     val image: String? = null, val url: String? = null)
