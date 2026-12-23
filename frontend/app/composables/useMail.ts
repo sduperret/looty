@@ -172,7 +172,6 @@ export interface ComposeDraft {
 }
 /** Brouillon en cours (un seul à la fois, partagé entre la page et le panneau). */
 export const useComposeDraft = () => useState<ComposeDraft | null>('mail-compose', () => null)
-/** Le brouillon en cours contient quelque chose à perdre (tenu à jour par le panneau de rédaction). */
 export const useComposeDirty = () => useState('mail-compose-dirty', () => false)
 
 export function useMailAccounts() {

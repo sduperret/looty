@@ -92,7 +92,6 @@ fun ComposeScreen(state: AppState, mode: String, prefillTo: String, onClose: () 
     var accountId by remember { mutableStateOf(state.currentMailAccount?.takeIf { it.can_send }?.id ?: senders.firstOrNull()?.id) }
     val account = senders.firstOrNull { it.id == accountId }
     val original: MailMessage? = remember { if (mode == "new") null else state.openMail }
-    // Boîte du message d'origine : l'expéditeur choisi peut en être une autre.
     val originalAccount = remember { state.currentMailAccount?.id }
     val wrote = stringResource(R.string.mail_wrote, mailFullDate(original?.date), original?.from?.firstOrNull()?.formatted().orEmpty())
     val fwdHeader = listOf(

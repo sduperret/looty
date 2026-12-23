@@ -62,7 +62,6 @@ const discard = async () => {
   await cp.waitFor({ state: 'detached' })
 }
 
-/** Ouvrir un autre brouillon par-dessus un brouillon non vide demande confirmation. */
 const replaceDraft = async () => { await p.locator('[role=dialog]:not(.cp)').getByRole('button', { name: /^\s*(Supprimer le brouillon|Discard draft)\s*$/ }).click(); await settle() }
 
 // --- Nouveau message : l'objet au clavier (#571) ---

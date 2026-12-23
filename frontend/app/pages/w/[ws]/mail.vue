@@ -224,7 +224,6 @@ function needSending(): string | null {
   dialogOpen.value = true
   return null
 }
-/** Un seul brouillon à la fois : en ouvrir un autre demande confirmation si le premier serait perdu. */
 async function openDraft(d: ComposeDraft) {
   if (draft.value && draftDirty.value && !(await confirmDialog({ title: t('mail.discardTitle'), message: t('mail.discardHint'), danger: true, confirmLabel: t('mail.discard') }))) return
   draft.value = d

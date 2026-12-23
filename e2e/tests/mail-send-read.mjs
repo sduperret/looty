@@ -96,7 +96,6 @@ await write()
 await settle()
 ok('brouillon vide : aucune question', await confirm.count() === 0)
 
-// Un brouillon ouvert pendant l'envoi du précédent n'est pas fermé par la fin de cet envoi.
 let release
 holdSend = new Promise((r) => { release = r })
 await recipient('carol@x.test')

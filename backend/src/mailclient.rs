@@ -396,7 +396,6 @@ async fn empty_folder(State(state): State<AppState>, user: AuthUser, Path(id): P
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Marque comme lus tous les messages d'un dossier, y compris ceux que l'interface n'a pas chargés.
 async fn read_all_folder(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>, Json(p): Json<FolderReq>) -> ApiResult<StatusCode> {
     let a = own_account(&state, &user, id).await?;
     let mut s = open(&a).await?;
@@ -1059,7 +1058,6 @@ fn content_type(mime: &str) -> ContentType {
     ContentType::parse(mime).unwrap_or_else(|_| ContentType::parse("application/octet-stream").unwrap())
 }
 
-/// Boîte du message d'origine quand ce n'est pas celle qui envoie (même propriétaire exigé).
 async fn source_account(state: &AppState, user: &AuthUser, sender: Uuid, r: Option<&MsgRef>) -> ApiResult<Option<Account>> {
     match r.and_then(|r| r.account).filter(|id| *id != sender) {
         Some(id) => own_account(state, user, id).await.map(Some),
@@ -1244,9 +1242,7 @@ mod tests {
         assert!(serde_json::from_str::<MsgRef>(r#"{"folder":"INBOX","uid":7}"#).unwrap().account.is_none());
         assert!(source_account(&state, &user, sender, Some(&msg(None))).await.unwrap().is_none());
         assert!(source_account(&state, &user, sender, Some(&msg(Some(sender)))).await.unwrap().is_none());
-        // Autre boîte de la même personne : c'est là que le message est cherché.
         assert_eq!(source_account(&state, &user, sender, Some(&msg(Some(other)))).await.unwrap().unwrap().id, other);
-        // Boîte de quelqu'un d'autre : refusée.
         assert!(matches!(source_account(&state, &user, sender, Some(&msg(Some(foreign)))).await, Err(ApiError::NotFound)));
     }
 
