@@ -85,6 +85,7 @@ export interface BoardGithub {
   imported: boolean
   last_sync_at: string | null
   last_error: string | null
+  labels: string[]
 }
 
 export interface Column {

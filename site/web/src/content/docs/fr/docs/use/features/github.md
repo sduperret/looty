@@ -48,7 +48,7 @@ Une sous-tâche, ou une tâche personnelle, répétée, validée par personne ou
 
 ## Étiquettes et personnes
 
-Toutes les étiquettes du dépôt sont proposées dans le tableau, avec leur couleur. Ajoutez-en ou retirez-en une sur une tâche liée : l’issue suit, à votre nom. Une étiquette créée dans Looty reste dans Looty.
+Toutes les étiquettes du dépôt sont proposées dans le tableau, avec leur couleur. Ajoutez-en ou retirez-en une sur une tâche liée : l’issue suit, à votre nom. Celles qui n’existent que dans Looty sont listées à part et ne sont jamais envoyées.
 
 Assigner quelqu’un marche de la même façon, si cette personne a **connecté son compte GitHub** à Looty et a accès au dépôt. Une assignation faite sur GitHub apparaît sur la tâche quand le compte est celui d’un membre de l’espace. Les groupes restent dans Looty.
 

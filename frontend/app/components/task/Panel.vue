@@ -349,7 +349,7 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
           </div>
           <div class="prop">
             <span class="prop-label">{{ t('task.labels') }}</span>
-            <TaskLabelPicker v-model="labelModel" :labels="board.labels" :can-create="canWrite" @create="createLabel">
+            <TaskLabelPicker v-model="labelModel" :labels="board.labels" :github="task.github ? board.github : null" :can-create="canWrite" @create="createLabel">
               <button class="prop-val wrap" :disabled="!canWrite">
                 <template v-if="task.labels.length">
                   <span v-for="l in task.labels" :key="l.id" class="lbl"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>

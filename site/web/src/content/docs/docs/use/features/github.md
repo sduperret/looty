@@ -48,7 +48,7 @@ Subtasks and tasks that are personal, repeated, validated per person or already 
 
 ## Labels and people
 
-All the labels of the repository are offered on the board, with their colour. Add or remove one on a linked task and the issue follows, in your name. A label created in Looty stays in Looty.
+All the labels of the repository are offered on the board, with their colour. Add or remove one on a linked task and the issue follows, in your name. Labels that exist only in Looty are listed separately and are never sent.
 
 Assigning someone works the same way, if that person has **connected their GitHub account** to Looty and has access to the repository. An assignment made on GitHub shows on the task when the account belongs to a member of the workspace. Groups stay in Looty.
 

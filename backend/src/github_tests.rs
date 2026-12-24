@@ -816,6 +816,7 @@ async fn labels_of_the_repository_follow_in_both_directions(pool: PgPool) {
     w.event("labeled", 1, "ana").await;
     sync_board(&w.state, w.board).await.unwrap();
     assert_eq!(w.labels(t).await, ["help wanted"], "the echo changes nothing");
+    assert_eq!(w.api(w.ben, "GET", &format!("/api/boards/{}", w.board), Value::Null).await.1["github"]["labels"], json!(["bug", "help wanted"]));
 
     let mine: Uuid = sqlx::query_scalar("INSERT INTO labels (board_id, name, color) VALUES ($1, 'Mine', '#000000') RETURNING id").bind(w.board).fetch_one(&w.pool).await.unwrap();
     for m in ["POST", "DELETE", "POST"] {

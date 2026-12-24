@@ -57,10 +57,12 @@ pub struct BoardLink {
     pub imported: bool,
     pub last_sync_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
+    /// Étiquettes du dépôt : les autres labels du tableau ne sont pas envoyés.
+    pub labels: Vec<String>,
 }
 
 pub(crate) async fn board_link(pool: &PgPool, board_id: Uuid) -> ApiResult<Option<BoardLink>> {
-    Ok(sqlx::query_as("SELECT repo, private, label, open_column_id, synced_until IS NOT NULL AS imported, last_sync_at, last_error FROM github_boards WHERE board_id = $1")
+    Ok(sqlx::query_as("SELECT repo, private, label, open_column_id, synced_until IS NOT NULL AS imported, last_sync_at, last_error, COALESCE(labels, '{}') AS labels FROM github_boards WHERE board_id = $1")
         .bind(board_id)
         .fetch_optional(pool)
         .await?)

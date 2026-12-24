@@ -50,6 +50,7 @@ export default {
     publicRepo: 'This repository is public: anyone will be able to read the issue and see the GitHub accounts of the people assigned.',
     alsoIssue: 'GitHub issue', alsoIssueHint: 'An issue will also be created in {repo}, in your name. Images stay in Looty.',
     issueCreated: 'Issue #{number} created', taskAndIssueCreated: 'Task and issue #{number} created',
+    repoLabels: 'Labels of {repo}', lootyLabels: 'Only in Looty', createLootyLabel: 'Create in Looty only:',
     labelNotSent: 'Label “{name}” not changed on GitHub.', personNotSent: '{name}: assignment not changed on GitHub.',
     peopleNotSent: 'Not assigned on GitHub: {names}. Their GitHub account is not connected to Looty, or has no access to the repository.',
     installed: 'GitHub app installed', requested: 'Installation requested: an owner of the organization must accept it',
