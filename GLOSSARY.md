@@ -314,7 +314,7 @@ Tableau (colonnes, étiquettes, tâches types) ou document enregistré par un ad
 _Avoid_: gabarit, template (en français)
 
 **Tableau relié**:
-Tableau partagé rattaché à un seul dépôt GitHub par un administrateur de l'espace : ses issues ouvertes y deviennent des tâches. Délier garde les tâches, sans lien.
+Tableau partagé rattaché à un ou plusieurs dépôts GitHub par un administrateur de l'espace : leurs issues ouvertes y deviennent des tâches. Délier un dépôt garde ses tâches, sans lien.
 _Avoid_: tableau synchronisé, miroir
 
 **Tâche liée à une issue**:

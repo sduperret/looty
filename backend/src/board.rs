@@ -145,8 +145,8 @@ pub struct BoardFull {
     pub automations: serde_json::Value,
     pub columns: Vec<ColumnWithTasks>,
     pub labels: Vec<Label>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub github: Option<crate::github_sync::BoardLink>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub github: Vec<crate::github_sync::BoardLink>,
 }
 
 #[derive(Deserialize, Default)]
@@ -514,6 +514,10 @@ pub(crate) async fn next_task_position(pool: &PgPool, column_id: Uuid) -> ApiRes
         .await?)
 }
 
+pub(crate) async fn done_column(pool: &PgPool, board_id: Uuid) -> ApiResult<Option<Uuid>> {
+    Ok(board_automations(pool, board_id).await?.done_column())
+}
+
 async fn board_automations(pool: &PgPool, board_id: Uuid) -> ApiResult<Automations> {
     let v: serde_json::Value = sqlx::query_scalar("SELECT automations FROM boards WHERE id = $1")
         .bind(board_id)
@@ -797,10 +801,10 @@ async fn get_board(
         validations_of.entry(t).or_default().push(u);
     }
 
-    let github = crate::github_sync::board_link(&pool, board_id).await?;
-    let mut issues: HashMap<Uuid, crate::github_sync::IssueRef> = match &github {
-        Some(_) => crate::github_sync::issues_of_board(&pool, board_id).await?.into_iter().map(|i| (i.task_id, i)).collect(),
-        None => HashMap::new(),
+    let github = crate::github_sync::board_links(&pool, board_id).await?;
+    let mut issues: HashMap<Uuid, crate::github_sync::IssueRef> = match github.is_empty() {
+        true => HashMap::new(),
+        false => crate::github_sync::issues_of_board(&pool, board_id).await?.into_iter().map(|i| (i.task_id, i)).collect(),
     };
     let mut tasks_of: HashMap<Uuid, Vec<TaskWithEnrichment>> = HashMap::new();
     for task in tasks {

@@ -4,7 +4,7 @@ seoTitle: "Follow GitHub issues on a Looty board"
 description: "Link a Looty board to a GitHub repository: issues become tasks, and creating, closing and reopening them is done in each member's own name."
 ---
 
-A board can follow a **GitHub repository**: its open issues become tasks, and new ones arrive on their own. Completing a task closes the issue, reopening it reopens the issue, always **in the name of the person who did it**.
+A board can follow one or several **GitHub repositories**: their open issues become tasks, and new ones arrive on their own. Completing a task closes the issue, reopening it reopens the issue, always **in the name of the person who did it**.
 
 | Edited on GitHub | Follows in both directions | Stays in Looty |
 |---|---|---|
@@ -36,7 +36,11 @@ You need write access to the repository on GitHub. An optional label limits the 
 
 A repository is missing from the list? The app is not installed on it. A fork has its issues disabled by default: enable them in its settings on GitHub.
 
-Unlinking a board keeps its tasks, as ordinary ones.
+### Several repositories on one board
+
+In *Board settings > GitHub*, choose *Add a repository*. Each repository has its own label filter and its own column for open issues; the column for closed issues is shared. Cards then show the repository's name before the issue number, and Looty asks which repository to use when you create an issue. A label with the same name in two repositories appears once on the board.
+
+Unlinking a repository keeps its tasks, as ordinary ones, and does not affect the others.
 
 ## Create an issue from a task
 

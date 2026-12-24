@@ -201,6 +201,7 @@ const sortableOpts = computed(() => ({
               :focused="focusedId === tk.id"
               :can-write="canWrite"
               :can-validate="canValidate"
+              :show-repo="(fullBoard.github?.length ?? 0) > 1"
               @open="emit('open', $event)"
               @toggle="(task, ev) => emit('toggle', task, ev)"
               @menu="(task, ev) => emit('menu', task, ev)"

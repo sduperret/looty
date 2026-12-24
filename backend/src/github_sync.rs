@@ -42,7 +42,7 @@ pub struct IssueRef {
     pub parent: Option<String>,
 }
 
-const ISSUE_REF: &str = "SELECT i.task_id, i.number, i.url, b.repo, i.state_by, i.parent FROM github_issues i JOIN github_boards b ON b.board_id = i.board_id";
+const ISSUE_REF: &str = "SELECT i.task_id, i.number, i.url, b.repo, i.state_by, i.parent FROM github_issues i JOIN github_boards b ON b.board_id = i.board_id AND b.repo_id = i.repo_id";
 
 pub(crate) async fn issue_of(pool: &PgPool, task_id: Uuid) -> ApiResult<Option<IssueRef>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!("{ISSUE_REF} WHERE i.task_id = $1"))).bind(task_id).fetch_optional(pool).await?)
@@ -65,6 +65,7 @@ pub(crate) async fn has_issue_below(pool: &PgPool, task_id: Uuid) -> ApiResult<b
 
 #[derive(Serialize, sqlx::FromRow, Clone)]
 pub struct BoardLink {
+    pub repo_id: i64,
     pub repo: String,
     pub private: bool,
     pub label: Option<String>,
@@ -76,10 +77,10 @@ pub struct BoardLink {
     pub labels: Vec<String>,
 }
 
-pub(crate) async fn board_link(pool: &PgPool, board_id: Uuid) -> ApiResult<Option<BoardLink>> {
-    Ok(sqlx::query_as("SELECT repo, private, label, open_column_id, synced_until IS NOT NULL AS imported, last_sync_at, last_error, COALESCE(labels, '{}') AS labels FROM github_boards WHERE board_id = $1")
+pub(crate) async fn board_links(pool: &PgPool, board_id: Uuid) -> ApiResult<Vec<BoardLink>> {
+    Ok(sqlx::query_as("SELECT repo_id, repo, private, label, open_column_id, synced_until IS NOT NULL AS imported, last_sync_at, last_error, COALESCE(labels, '{}') AS labels FROM github_boards WHERE board_id = $1 ORDER BY created_at, repo")
         .bind(board_id)
-        .fetch_optional(pool)
+        .fetch_all(pool)
         .await?)
 }
 
@@ -99,9 +100,9 @@ pub(crate) async fn push_state(state: &AppState, user: Uuid, task_id: Uuid, done
 /// Renomme l'issue de la tâche, au nom de `user`, puis la tâche. Si GitHub refuse, la tâche garde son titre.
 pub(crate) async fn push_title(state: &AppState, user: Uuid, task_id: Uuid, title: &str) -> ApiResult<()> {
     let pool = &state.pool;
-    let Some(board) = sqlx::query_scalar::<_, Uuid>("SELECT board_id FROM github_issues WHERE task_id = $1").bind(task_id).fetch_optional(pool).await? else { return Ok(()) };
+    let Some((board, repo)) = sqlx::query_as::<_, (Uuid, i64)>("SELECT board_id, repo_id FROM github_issues WHERE task_id = $1").bind(task_id).fetch_optional(pool).await? else { return Ok(()) };
     // Sinon, une lecture commencée avant l'envoi remettrait l'ancien titre.
-    let lock = lock_of(board);
+    let lock = lock_of(board, repo);
     let _one = tokio::time::timeout(LOCK_WAIT, lock.lock()).await.map_err(|_| ApiError::bad_request("github_importing"))?;
     let (old, seen): (String, String) = sqlx::query_as("SELECT t.title, i.content_hash FROM tasks t JOIN github_issues i ON i.task_id = t.id WHERE t.id = $1").bind(task_id).fetch_optional(pool).await?.ok_or(ApiError::NotFound)?;
     let Some(mut issue) = edit_issue(state, user, task_id, json!({ "title": title })).await? else { return Ok(()) };
@@ -154,10 +155,10 @@ pub(crate) async fn push_change(state: &AppState, user: Uuid, task: Uuid, change
 
 async fn change_issue(state: &AppState, user: Uuid, task: Uuid, change: Change) -> ApiResult<()> {
     let pool = &state.pool;
-    let Some(board) = sqlx::query_scalar::<_, Uuid>("SELECT board_id FROM github_issues WHERE task_id = $1").bind(task).fetch_optional(pool).await? else { return Ok(()) };
+    let Some((board, repo)) = sqlx::query_as::<_, (Uuid, i64)>("SELECT board_id, repo_id FROM github_issues WHERE task_id = $1").bind(task).fetch_optional(pool).await? else { return Ok(()) };
     let label = match change {
         Change::Label(id) => {
-            let name: Option<String> = sqlx::query_scalar("SELECT x FROM github_boards g CROSS JOIN unnest(g.labels) x JOIN labels l ON lower(l.name) = lower(x) WHERE g.board_id = $1 AND l.id = $2 LIMIT 1").bind(board).bind(id).fetch_optional(pool).await?;
+            let name: Option<String> = sqlx::query_scalar("SELECT x FROM github_boards g CROSS JOIN unnest(g.labels) x JOIN labels l ON lower(l.name) = lower(x) WHERE g.board_id = $1 AND l.id = $2 AND g.repo_id = $3 LIMIT 1").bind(board).bind(id).bind(repo).fetch_optional(pool).await?;
             if name.is_none() {
                 return Ok(());
             }
@@ -166,9 +167,9 @@ async fn change_issue(state: &AppState, user: Uuid, task: Uuid, change: Change) 
         Change::Assignee(_) | Change::Parent => None,
     };
     // Sinon, une lecture commencée avant l'envoi annulerait le changement dans Looty.
-    let lock = lock_of(board);
+    let lock = lock_of(board, repo);
     let _one = tokio::time::timeout(LOCK_WAIT, lock.lock()).await.map_err(|_| ApiError::bad_request("github_importing"))?;
-    let Some(link) = load_link(pool, board).await? else { return Ok(()) };
+    let Some(link) = load_link(pool, board, repo).await? else { return Ok(()) };
     let Some((number, labels, assignees, parent)) = sqlx::query_as::<_, (i64, Vec<String>, Option<Vec<i64>>, Option<String>)>("SELECT number, labels, assignees, parent FROM github_issues WHERE task_id = $1").bind(task).fetch_optional(pool).await? else { return Ok(()) };
     let refused = |e: ApiError, gone: bool| if gone { Ok(()) } else { Err(e) };
     match change {
@@ -281,7 +282,7 @@ fn same_issue(a: Option<&str>, b: Option<&str>) -> bool {
 
 async fn task_of(pool: &PgPool, board: Uuid, issue: &str) -> ApiResult<Option<Uuid>> {
     Ok(sqlx::query_scalar(
-        "SELECT t.id FROM github_issues i JOIN github_boards b ON b.board_id = i.board_id JOIN tasks t ON t.id = i.task_id
+        "SELECT t.id FROM github_issues i JOIN github_boards b ON b.board_id = i.board_id AND b.repo_id = i.repo_id JOIN tasks t ON t.id = i.task_id
          WHERE i.board_id = $1 AND lower(b.repo || '#' || i.number) = lower($2)",
     )
     .bind(board)
@@ -333,22 +334,34 @@ pub struct Created {
     github_unparented: bool,
 }
 
-pub async fn create_issue(State(state): State<AppState>, user: AuthUser, Path(task): Path<Uuid>) -> ApiResult<Json<Created>> {
+#[derive(Deserialize)]
+pub struct Target {
+    /// Facultatif quand le tableau ne suit qu'un dépôt.
+    repo_id: Option<i64>,
+}
+
+pub async fn create_issue(State(state): State<AppState>, user: AuthUser, Path(task): Path<Uuid>, Query(to): Query<Target>) -> ApiResult<Json<Created>> {
     // À part : un onglet fermé entre-temps laisserait une issue sans lien, importée ensuite en double.
-    tokio::spawn(issue_from_task(state, user, task)).await.unwrap_or_else(|e| {
+    tokio::spawn(issue_from_task(state, user, task, to.repo_id)).await.unwrap_or_else(|e| {
         tracing::error!("github: create issue: {e}");
         Err(ApiError::bad_request("github_error"))
     })
 }
 
-async fn issue_from_task(state: AppState, user: AuthUser, task: Uuid) -> ApiResult<Json<Created>> {
+async fn issue_from_task(state: AppState, user: AuthUser, task: Uuid, repo: Option<i64>) -> ApiResult<Json<Created>> {
     let pool = &state.pool;
     let ctx = crate::access::task_ctx_for(pool, &user, task).await?;
     crate::access::require_perm(pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
+    let repo = match (repo, board_links(pool, ctx.board_id).await?.as_slice()) {
+        (_, []) => return Err(ApiError::bad_request("github_not_linked")),
+        (Some(r), _) => r,
+        (None, [only]) => only.repo_id,
+        (None, _) => return Err(ApiError::bad_request("github_choose_repo")),
+    };
     // Tenu jusqu'à l'enregistrement du lien : sinon, le message de GitHub importerait l'issue une seconde fois.
-    let lock = lock_of(ctx.board_id);
+    let lock = lock_of(ctx.board_id, repo);
     let _one = tokio::time::timeout(LOCK_WAIT, lock.lock()).await.map_err(|_| ApiError::bad_request("github_importing"))?;
-    let link = load_link(pool, ctx.board_id).await?.ok_or_else(|| ApiError::bad_request("github_not_linked"))?;
+    let link = load_link(pool, ctx.board_id, repo).await?.ok_or_else(|| ApiError::bad_request("github_not_linked"))?;
     if link.synced_until.is_none() {
         return Err(ApiError::bad_request("github_importing"));
     }
@@ -370,10 +383,11 @@ async fn issue_from_task(state: AppState, user: AuthUser, task: Uuid) -> ApiResu
     // Seulement les étiquettes du dépôt : GitHub y créerait les autres.
     let mut labels: Vec<String> = sqlx::query_scalar(
         "SELECT x FROM github_boards g CROSS JOIN unnest(g.labels) x
-         WHERE g.board_id = $1 AND lower(x) IN (SELECT lower(l.name) FROM task_labels t JOIN labels l ON l.id = t.label_id WHERE t.task_id = $2)",
+         WHERE g.board_id = $1 AND g.repo_id = $3 AND lower(x) IN (SELECT lower(l.name) FROM task_labels t JOIN labels l ON l.id = t.label_id WHERE t.task_id = $2)",
     )
     .bind(ctx.board_id)
     .bind(task)
+    .bind(repo)
     .fetch_all(pool)
     .await?;
     labels.extend(link.label.clone().filter(|w| !labels.iter().any(|l| l.eq_ignore_ascii_case(w))));
@@ -386,12 +400,13 @@ async fn issue_from_task(state: AppState, user: AuthUser, task: Uuid) -> ApiResu
     };
     let (Some(number), Some(url)) = (issue["number"].as_i64(), issue["html_url"].as_str()) else { return Err(GhError::Other(201).into()) };
     let (_, hash) = title_and_hash(&issue, number);
-    sqlx::query("INSERT INTO github_issues (board_id, number, task_id, url, state, content_hash) VALUES ($1, $2, $3, $4, 'open', $5)")
+    sqlx::query("INSERT INTO github_issues (board_id, number, task_id, url, state, content_hash, repo_id) VALUES ($1, $2, $3, $4, 'open', $5, $6)")
         .bind(ctx.board_id)
         .bind(number)
         .bind(task)
         .bind(url)
         .bind(hash)
+        .bind(repo)
         .execute(pool)
         .await?;
     sync_labels(&state, &link, task, &issue, &[], false).await?;
@@ -423,8 +438,8 @@ async fn issue_from_task(state: AppState, user: AuthUser, task: Uuid) -> ApiResu
 async fn place_issue(pool: &PgPool, task: Uuid, token: &str) -> ApiResult<bool> {
     let pairs: Vec<(Uuid, String, i64, String)> = sqlx::query_as(
         "SELECT t.id, cb.repo, c.number, pb.repo || '#' || p.number FROM tasks t
-         JOIN github_issues c ON c.task_id = t.id JOIN github_boards cb ON cb.board_id = c.board_id
-         JOIN github_issues p ON p.task_id = t.parent_id JOIN github_boards pb ON pb.board_id = p.board_id
+         JOIN github_issues c ON c.task_id = t.id JOIN github_boards cb ON cb.board_id = c.board_id AND cb.repo_id = c.repo_id
+         JOIN github_issues p ON p.task_id = t.parent_id JOIN github_boards pb ON pb.board_id = p.board_id AND pb.repo_id = p.repo_id
          WHERE c.parent IS NULL AND (t.id = $1 OR t.parent_id = $1) ORDER BY t.id = $1 DESC, t.position",
     )
     .bind(task)
@@ -441,8 +456,8 @@ async fn place_issue(pool: &PgPool, task: Uuid, token: &str) -> ApiResult<bool> 
 }
 
 async fn detach_if_gone(state: &AppState, task_id: Uuid) -> ApiResult<bool> {
-    let Some((board, number)) = sqlx::query_as::<_, (Uuid, i64)>("SELECT board_id, number FROM github_issues WHERE task_id = $1").bind(task_id).fetch_optional(&state.pool).await? else { return Ok(true) };
-    let Some(link) = load_link(&state.pool, board).await? else { return Ok(true) };
+    let Some((board, repo, number)) = sqlx::query_as::<_, (Uuid, i64, i64)>("SELECT board_id, repo_id, number FROM github_issues WHERE task_id = $1").bind(task_id).fetch_optional(&state.pool).await? else { return Ok(true) };
+    let Some(link) = load_link(&state.pool, board, repo).await? else { return Ok(true) };
     let Ok(token) = github::repo_token(&state.pool, link.repo_id, &link.repo).await else { return Ok(false) };
     if !matches!(github::get_json(&format!("/repos/{}/issues/{number}", link.repo), &token).await, Err(GhError::NotFound)) {
         return Ok(false);
@@ -452,7 +467,7 @@ async fn detach_if_gone(state: &AppState, task_id: Uuid) -> ApiResult<bool> {
 }
 
 pub fn board_routes() -> Router<AppState> {
-    Router::new().route("/", get(status).put(link).delete(unlink)).route("/sync", post(sync_now))
+    Router::new().route("/", get(status).put(link)).route("/{repo_id}", axum::routing::delete(unlink)).route("/sync", post(sync_now))
 }
 
 pub fn user_routes() -> Router<AppState> {
@@ -477,7 +492,7 @@ async fn status(State(state): State<AppState>, user: AuthUser, Path(board): Path
         "available": app.is_some(),
         "install_url": app.map(|a| a.install_url()),
         "account": account.map(|(login, broken)| json!({ "login": login, "broken": broken })),
-        "link": board_link(&state.pool, board).await?,
+        "links": board_links(&state.pool, board).await?,
     })))
 }
 
@@ -543,7 +558,8 @@ struct LinkReq {
     repo: String,
     label: Option<String>,
     open_column_id: Uuid,
-    done_column_id: Uuid,
+    /// Commune à tous les dépôts du tableau ; absente : celle qu'il a déjà.
+    done_column_id: Option<Uuid>,
 }
 
 struct Repo {
@@ -597,14 +613,19 @@ async fn attach(conn: &mut PgConnection, board: Uuid, user: Uuid, repo: &Repo, o
     Ok(sqlx::query_scalar("UPDATE boards SET automations = automations || $2, updated_at = NOW() WHERE id = $1 RETURNING automations").bind(board).bind(auto).fetch_one(conn).await?)
 }
 
-async fn link(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>, Json(p): Json<LinkReq>) -> ApiResult<Json<BoardLink>> {
+async fn link(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>, Json(p): Json<LinkReq>) -> ApiResult<Json<Vec<BoardLink>>> {
     let ws = require_board_admin(&state, &user, board).await?;
     let pool = &state.pool;
+    let done = match p.done_column_id {
+        Some(d) => Some(d),
+        None => crate::board::done_column(pool, board).await?,
+    };
+    let done = done.ok_or_else(|| ApiError::bad_request("invalid_column"))?;
     let (name, private_to, columns): (String, Option<Uuid>, i64) =
         sqlx::query_as("SELECT b.name, b.private_to, (SELECT count(*) FROM board_columns c WHERE c.board_id = b.id AND c.id IN ($2, $3)) FROM boards b WHERE b.id = $1")
             .bind(board)
             .bind(p.open_column_id)
-            .bind(p.done_column_id)
+            .bind(done)
             .fetch_one(pool)
             .await?;
     if private_to.is_some() {
@@ -615,12 +636,12 @@ async fn link(State(state): State<AppState>, user: AuthUser, Path(board): Path<U
     }
     let repo = check_repo(&state, user.id, &p.repo, p.label.as_deref()).await?;
     let mut tx = pool.begin().await?;
-    let automations = attach(&mut tx, board, user.id, &repo, p.open_column_id, p.done_column_id).await?;
+    let automations = attach(&mut tx, board, user.id, &repo, p.open_column_id, done).await?;
     tx.commit().await?;
     state.emit(ws, json!({ "type": "BOARD_UPDATED", "board": { "id": board, "name": name, "automations": automations } })).await;
     announce(&state, ws, board).await;
-    spawn_sync(state.clone(), board);
-    board_link(pool, board).await?.map(Json).ok_or(ApiError::NotFound)
+    spawn_sync(state.clone(), board, repo.id);
+    Ok(Json(board_links(pool, board).await?))
 }
 
 #[derive(Deserialize)]
@@ -647,22 +668,22 @@ pub async fn create_board(State(state): State<AppState>, user: AuthUser, Path(ws
     board.automations = attach(&mut tx, board.id, user.id, &repo, open, done).await?;
     tx.commit().await?;
     state.emit(ws, json!({ "type": "BOARD_CREATED", "board": &board })).await;
-    spawn_sync(state.clone(), board.id);
+    spawn_sync(state.clone(), board.id, repo.id);
     Ok(Json(board))
 }
 
-async fn unlink(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>) -> ApiResult<StatusCode> {
+async fn unlink(State(state): State<AppState>, user: AuthUser, Path((board, repo)): Path<(Uuid, i64)>) -> ApiResult<StatusCode> {
     let ws = require_board_admin(&state, &user, board).await?;
-    sqlx::query("DELETE FROM github_boards WHERE board_id = $1").bind(board).execute(&state.pool).await?;
+    sqlx::query("DELETE FROM github_boards WHERE board_id = $1 AND repo_id = $2").bind(board).bind(repo).execute(&state.pool).await?;
     announce(&state, ws, board).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn sync_now(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>) -> ApiResult<Json<BoardLink>> {
+async fn sync_now(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>) -> ApiResult<Json<Vec<BoardLink>>> {
     let ws = crate::access::board_workspace_for(&state.pool, &user, board).await?;
     crate::access::require_perm(&state.pool, &user, ws, |p| p.boards >= crate::access::level::EDIT).await?;
     sync_board(&state, board).await?;
-    board_link(&state.pool, board).await?.map(Json).ok_or(ApiError::NotFound)
+    Ok(Json(board_links(&state.pool, board).await?))
 }
 
 #[derive(sqlx::FromRow)]
@@ -678,14 +699,14 @@ struct Link {
 
 const LINK: &str = "SELECT g.board_id, b.workspace_id, g.repo_id, g.repo, g.label, g.open_column_id, g.synced_until FROM github_boards g JOIN boards b ON b.id = g.board_id";
 
-async fn load_link(pool: &PgPool, board: Uuid) -> ApiResult<Option<Link>> {
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!("{LINK} WHERE g.board_id = $1"))).bind(board).fetch_optional(pool).await?)
+async fn load_link(pool: &PgPool, board: Uuid, repo: i64) -> ApiResult<Option<Link>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!("{LINK} WHERE g.board_id = $1 AND g.repo_id = $2"))).bind(board).bind(repo).fetch_optional(pool).await?)
 }
 
-/// Un passage à la fois par tableau, pour ne jamais créer deux fois la même tâche.
-pub(crate) fn lock_of(board: Uuid) -> Arc<tokio::sync::Mutex<()>> {
-    static L: OnceLock<DashMap<Uuid, Arc<tokio::sync::Mutex<()>>>> = OnceLock::new();
-    L.get_or_init(DashMap::new).entry(board).or_default().clone()
+/// Un passage à la fois par tableau et par dépôt, pour ne jamais créer deux fois la même tâche.
+pub(crate) fn lock_of(board: Uuid, repo: i64) -> Arc<tokio::sync::Mutex<()>> {
+    static L: OnceLock<DashMap<(Uuid, i64), Arc<tokio::sync::Mutex<()>>>> = OnceLock::new();
+    L.get_or_init(DashMap::new).entry((board, repo)).or_default().clone()
 }
 
 struct Actor {
@@ -702,14 +723,14 @@ fn has_label(issue: &Value, label: Option<&str>) -> bool {
     issue["labels"].as_array().into_iter().flatten().any(|l| l["name"].as_str().or(l.as_str()).is_some_and(|n| n.eq_ignore_ascii_case(want)))
 }
 
-fn spawn_sync(state: AppState, board: Uuid) {
+fn spawn_sync(state: AppState, board: Uuid, repo: i64) {
     if cfg!(test) {
         return;
     }
     tokio::spawn(async move {
         // Deux passages : le second rattrape ce qui a changé pendant l'import.
         for _ in 0..2 {
-            crate::bg::guard_result("github", sync_board(&state, board)).await;
+            crate::bg::guard_result("github", sync_repo(&state, board, repo)).await;
         }
     });
 }
@@ -755,16 +776,25 @@ fn keep_images(new: Option<&str>, old: Option<&str>) -> Option<String> {
     Some(out).filter(|o| !o.is_empty())
 }
 
+/// Tous les dépôts du tableau ; l'erreur de l'un n'empêche pas les autres.
 pub(crate) async fn sync_board(state: &AppState, board: Uuid) -> ApiResult<()> {
-    let lock = lock_of(board);
+    let mut result = Ok(());
+    for l in board_links(&state.pool, board).await? {
+        result = result.and(sync_repo(state, board, l.repo_id).await);
+    }
+    result
+}
+
+async fn sync_repo(state: &AppState, board: Uuid, repo: i64) -> ApiResult<()> {
+    let lock = lock_of(board, repo);
     let _one = lock.lock().await;
-    let Some(link) = load_link(&state.pool, board).await? else { return Ok(()) };
+    let Some(link) = load_link(&state.pool, board, repo).await? else { return Ok(()) };
     let r = pull(state, &link).await;
     let error = match &r {
         Ok(()) => None,
         Err(ApiError::BadRequest(m)) => Some(m.clone()),
         Err(e) => {
-            tracing::error!("github: sync of {board}: {e:?}");
+            tracing::error!("github: sync of {board} with {}: {e:?}", link.repo);
             Some("github_error".to_string())
         }
     };
@@ -772,9 +802,10 @@ pub(crate) async fn sync_board(state: &AppState, board: Uuid) -> ApiResult<()> {
         github::forget_repo_token(link.repo_id);
     }
     let before: Option<Option<String>> =
-        sqlx::query_scalar("WITH old AS (SELECT last_error FROM github_boards WHERE board_id = $1) UPDATE github_boards SET last_sync_at = NOW(), last_error = $2 WHERE board_id = $1 RETURNING (SELECT last_error FROM old)")
+        sqlx::query_scalar("WITH old AS (SELECT last_error FROM github_boards WHERE board_id = $1 AND repo_id = $3) UPDATE github_boards SET last_sync_at = NOW(), last_error = $2 WHERE board_id = $1 AND repo_id = $3 RETURNING (SELECT last_error FROM old)")
             .bind(board)
             .bind(&error)
+            .bind(repo)
             .fetch_optional(&state.pool)
             .await?;
     if link.synced_until.is_none() || before.flatten() != error {
@@ -809,7 +840,7 @@ async fn pull(state: &AppState, link: &Link) -> ApiResult<()> {
     if let Some(since) = link.synced_until {
         read_moved_issues(state, link, &token, since).await?;
     }
-    sqlx::query("UPDATE github_boards SET synced_until = $2 WHERE board_id = $1").bind(link.board_id).bind(until).execute(&state.pool).await?;
+    sqlx::query("UPDATE github_boards SET synced_until = $2 WHERE board_id = $1 AND repo_id = $3").bind(link.board_id).bind(until).bind(link.repo_id).execute(&state.pool).await?;
     Ok(())
 }
 
@@ -839,7 +870,7 @@ async fn read_moved_issues(state: &AppState, link: &Link, token: &str, since: Da
 /// Étiquettes du dépôt, même jamais utilisées : proposées dans le tableau. Celles que quelqu'un supprime du tableau n'y
 /// reviennent pas.
 async fn read_repo_labels(state: &AppState, link: &Link, token: &str, first: bool) -> ApiResult<()> {
-    let known: Option<Vec<String>> = sqlx::query_scalar("SELECT labels FROM github_boards WHERE board_id = $1").bind(link.board_id).fetch_one(&state.pool).await?;
+    let known: Option<Vec<String>> = sqlx::query_scalar("SELECT labels FROM github_boards WHERE board_id = $1 AND repo_id = $2").bind(link.board_id).bind(link.repo_id).fetch_one(&state.pool).await?;
     let mut now = Vec::new();
     for page in 1..=MAX_LABEL_PAGES {
         let v = github::get_json(&format!("/repos/{}/labels?per_page={PER_PAGE}&page={page}", link.repo), token).await?;
@@ -859,7 +890,7 @@ async fn read_repo_labels(state: &AppState, link: &Link, token: &str, first: boo
         board_label(state, link, name, color, quiet).await?;
     }
     let names: Vec<&String> = now.iter().map(|l| &l.0).collect();
-    sqlx::query("UPDATE github_boards SET labels = $2 WHERE board_id = $1").bind(link.board_id).bind(names).execute(&state.pool).await?;
+    sqlx::query("UPDATE github_boards SET labels = $2 WHERE board_id = $1 AND repo_id = $3").bind(link.board_id).bind(names).bind(link.repo_id).execute(&state.pool).await?;
     if upgraded {
         announce(state, link.workspace_id, link.board_id).await;
     }
@@ -872,10 +903,11 @@ async fn read_first_assignees(state: &AppState, link: &Link, token: &str) -> Api
         let v = github::get_json(&format!("/repos/{}/issues?state=open&per_page={PER_PAGE}&page={page}", link.repo), token).await?;
         let list = v.as_array().cloned().unwrap_or_default();
         for issue in &list {
-            sqlx::query("UPDATE github_issues SET assignees = $3 WHERE board_id = $1 AND number = $2 AND assignees IS NULL")
+            sqlx::query("UPDATE github_issues SET assignees = $3 WHERE board_id = $1 AND number = $2 AND repo_id = $4 AND assignees IS NULL")
                 .bind(link.board_id)
                 .bind(issue["number"].as_i64())
                 .bind(assignee_ids(issue))
+                .bind(link.repo_id)
                 .execute(&state.pool)
                 .await?;
         }
@@ -927,7 +959,7 @@ async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, 
     let description = Some(html.trim()).filter(|h| !h.is_empty());
 
     let known: Option<(Option<Uuid>, String, Vec<String>, Option<Vec<i64>>, Option<String>)> =
-        sqlx::query_as("SELECT task_id, content_hash, labels, assignees, parent FROM github_issues WHERE board_id = $1 AND number = $2").bind(link.board_id).bind(number).fetch_optional(pool).await?;
+        sqlx::query_as("SELECT task_id, content_hash, labels, assignees, parent FROM github_issues WHERE board_id = $1 AND number = $2 AND repo_id = $3").bind(link.board_id).bind(number).bind(link.repo_id).fetch_optional(pool).await?;
     let (task_id, old_hash, old_labels, old_people, old_parent) = match known {
         Some((Some(t), h, l, a, p)) => (t, h, l, a, p),
         Some((None, ..)) => return Ok(()),
@@ -1081,16 +1113,16 @@ async fn place(state: &AppState, link: &Link, task: Uuid, parent: Option<Uuid>, 
 /// Sous-issues lues avant leur parente, ou détachées quand sa tâche était à la corbeille.
 pub(crate) async fn adopt_sub_issues(state: &AppState, task: Uuid) -> ApiResult<()> {
     let pool = &state.pool;
-    let waiting: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT p.board_id, t.id FROM github_issues p JOIN github_boards b ON b.board_id = p.board_id
+    let waiting: Vec<(Uuid, i64, Uuid)> = sqlx::query_as(
+        "SELECT p.board_id, p.repo_id, t.id FROM github_issues p JOIN github_boards b ON b.board_id = p.board_id AND b.repo_id = p.repo_id
          JOIN github_issues c ON c.board_id = p.board_id AND lower(c.parent) = lower(b.repo || '#' || p.number)
          JOIN tasks t ON t.id = c.task_id WHERE p.task_id = $1 AND t.parent_id IS NULL",
     )
     .bind(task)
     .fetch_all(pool)
     .await?;
-    for (board, child) in waiting {
-        let Some(link) = load_link(pool, board).await? else { continue };
+    for (board, repo, child) in waiting {
+        let Some(link) = load_link(pool, board, repo).await? else { continue };
         place(state, &link, child, Some(task), None).await?;
         crate::board::emit_task(state, link.workspace_id, "TASK_UPDATED", child).await;
     }
@@ -1115,12 +1147,13 @@ async fn create_task(state: &AppState, link: &Link, number: i64, url: &str, titl
         .bind(position)
         .fetch_one(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO github_issues (board_id, number, task_id, url, state, content_hash) VALUES ($1, $2, $3, $4, 'open', $5)")
+    sqlx::query("INSERT INTO github_issues (board_id, number, task_id, url, state, content_hash, repo_id) VALUES ($1, $2, $3, $4, 'open', $5, $6)")
         .bind(link.board_id)
         .bind(number)
         .bind(task)
         .bind(url)
         .bind(hash)
+        .bind(link.repo_id)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
@@ -1137,7 +1170,7 @@ async fn sync_labels(state: &AppState, link: &Link, task: Uuid, issue: &Value, o
     }
     for (name, color) in now.iter().filter(|l| !old.contains(&l.0)) {
         let id = board_label(state, link, name, color, first).await?;
-        sqlx::query("UPDATE github_boards SET labels = array_append(labels, $2) WHERE board_id = $1 AND labels IS NOT NULL AND NOT EXISTS (SELECT 1 FROM unnest(labels) x WHERE lower(x) = lower($2))").bind(link.board_id).bind(name).execute(pool).await?;
+        sqlx::query("UPDATE github_boards SET labels = array_append(labels, $2) WHERE board_id = $1 AND repo_id = $3 AND labels IS NOT NULL AND NOT EXISTS (SELECT 1 FROM unnest(labels) x WHERE lower(x) = lower($2))").bind(link.board_id).bind(name).bind(link.repo_id).execute(pool).await?;
         sqlx::query("INSERT INTO task_labels (task_id, label_id) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(task).bind(id).execute(pool).await?;
     }
     let gone: Vec<String> = old.iter().map(|o| o.to_lowercase()).filter(|o| !names.iter().any(|n| n.to_lowercase() == *o)).collect();
@@ -1154,6 +1187,9 @@ fn label_of(l: &Value) -> Option<(String, String)> {
 
 async fn board_label(state: &AppState, link: &Link, name: &str, color: &str, quiet: bool) -> ApiResult<Uuid> {
     let pool = &state.pool;
+    // Deux dépôts lus en même temps créeraient deux fois une étiquette de même nom.
+    let lock = lock_of(link.board_id, 0);
+    let _one = lock.lock().await;
     let found: Option<Uuid> = sqlx::query_scalar("SELECT id FROM labels WHERE board_id = $1 AND lower(name) = lower($2) ORDER BY created_at LIMIT 1").bind(link.board_id).bind(name).fetch_optional(pool).await?;
     if let Some(id) = found {
         return Ok(id);
@@ -1193,7 +1229,7 @@ pub(crate) async fn issue_event(state: &AppState, event: &Value) -> ApiResult<()
         .await?;
     let links: Vec<Link> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{LINK} WHERE g.repo_id = $1 AND g.synced_until IS NOT NULL"))).bind(repo_id).fetch_all(&state.pool).await?;
     for link in links {
-        let lock = lock_of(link.board_id);
+        let lock = lock_of(link.board_id, link.repo_id);
         let _one = lock.lock().await;
         if matches!(event["action"].as_str(), Some("deleted" | "transferred")) {
             detach(state, &link, number).await?;
@@ -1216,10 +1252,11 @@ pub(crate) async fn issue_event(state: &AppState, event: &Value) -> ApiResult<()
 async fn detach(state: &AppState, link: &Link, number: i64) -> ApiResult<()> {
     let task: Option<Uuid> = sqlx::query_scalar(
         "UPDATE github_issues i SET task_id = NULL FROM github_issues old
-         WHERE i.board_id = $1 AND i.number = $2 AND old.board_id = i.board_id AND old.number = i.number AND old.task_id IS NOT NULL RETURNING old.task_id",
+         WHERE i.board_id = $1 AND i.number = $2 AND i.repo_id = $3 AND old.board_id = i.board_id AND old.repo_id = i.repo_id AND old.number = i.number AND old.task_id IS NOT NULL RETURNING old.task_id",
     )
     .bind(link.board_id)
     .bind(number)
+    .bind(link.repo_id)
     .fetch_optional(&state.pool)
     .await?;
     if let Some(t) = task {
@@ -1235,13 +1272,13 @@ pub fn start_worker(state: AppState) {
             crate::bg::tick("github");
             let Ok(Some(app)) = github::app(&state.pool).await else { continue };
             let minutes = if app.last_webhook_at.is_some_and(|t| t > Utc::now() - chrono::Duration::days(7)) { 60 } else { 5 };
-            let due: Vec<Uuid> = sqlx::query_scalar("SELECT board_id FROM github_boards WHERE last_sync_at IS NULL OR last_sync_at < NOW() - make_interval(mins => $1) ORDER BY last_sync_at NULLS FIRST LIMIT 50")
+            let due: Vec<(Uuid, i64)> = sqlx::query_as("SELECT board_id, repo_id FROM github_boards WHERE last_sync_at IS NULL OR last_sync_at < NOW() - make_interval(mins => $1) ORDER BY last_sync_at NULLS FIRST LIMIT 50")
                 .bind(minutes)
                 .fetch_all(&state.pool)
                 .await
                 .unwrap_or_default();
-            for board in due {
-                crate::bg::guard_result("github", sync_board(&state, board)).await;
+            for (board, repo) in due {
+                crate::bg::guard_result("github", sync_repo(&state, board, repo)).await;
             }
         }
     });

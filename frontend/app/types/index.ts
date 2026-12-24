@@ -74,10 +74,11 @@ export interface BoardSummary {
 export interface Board extends BoardSummary {
   columns: Column[]
   labels: Label[]
-  github?: BoardGithub
+  github?: BoardGithub[]
 }
 
 export interface BoardGithub {
+  repo_id: number
   repo: string
   private: boolean
   label: string | null
