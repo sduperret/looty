@@ -36,7 +36,7 @@ export default {
     sortedHint: 'Les tâches sans valeur restent en bas. Une carte déposée dans une autre colonne y suit le tri.',
   },
   history: {
-    created: 'a créé la tâche', moved: 'a déplacé de {from} vers {to}', completed: 'a terminé la tâche', reopened: 'a rouvert la tâche',
+    created: 'a créé la tâche', issueCreated: 'a créé l’issue GitHub #{number}', moved: 'a déplacé de {from} vers {to}', completed: 'a terminé la tâche', reopened: 'a rouvert la tâche',
     assigned: 'a assigné {name}', unassigned: 'a retiré {name}', labelAdded: 'a ajouté le label {name}', labelRemoved: 'a retiré le label {name}',
     attached: 'a joint {name}', renamed: 'a renommé en « {title} »', description: 'a modifié la description',
     priority: 'a changé la priorité : {p}', due: 'a fixé l’échéance au {date}', dueRemoved: 'a retiré l’échéance', updated: 'a modifié la tâche',

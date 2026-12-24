@@ -75,12 +75,13 @@ async function saveTitle() {
 const description = ref('')
 const descFocused = ref(false)
 watch(() => [props.taskId, task.value?.description] as const, ([, d]) => { if (!descFocused.value) description.value = d ?? '' }, { immediate: true })
-const saveDesc = useDebounceFn(async () => {
+async function saveDescription() {
   if (!task.value) return
   const v = description.value || null
   if (v === (task.value.description ?? null)) return
   await actions.updateTask(task.value.id, { description: v })
-}, 900)
+}
+const saveDesc = useDebounceFn(saveDescription, 900)
 watch(description, () => { if (descFocused.value) saveDesc() })
 
 // --- Propriétés ---
@@ -203,6 +204,25 @@ async function moveToBoard(dest: { id: string; name: string }) {
   toast.success(t('task.movedToBoard', { name: dest.name }), { action: { label: t('common.open'), run: () => navigateTo(links.task(wsId.value, dest.id, id)) } })
 }
 
+const canCreateIssue = computed(() => {
+  const tk = task.value
+  return !!tk && props.canWrite && !!props.board.github?.imported && !tk.github && !tk.parent_id && !tk.private_to && !tk.is_per_person && !tk.repeat && !tk.is_completed
+})
+const creatingIssue = ref(false)
+async function createIssue() {
+  const id = props.taskId
+  const { repo, private: hidden } = props.board.github!
+  if (!(await confirmDialog({ title: t('github.createIssueTitle', { repo }), message: `${t('github.createIssueMessage')}${hidden ? '' : ` ${t('github.publicRepo')}`}`, confirmLabel: t('github.createIssue') }))) return
+  creatingIssue.value = true
+  try {
+    // Le texte ne se modifie plus dans Looty ensuite : la frappe en cours doit partir avec l'issue.
+    await saveTitle()
+    await saveDescription()
+    const made = await actions.createIssue(id)
+    toast.success(t('github.issueCreated', { number: made.github!.number }))
+  } catch { /* `api` a déjà affiché l'erreur */ } finally { creatingIssue.value = false }
+}
+
 const menuOpen = ref(false)
 const { setPersonal } = usePersonal()
 // Partagée ↔ personnelle : l'autrice la rend personnelle, la propriétaire la repartage
@@ -297,6 +317,10 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
               <CircleDot :size="14" class="faint" /> <span class="truncate">{{ task.github.repo }}#{{ task.github.number }}</span> <ExternalLink :size="12" class="faint" />
             </a>
             <p v-if="task.github.state_by" class="gh-by">{{ t(task.is_completed ? 'github.closedBy' : 'github.reopenedBy', { login: task.github.state_by }) }}</p>
+          </div>
+          <div v-else-if="canCreateIssue" class="prop">
+            <span class="prop-label">GitHub</span>
+            <button type="button" class="prop-val" :disabled="creatingIssue" :aria-busy="creatingIssue" @click="createIssue"><UiSpinner v-if="creatingIssue" :size="14" /><CircleDot v-else :size="14" class="faint" /> {{ t('github.createIssue') }}</button>
           </div>
           <div class="prop">
             <span class="prop-label">{{ t('task.status') }}</span>

@@ -148,7 +148,7 @@ pub fn state_to_html(state: &[u8]) -> Result<String, String> {
 }
 
 #[derive(Debug)]
-enum Tok {
+pub(super) enum Tok {
     Open(String, Vec<(String, String)>),
     Close(String),
     Text(String),
@@ -160,7 +160,7 @@ fn decode_entities(s: &str) -> String {
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
-        let Some(end) = rest.find(';').filter(|e| *e <= 10) else {
+        let Some(end) = rest.bytes().take(11).position(|b| b == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -207,7 +207,7 @@ fn tag_end(rest: &str) -> Option<usize> {
     None
 }
 
-fn tokenize(html: &str) -> Vec<Tok> {
+pub(super) fn tokenize(html: &str) -> Vec<Tok> {
     let mut toks = vec![];
     let mut rest = html;
     while !rest.is_empty() {
@@ -274,7 +274,7 @@ struct HtmlParser {
     pos: usize,
 }
 
-fn attr<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+pub(super) fn attr<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
     attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
 }
 

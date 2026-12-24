@@ -194,6 +194,7 @@ pub fn routes() -> Router<AppState> {
         .route("/columns/{column_id}/tasks", post(create_task))
         .route("/tasks/{task_id}", get(get_task).put(update_task).delete(delete_task))
         .route("/tasks/{task_id}/move", put(move_task))
+        .route("/tasks/{task_id}/github-issue", post(crate::github_sync::create_issue))
         .route("/tasks/{task_id}/labels/{label_id}", post(add_task_label).delete(remove_task_label))
         .route("/tasks/{task_id}/assignees/{user_id}", post(add_task_assignee).delete(remove_task_assignee))
         .route("/tasks/{task_id}/groups/{group_id}", post(crate::group_links::add_task_group).delete(crate::group_links::remove_task_group))
