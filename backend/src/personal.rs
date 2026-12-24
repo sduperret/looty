@@ -34,6 +34,14 @@ const SUBTASKS: &str = "WITH RECURSIVE sub AS (SELECT id FROM tasks_all WHERE id
 /// réservé à son auteur ; le repartager, à son propriétaire.
 async fn set_personal(State(state): State<AppState>, user: AuthUser, Path((kind, id)): Path<(String, Uuid)>, Json(req): Json<PersonalReq>) -> ApiResult<Json<serde_json::Value>> {
     let owner = req.personal.then_some(user.id);
+    let on_github = match kind.as_str() {
+        "task" => crate::github_sync::issue_of(&state.pool, id).await?.is_some(),
+        "board" => crate::github_sync::board_link(&state.pool, id).await?.is_some(),
+        _ => false,
+    };
+    if owner.is_some() && on_github {
+        return Err(ApiError::bad_request("github_linked"));
+    }
     match kind.as_str() {
         "page" => set_page(&state, &user, id, owner).await?,
         "board" => set_board(&state, &user, id, owner).await?,

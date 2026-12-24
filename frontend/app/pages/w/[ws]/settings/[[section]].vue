@@ -35,6 +35,7 @@ import Templates from '~/components/settings/Templates.vue'
 import AdminLocal from '~/components/settings/AdminLocal.vue'
 import AdminDoctor from '~/components/settings/AdminDoctor.vue'
 import AdminSharing from '~/components/settings/AdminSharing.vue'
+import AdminGithub from '~/components/settings/AdminGithub.vue'
 
 definePageMeta({ layout: 'settings' })
 
@@ -72,6 +73,7 @@ const SECTIONS: Record<string, { comp: Component; title: string; admin?: boolean
   'admin-local': { comp: AdminLocal, title: 'localAdmin.title', admin: true },
   'admin-doctor': { comp: AdminDoctor, title: 'doctor.title', admin: true },
   'admin-sharing': { comp: AdminSharing, title: 'adminSharing.title', admin: true },
+  'admin-github': { comp: AdminGithub, title: 'github.title', admin: true },
 }
 // Sections qui chargent le serveur ou sortent vers l'extérieur : indisponibles dans la démo.
 const DEMO_LOCKED = new Set(['notifications', 'calendars', 'ai', 'tunnels'])

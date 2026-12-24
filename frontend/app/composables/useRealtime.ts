@@ -146,6 +146,11 @@ function handleEvent(qc: QueryClient, wsId: string, ev: any, selfId: string | un
       patchBoard(qc, ev.board.id, (b) => { b.name = ev.board.name; b.automations = ev.board.automations })
       break
 
+    case 'BOARD_GITHUB_UPDATED':
+      qc.invalidateQueries({ queryKey: boardKey(ev.board_id) })
+      qc.invalidateQueries({ queryKey: ['board-github', ev.board_id] })
+      break
+
     case 'COLUMN_CREATED':
       patchBoard(qc, ev.column.board_id, (b) => {
         if (!b.columns.some((c) => c.id === ev.column.id)) b.columns.push({ ...ev.column, tasks: [] })

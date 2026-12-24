@@ -28,6 +28,8 @@ mod demo;
 mod demo_mode;
 mod error;
 mod flag;
+mod github;
+mod github_sync;
 mod mail;
 mod mailbox;
 mod mailclient;
@@ -172,6 +174,7 @@ async fn main() {
         webhooks::start_worker(state.clone());
         slides_api::start_worker(state.clone());
         updates::start_worker(state.clone());
+        github_sync::start_worker(state.clone());
     }
     {
         let pool = state.pool.clone();
@@ -223,6 +226,10 @@ fn app(state: state::AppState) -> Router {
         .route("/openapi.json", get(openapi::spec))
         .merge(roles::user_routes())
         .nest("/user/releases", releases::user_routes())
+        .nest("/user/github", github::user_routes())
+        .nest("/admin/github", github::admin_routes())
+        .nest("/github", github::routes())
+        .nest("/boards/{board_id}/github", github_sync::board_routes())
         .nest("/releases", releases::routes())
         .nest("/user/caldav", caldav::routes())
         .nest("/user/notifications", delivery::routes())
@@ -382,6 +389,8 @@ mod file_access_tests;
 mod slides_collab_tests;
 #[cfg(test)]
 mod slides_api_tests;
+#[cfg(test)]
+mod github_tests;
 
 #[cfg(test)]
 mod tests {

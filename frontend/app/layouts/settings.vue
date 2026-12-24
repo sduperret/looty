@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, AtSign, UserRound, SlidersHorizontal, KeyRound, CalendarSync, Bell, Mail, Building2, Users, LayoutDashboard, UserCog, Building, ShieldCheck, Server, Menu, HardDrive, ChartLine, Globe, Archive, Bot, DatabaseBackup, Activity, LayoutTemplate, Webhook, Stethoscope, BookOpen, ExternalLink, Laptop } from 'lucide-vue-next'
+import { ChevronLeft, AtSign, UserRound, SlidersHorizontal, KeyRound, CalendarSync, Bell, Mail, Building2, Users, LayoutDashboard, UserCog, Building, ShieldCheck, Server, Menu, HardDrive, ChartLine, Globe, Archive, Bot, DatabaseBackup, Activity, LayoutTemplate, Webhook, Stethoscope, BookOpen, ExternalLink, Laptop, Github } from 'lucide-vue-next'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '~/composables/api'
 import { useWorkspace, links } from '~/composables/useWorkspace'
@@ -71,6 +71,7 @@ const groups = computed(() => [
           { key: 'admin-local', label: t('localAdmin.title'), icon: KeyRound },
           { key: 'admin-doctor', label: t('doctor.title'), icon: Stethoscope },
           { key: 'admin-sharing', label: t('adminSharing.title'), icon: Users },
+          { key: 'admin-github', label: t('github.title'), icon: Github },
         ],
       }]
     : []),

@@ -313,6 +313,18 @@ _Avoid_: callback, notification (réservé aux notifications de la boîte de ré
 Tableau (colonnes, étiquettes, tâches types) ou document enregistré par un administrateur d'un espace, proposé aux membres qui peuvent créer. Looty en fournit quelques-uns (suivi de projet, rétrospective, compte rendu de réunion, notes de cours, compte rendu de TP). Un élément personnel ne devient jamais un modèle. Pour les présentations : cinq modèles fournis (rapport, pitch, cours, réunion, portfolio) et les présentations qu'un administrateur marque « modèle », partagées avec tout l'espace ; la copie ne reprend ni commentaires, ni versions, ni pièces jointes.
 _Avoid_: gabarit, template (en français)
 
+**Tableau relié**:
+Tableau partagé rattaché à un seul dépôt GitHub par un administrateur de l'espace : ses issues ouvertes y deviennent des tâches. Délier garde les tâches, sans lien.
+_Avoid_: tableau synchronisé, miroir
+
+**Tâche liée à une issue**:
+Tâche d'un *tableau relié* qui suit une issue : titre et description se modifient sur GitHub, la terminer ou la rouvrir ferme ou rouvre l'issue au nom de la personne qui le fait. Le reste (colonne, dates, personnes, commentaires) n'appartient qu'à Looty.
+_Avoid_: ticket, tâche GitHub
+
+**Compte GitHub connecté**:
+Compte GitHub qu'une personne rattache à son compte Looty pour agir sur les issues en son nom. Ne sert pas à se connecter à Looty.
+_Avoid_: connexion GitHub, SSO GitHub
+
 ## Installation
 
 **Compte local**:
