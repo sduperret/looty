@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { toast } from './useToast'
 import { translate } from './useI18n'
 import { uploadUrl } from '../utils/uploadContext'
-import { GITHUB_CONNECT_ERRORS, connectGithub } from './useGithub'
+import { GITHUB_CONNECT_ERRORS, connectThenResume } from './useGithub'
 
 export interface ApiError {
   status: number
@@ -62,7 +62,7 @@ export async function api<T = any>(url: string, opts: Parameters<typeof $fetch>[
       }
     } else if (!silent && !isBackgroundDemoRefusal(e, rest.method)) {
       const connect = GITHUB_CONNECT_ERRORS.has(e?.data?.error) && url !== '/api/user/github/connect'
-      toast.error(errorMessage(e), connect ? { duration: 8000, action: { label: translate('github.connect'), run: () => { connectGithub().catch(() => {}) } } } : {})
+      toast.error(errorMessage(e), connect ? { duration: 8000, action: { label: translate('github.connect'), run: () => connectThenResume(url, rest.method as string | undefined, rest.body) } } : {})
     }
     throw e
   }

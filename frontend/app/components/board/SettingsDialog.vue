@@ -8,7 +8,7 @@ import { useI18n } from '~/composables/useI18n'
 import { toast } from '~/composables/useToast'
 
 const open = defineModel<boolean>('open', { default: false })
-const props = defineProps<{ board: Board }>()
+const props = defineProps<{ board: Board; initialTab?: 'github' }>()
 const { t } = useI18n()
 const boardId = computed(() => props.board.id)
 const { isAdmin, workspace } = useWorkspace()
@@ -18,7 +18,7 @@ const { saveAutomations, createLabel, updateLabel, deleteLabel } = useBoardActio
 
 const canLinkGithub = computed(() => isAdmin.value && !props.board.private_to)
 
-const tab = ref<'automations' | 'labels' | 'github'>('automations')
+const tab = ref<'automations' | 'labels' | 'github'>(props.initialTab ?? 'automations')
 const doneColumn = ref<string>('')
 const autoValidate = ref(false)
 const applySub = ref(false)
@@ -28,7 +28,7 @@ watch(open, (v) => {
   doneColumn.value = props.board.automations?.on_complete_move_to ?? ''
   autoValidate.value = !!props.board.automations?.auto_validate_on_move
   applySub.value = !!props.board.automations?.apply_to_subtasks
-})
+}, { immediate: true })
 
 async function save() {
   await saveAutomations({ on_complete_move_to: doneColumn.value || null, auto_validate_on_move: autoValidate.value, apply_to_subtasks: applySub.value })

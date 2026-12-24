@@ -146,6 +146,9 @@ async fn fake_github() -> Fake {
         .route("/repos/acme/site/issues", get(fake_list))
         .route("/repos/acme/site/issues/{n}", get(fake_issue).patch(fake_patch))
         .route("/repos/acme/site/issues/{n}/events", get(|State(h): State<Fake>, Path(n): Path<i64>| async move { Json(h.lock().unwrap().events.get(&n).cloned().unwrap_or(json!([]))) }))
+        .route("/app", get(|State(h): State<Fake>| async move { if h.lock().unwrap().down { code(502) } else { Json(json!({ "id": 1 })).into_response() } }))
+        .route("/app/installations", get(|headers: HeaderMap| async move { if who(&headers).split('.').count() == 3 { Json(json!([{ "account": { "login": "acme" } }])).into_response() } else { code(401) } }))
+        .route("/search/issues", get(|Query(q): Query<HashMap<String, String>>| async move { Json(json!({ "total_count": if q["q"] == "repo:acme/site is:issue is:open label:\"good first\"" { 3 } else { 42 } })) }))
         .route("/login/oauth/access_token", post(fake_token))
         .with_state(h.clone());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -414,8 +417,8 @@ async fn only_a_workspace_admin_who_can_write_to_the_repository_links_it(pool: P
     w.connect(w.ana, "ana").await;
     let url = format!("/api/boards/{}/github", w.board);
     assert_eq!(w.api(w.ben, "GET", &url, Value::Null).await.0, 403);
-    assert_eq!(w.api(w.ben, "GET", &format!("{url}/repos"), Value::Null).await.0, 403);
-    assert_eq!(w.api(w.ana, "GET", &format!("{url}/repos"), Value::Null).await.1, json!([{ "repo": "acme/fork", "private": false, "issues": false }, { "repo": REPO, "private": true, "issues": true }]));
+    assert_eq!(w.api(w.ben, "GET", "/api/user/github/repos", Value::Null).await.1["error"], "github_not_connected");
+    assert_eq!(w.api(w.ana, "GET", "/api/user/github/repos", Value::Null).await.1, json!([{ "repo": "acme/fork", "private": false, "issues": false }, { "repo": REPO, "private": true, "issues": true }]));
     w.hub.lock().unwrap().writers.clear();
     assert_eq!(w.link(None).await.1["error"], "github_no_permission");
     w.hub.lock().unwrap().writers.push("ana".into());
@@ -551,4 +554,61 @@ async fn images_and_checklists_survive_the_import(pool: PgPool) {
     let html: String = sqlx::query_scalar("SELECT description FROM tasks WHERE id = $1").bind(w.task(1).await).fetch_one(&w.pool).await.unwrap();
     assert!(html.contains(&format!("src=\"https://github.com/user-attachments/assets/{id}\"")) && !html.contains("jwt"), "{html}");
     assert!(html.contains("☑ Done") && html.contains("☐ Next"), "{html}");
+}
+
+#[sqlx::test]
+async fn a_board_is_created_from_a_repository_in_one_step(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let ws: Uuid = sqlx::query_scalar("SELECT workspace_id FROM boards WHERE id = $1").bind(w.board).fetch_one(&w.pool).await.unwrap();
+    let url = format!("/api/workspaces/{ws}/github-boards");
+    assert_eq!(w.api(w.ben, "POST", &url, json!({ "repo": REPO })).await.0, 403);
+    w.hub.lock().unwrap().writers.clear();
+    assert_eq!(w.api(w.ana, "POST", &url, json!({ "repo": REPO })).await.0, 400);
+    let boards: i64 = sqlx::query_scalar("SELECT count(*) FROM boards").fetch_one(&w.pool).await.unwrap();
+    assert_eq!(boards, 1, "nothing is left behind by a refusal");
+    w.hub.lock().unwrap().writers.push("ana".into());
+    let (s, b) = w.api(w.ana, "POST", &url, json!({ "repo": REPO })).await;
+    assert_eq!((s, &b["name"]), (200, &json!("site")));
+    let id: Uuid = b["id"].as_str().unwrap().parse().unwrap();
+    sync_board(&w.state, id).await.unwrap();
+    let (_, full) = w.api(w.ana, "GET", &format!("/api/boards/{id}"), Value::Null).await;
+    let cols = full["columns"].as_array().unwrap();
+    assert_eq!((cols.len(), &cols[0]["tasks"][0]["title"]), (5, &json!("First")));
+    assert_eq!(full["automations"]["on_complete_move_to"], cols[4]["id"]);
+    assert_eq!(w.api(w.ana, "GET", "/api/user/github/count?repo=acme/site", Value::Null).await.1["count"], 42);
+    assert_eq!(w.api(w.ana, "GET", "/api/user/github/count?repo=acme/site&label=good%20first%22", Value::Null).await.1["count"], 3);
+}
+
+#[sqlx::test]
+async fn labels_follow_github_without_touching_those_of_looty(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let t = w.task(1).await;
+    let mine: Uuid = sqlx::query_scalar("INSERT INTO labels (board_id, name, color) VALUES ($1, 'Mine', '#000000') RETURNING id").bind(w.board).fetch_one(&w.pool).await.unwrap();
+    sqlx::query("INSERT INTO task_labels (task_id, label_id) VALUES ($1, $2)").bind(t).bind(mine).execute(&w.pool).await.unwrap();
+    let labels = || sqlx::query_as::<_, (String, String)>("SELECT l.name, l.color FROM task_labels t JOIN labels l ON l.id = t.label_id WHERE t.task_id = $1 ORDER BY lower(l.name)").bind(t).fetch_all(&w.pool);
+    assert_eq!(labels().await.unwrap(), [("bug".into(), "#888888".into()), ("Mine".into(), "#000000".to_string())]);
+    w.set(1, |i| i["labels"] = json!([{ "name": "docs", "color": "0075ca" }]));
+    w.event("labeled", 1, "ana").await;
+    assert_eq!(labels().await.unwrap(), [("docs".into(), "#0075ca".into()), ("Mine".into(), "#000000".to_string())]);
+    w.set(1, |i| i["labels"] = json!([{ "name": "Docs", "color": "0075ca" }]));
+    w.event("labeled", 1, "ana").await;
+    assert_eq!(labels().await.unwrap().len(), 2, "a change of case keeps the label");
+}
+
+#[sqlx::test]
+async fn the_administrator_sees_what_is_left_to_do(pool: PgPool) {
+    let w = W::linked(pool, vec![]).await;
+    assert_eq!(w.api(w.ben, "GET", "/api/admin/github/installations", Value::Null).await.0, 403);
+    assert_eq!(w.api(w.ana, "GET", "/api/admin/github/installations", Value::Null).await.1["accounts"], json!(["acme"]));
+    assert_eq!(crate::github::diagnose(&w.pool).await.unwrap().0, "github_no_message");
+    w.hub.lock().unwrap().down = true;
+    assert_eq!(crate::github::diagnose(&w.pool).await.unwrap().0, "github_unreachable");
+    let sid = w.session(w.ana).await;
+    for (query, want) in [
+        ("setup_action=install&state=%2Fw%2Fx%3Fgh%3Dboard", "/w/x?gh=board&github=installed"),
+        ("setup_action=request&state=/w/x", "/w/x?github=requested"),
+        ("state=https://evil.example", "/?github=installed"),
+    ] {
+        assert_eq!(w.call(&sid, "GET", &format!("/api/github/installed?{query}"), Value::Null).await.1, want);
+    }
 }

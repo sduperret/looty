@@ -38,6 +38,17 @@ export default {
     github_linked: 'Impossible pour un tableau ou une tâche reliés à GitHub',
   },
   github: {
+    installed: 'Application GitHub installée', requested: 'Installation demandée : un propriétaire de l’organisation doit l’accepter',
+    resume: 'Reprendre l’action', resumed: 'Action effectuée', invite: 'Ce tableau suit un dépôt GitHub. Connectez votre compte pour fermer et rouvrir ses issues.',
+    scope: 'Looty n’accède qu’aux issues, jamais à votre code.',
+    fromRepo: 'Dépôt GitHub', fromRepoHint: 'À trier · À faire · En cours · En revue · Terminé',
+    willImport: 'Issues ouvertes à importer : {count}',
+    webhookSilent: 'Aucun message reçu ; relevés toutes les cinq minutes. Si cela dure, vérifiez que votre proxy laisse passer {path}.',
+    stepsTitle: 'Mise en route',
+    step: {
+      done: 'Fait', install: 'Installer l’application sur vos dépôts', installHint: 'Choisissez sur GitHub les dépôts que Looty pourra suivre.', installAction: 'Installer sur GitHub',
+      connect: 'Connecter votre compte GitHub', board: 'Créer un tableau depuis un dépôt', boardHint: 'Un tableau existant se relie aussi, depuis ses paramètres.',
+    },
     title: 'GitHub',
     connect: 'Connecter GitHub', reconnect: 'Reconnecter', disconnect: 'Déconnecter',
     connected: 'Compte GitHub connecté', created: 'Application GitHub créée',

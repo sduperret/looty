@@ -38,6 +38,17 @@ export default {
     github_linked: 'Not possible for a board or a task linked to GitHub',
   },
   github: {
+    installed: 'GitHub app installed', requested: 'Installation requested: an owner of the organization must accept it',
+    resume: 'Resume the action', resumed: 'Action done', invite: 'This board follows a GitHub repository. Connect your account to close and reopen its issues.',
+    scope: 'Looty only accesses issues, never your code.',
+    fromRepo: 'GitHub repository', fromRepoHint: 'To triage · To do · In progress · In review · Done',
+    willImport: 'Open issues to import: {count}',
+    webhookSilent: 'No message received; checked every five minutes. If this lasts, check that your proxy lets {path} through.',
+    stepsTitle: 'Getting started',
+    step: {
+      done: 'Done', install: 'Install the app on your repositories', installHint: 'On GitHub, choose the repositories Looty may follow.', installAction: 'Install on GitHub',
+      connect: 'Connect your GitHub account', board: 'Create a board from a repository', boardHint: 'An existing board can be linked too, from its settings.',
+    },
     title: 'GitHub',
     connect: 'Connect GitHub', reconnect: 'Reconnect', disconnect: 'Disconnect',
     connected: 'GitHub account connected', created: 'GitHub app created',

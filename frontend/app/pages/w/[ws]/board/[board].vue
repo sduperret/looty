@@ -73,7 +73,8 @@ async function commitRename() {
   }
 }
 
-const settingsOpen = ref(false)
+const settingsOpen = ref(route.query.gh === 'settings')
+const settingsTab = settingsOpen.value ? 'github' as const : undefined
 const boardMenuOpen = ref(false)
 const boardMenu = computed<MenuItem[]>(() => [
   { label: t('common.copyLink'), icon: Link2, onSelect: () => { navigator.clipboard.writeText(location.href.split('?')[0]!); toast.success(t('common.linkCopied')) } },
@@ -291,6 +292,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
     </UiEmpty>
     <template v-else>
       <BoardToolbar ref="toolbar" :board="board" :filters="filters" :total="totalCount" :shown="order.length" />
+      <BoardGithubInvite v-if="board.github && canValidate" />
       <div ref="root" class="board-area">
         <BoardKanban
           v-if="view === 'board'"
@@ -342,7 +344,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
         <TaskLabelPicker v-if="picker === 'label'" v-model="pLabels" v-model:open="pickerOpen" :labels="board.labels" :can-create="canWrite" :virtual-rect="ctxPos" @create="pCreateLabel" />
         <TaskDatePicker v-if="picker === 'due'" v-model="pDue" v-model:open="pickerOpen" :virtual-rect="ctxPos" />
       </template>
-      <BoardSettingsDialog v-model:open="settingsOpen" :board="board" />
+      <BoardSettingsDialog v-if="canManage" v-model:open="settingsOpen" :board="board" :initial-tab="settingsTab" />
     </template>
   </div>
 </template>
