@@ -304,15 +304,23 @@ pub(crate) async fn log_activity(
 }
 
 /// Prévient les personnes assignées (sauf l'auteur) qu'une tâche vient d'être terminée.
-async fn notify_completed(state: &AppState, task_id: Uuid, actor: Option<Uuid>) {
+async fn notify_completed(state: &AppState, task_id: Uuid, actor: Option<Uuid>, login: Option<&str>) {
     let pool = &state.pool;
     let Ok(ctx) = task_ctx(pool, task_id).await else { return };
     let title: String = sqlx::query_scalar("SELECT title FROM tasks WHERE id = $1").bind(task_id).fetch_one(pool).await.unwrap_or_default();
     let assignees: Vec<String> = sqlx::query_scalar("SELECT user_id FROM task_assignees WHERE task_id = $1").bind(task_id).fetch_all(pool).await.unwrap_or_default();
     for a in assignees.iter().filter_map(|a| Uuid::parse_str(a).ok()) {
         crate::notifications::notify(pool, &state.hub, ctx.workspace_id, a, actor, "completed", &format!("task:{task_id}"),
-            serde_json::json!({ "title": title, "board_id": ctx.board_id })).await;
+            signed_by(serde_json::json!({ "title": title, "board_id": ctx.board_id }), actor, login)).await;
     }
+}
+
+/// Nom à afficher quand l'action vient de GitHub et que son auteur n'est pas membre de l'espace.
+fn signed_by(mut data: serde_json::Value, actor: Option<Uuid>, login: Option<&str>) -> serde_json::Value {
+    if actor.is_none() {
+        data["actor"] = login.unwrap_or("GitHub").into();
+    }
+    data
 }
 
 /// Une tâche vient d'être terminée : prévenir, puis créer l'occurrence suivante si elle se répète.
@@ -320,7 +328,7 @@ async fn task_completed(state: &AppState, task_id: Uuid, actor: Uuid) {
     let mut done = task_id;
     // Sous-tâche : sa parente attendait peut-être ce dernier « fait » (voir `complete_waiting_parent`), et ainsi de suite.
     for _ in 0..20 {
-        notify_completed(state, done, Some(actor)).await;
+        notify_completed(state, done, Some(actor), None).await;
         if let Some(Err(e)) = crate::bg::guard("next occurrence", spawn_next_occurrence(state, done, actor)).await {
             tracing::warn!("next occurrence of {done}: {e:?}");
         }
@@ -572,7 +580,7 @@ async fn apply_completion_automation(pool: &PgPool, board_id: Uuid, task: &Task)
 }
 
 /// Sans contrôle d'accès : l'état a été décidé sur GitHub.
-pub(crate) async fn set_completed_externally(state: &AppState, board_id: Uuid, task_id: Uuid, done: bool, actor: Option<Uuid>, reopen_in: Option<Uuid>) -> ApiResult<()> {
+pub(crate) async fn set_completed_externally(state: &AppState, board_id: Uuid, task_id: Uuid, done: bool, actor: Option<Uuid>, login: Option<&str>, reopen_in: Option<Uuid>) -> ApiResult<()> {
     let pool = &state.pool;
     sqlx::query("UPDATE tasks SET is_completed = $2, updated_at = NOW() WHERE id = $1").bind(task_id).bind(done).execute(pool).await?;
     if !done {
@@ -585,7 +593,7 @@ pub(crate) async fn set_completed_externally(state: &AppState, board_id: Uuid, t
     if done {
         match actor {
             Some(a) => task_completed(state, task_id, a).await,
-            None => notify_completed(state, task_id, None).await,
+            None => notify_completed(state, task_id, None, login).await,
         }
         return Ok(());
     }
@@ -1519,12 +1527,12 @@ async fn followed_by_github(state: &AppState, user: &AuthUser, task: Uuid, chang
 }
 
 /// Historique et notification d'une nouvelle personne assignée.
-pub(crate) async fn assigned(state: &AppState, ws: Uuid, board_id: Uuid, task_id: Uuid, who: Uuid, actor: Option<Uuid>) -> ApiResult<()> {
+pub(crate) async fn assigned(state: &AppState, ws: Uuid, board_id: Uuid, task_id: Uuid, who: Uuid, actor: Option<Uuid>, login: Option<&str>) -> ApiResult<()> {
     if let Some(a) = actor {
         log_activity(&state.pool, task_id, a, "add_assignee", None, Some(serde_json::json!({ "user_id": who }))).await;
     }
     let title: String = sqlx::query_scalar("SELECT title FROM tasks WHERE id = $1").bind(task_id).fetch_one(&state.pool).await?;
-    crate::notifications::notify(&state.pool, &state.hub, ws, who, actor, "assigned", &format!("task:{task_id}"), serde_json::json!({ "title": title, "board_id": board_id })).await;
+    crate::notifications::notify(&state.pool, &state.hub, ws, who, actor, "assigned", &format!("task:{task_id}"), signed_by(serde_json::json!({ "title": title, "board_id": board_id }), actor, login)).await;
     Ok(())
 }
 
@@ -1591,7 +1599,7 @@ async fn add_task_assignee(
         .await?
         .rows_affected();
     if n > 0 {
-        assigned(&state, ctx.workspace_id, ctx.board_id, task_id, target_user_id, Some(user.id)).await?;
+        assigned(&state, ctx.workspace_id, ctx.board_id, task_id, target_user_id, Some(user.id), None).await?;
     }
     emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task_id).await;
     Ok(followed_by_github(&state, &user, task_id, crate::github_sync::Change::Assignee(target_user_id)).await)
@@ -2218,10 +2226,7 @@ pub(crate) async fn tell_comment(state: &AppState, ws: Uuid, board_id: Uuid, com
     let (pool, task_id) = (&state.pool, comment.task_id);
     let Some((title, owner)) = sqlx::query_as::<_, (String, Option<Uuid>)>("SELECT title, private_to FROM tasks WHERE id = $1").bind(task_id).fetch_optional(pool).await? else { return Ok(()) };
     let target = format!("task:{task_id}");
-    let mut data = serde_json::json!({ "title": title, "board_id": board_id, "comment_id": comment.id });
-    if let (None, Some(login)) = (actor, &comment.github_login) {
-        data["actor"] = login.as_str().into();
-    }
+    let data = signed_by(serde_json::json!({ "title": title, "board_id": board_id, "comment_id": comment.id }), actor, comment.github_login.as_deref());
     // Membres et groupes mentionnés (chaque membre du groupe, une seule fois).
     let mentioned = crate::groups::mentioned_people(pool, ws, mentions).await?;
     // Tâche personnelle : personne d'autre que son propriétaire n'est prévenu.

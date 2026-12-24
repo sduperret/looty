@@ -25,6 +25,7 @@ const PER_PAGE: usize = 100;
 const MAX_PAGES: usize = 50;
 const MAX_LABEL_PAGES: usize = 5;
 const MAX_EVENT_PAGES: usize = 5;
+const SYNC_WAIT: Duration = Duration::from_secs(20);
 const MAX_COMMENTED_ISSUES: i64 = 1000;
 const MAX_ASSIGNEES: i64 = 10;
 const MAX_TITLE: usize = 255;
@@ -683,7 +684,12 @@ async fn unlink(State(state): State<AppState>, user: AuthUser, Path((board, repo
 async fn sync_now(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>) -> ApiResult<Json<Vec<BoardLink>>> {
     let ws = crate::access::board_workspace_for(&state.pool, &user, board).await?;
     crate::access::require_perm(&state.pool, &user, ws, |p| p.boards >= crate::access::level::EDIT).await?;
-    sync_board(&state, board).await?;
+    // Au-delà, la lecture continue seule : un proxy couperait la demande.
+    let st = state.clone();
+    let reading = tokio::spawn(async move { sync_board(&st, board).await });
+    if let Ok(Ok(done)) = tokio::time::timeout(SYNC_WAIT, reading).await {
+        done?;
+    }
     Ok(Json(board_links(&state.pool, board).await?))
 }
 
@@ -916,7 +922,11 @@ async fn read_comments(state: &AppState, link: &Link, token: &str, number: i64) 
     let mut complete = false;
     for page in 1..=MAX_PAGES {
         let v = match github::get_json(&format!("/repos/{}/issues/{number}/comments?per_page={PER_PAGE}&page={page}", link.repo), token).await {
-            Err(GhError::NotFound) => json!([]),
+            // Issue supprimée : la tâche garde ses commentaires.
+            Err(GhError::NotFound) => {
+                sqlx::query("UPDATE github_issues SET comments_read = TRUE, comments = (SELECT count(*) FROM task_comments WHERE task_id = $1 AND github_id IS NOT NULL) WHERE task_id = $1").bind(task).execute(pool).await?;
+                return Ok(());
+            }
             r => r?,
         };
         let list = v.as_array().cloned().unwrap_or_default();
@@ -1044,11 +1054,7 @@ async fn read_moved_issues(state: &AppState, link: &Link, token: &str, since: Da
         }
     }
     for number in moved {
-        match github::get_json(&format!("/repos/{}/issues/{number}", link.repo), token).await {
-            Ok(issue) => apply_issue(state, link, token, &issue, None, false).await?,
-            Err(GhError::NotFound) => {}
-            Err(e) => return Err(e.into()),
-        }
+        read_issue(state, link, token, number).await?;
     }
     Ok(())
 }
@@ -1058,11 +1064,13 @@ async fn read_moved_issues(state: &AppState, link: &Link, token: &str, since: Da
 async fn read_repo_labels(state: &AppState, link: &Link, token: &str, first: bool) -> ApiResult<()> {
     let known: Option<Vec<String>> = sqlx::query_scalar("SELECT labels FROM github_boards WHERE board_id = $1 AND repo_id = $2").bind(link.board_id).bind(link.repo_id).fetch_one(&state.pool).await?;
     let mut now = Vec::new();
+    let mut complete = false;
     for page in 1..=MAX_LABEL_PAGES {
         let v = github::get_json(&format!("/repos/{}/labels?per_page={PER_PAGE}&page={page}", link.repo), token).await?;
         let list = v.as_array().cloned().unwrap_or_default();
         now.extend(list.iter().filter_map(label_of));
         if list.len() < PER_PAGE {
+            complete = true;
             break;
         }
     }
@@ -1075,12 +1083,41 @@ async fn read_repo_labels(state: &AppState, link: &Link, token: &str, first: boo
     for (name, color) in now.iter().filter(|l| !known.iter().any(|k| k.eq_ignore_ascii_case(&l.0))) {
         board_label(state, link, name, color, quiet).await?;
     }
+    if complete && !first {
+        let gone: Vec<String> = known.iter().filter(|k| !now.iter().any(|l| l.0.eq_ignore_ascii_case(k))).map(|k| k.to_lowercase()).collect();
+        read_relabelled_issues(state, link, token, &gone).await?;
+    }
     let names: Vec<&String> = now.iter().map(|l| &l.0).collect();
     sqlx::query("UPDATE github_boards SET labels = $2 WHERE board_id = $1 AND repo_id = $3").bind(link.board_id).bind(names).bind(link.repo_id).execute(&state.pool).await?;
     if upgraded {
         announce(state, link.workspace_id, link.board_id).await;
     }
     Ok(())
+}
+
+/// Renommer ou supprimer une étiquette du dépôt ne change pas la date de ses issues.
+async fn read_relabelled_issues(state: &AppState, link: &Link, token: &str, gone: &[String]) -> ApiResult<()> {
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let issues: Vec<i64> = sqlx::query_scalar("SELECT number FROM github_issues WHERE board_id = $1 AND repo_id = $2 AND task_id IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(labels) x WHERE lower(x) = ANY($3)) ORDER BY number")
+        .bind(link.board_id)
+        .bind(link.repo_id)
+        .bind(gone)
+        .fetch_all(&state.pool)
+        .await?;
+    for number in issues {
+        read_issue(state, link, token, number).await?;
+    }
+    Ok(())
+}
+
+async fn read_issue(state: &AppState, link: &Link, token: &str, number: i64) -> ApiResult<()> {
+    match github::get_json(&format!("/repos/{}/issues/{number}", link.repo), token).await {
+        Ok(issue) => apply_issue(state, link, token, &issue, None, false).await,
+        Err(GhError::NotFound) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Tableau relié avant que les personnes soient suivies : note l'état de GitHub sans toucher aux tâches.
@@ -1200,13 +1237,13 @@ async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, 
         sqlx::query("UPDATE github_issues SET state = $2, state_by = $3 WHERE task_id = $1")
             .bind(task_id)
             .bind(if closed { "closed" } else { "open" })
-            .bind(actor.map(|a| a.login))
+            .bind(actor.as_ref().map(|a| &a.login))
             .execute(pool)
             .await?;
         if trashed {
             sqlx::query("UPDATE tasks_all SET is_completed = $2 WHERE id = $1").bind(task_id).bind(closed).execute(pool).await?;
         } else {
-            crate::board::set_completed_externally(state, link.board_id, task_id, closed, member, link.open_column_id).await?;
+            crate::board::set_completed_externally(state, link.board_id, task_id, closed, member, actor.as_ref().map(|a| a.login.as_str()), link.open_column_id).await?;
         }
         changed = true;
     }
@@ -1236,7 +1273,8 @@ async fn sync_assignees(state: &AppState, link: &Link, task: Uuid, issue: &Value
         before.extend(who.filter(|w| !now.contains(w)));
         before
     });
-    let actor = match about.and_then(|e| actor_from(&e["sender"])) {
+    let sender = about.and_then(|e| actor_from(&e["sender"]));
+    let actor = match &sender {
         Some(a) => member_of(pool, link.workspace_id, a.id).await?,
         None => None,
     };
@@ -1246,7 +1284,7 @@ async fn sync_assignees(state: &AppState, link: &Link, task: Uuid, issue: &Value
         let n = sqlx::query("INSERT INTO task_assignees (task_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(task).bind(who.to_string()).execute(pool).await?.rows_affected();
         changed |= n > 0;
         if n > 0 && !quiet {
-            crate::board::assigned(state, link.workspace_id, link.board_id, task, who, actor).await?;
+            crate::board::assigned(state, link.workspace_id, link.board_id, task, who, actor, sender.as_ref().map(|a| a.login.as_str())).await?;
         }
     }
     for id in old.iter().filter(|i| !now.contains(i)) {
@@ -1412,6 +1450,15 @@ pub(crate) async fn issue_event(state: &AppState, event: &Value) -> ApiResult<()
     let (Some(repo_id), Some(repo), Some(number)) = (from["id"].as_i64(), from["full_name"].as_str(), about["number"].as_i64()) else {
         return Ok(());
     };
+    // Dépôt renommé : ses issues parentes sont retenues sous son ancien nom.
+    sqlx::query(
+        "UPDATE github_issues i SET parent = $2 || '#' || split_part(i.parent, '#', 2) FROM github_boards b
+         WHERE b.repo_id = $1 AND b.repo <> $2 AND i.board_id = b.board_id AND lower(split_part(i.parent, '#', 1)) = lower(b.repo)",
+    )
+    .bind(repo_id)
+    .bind(repo)
+    .execute(&state.pool)
+    .await?;
     sqlx::query("UPDATE github_boards SET repo = $2, private = COALESCE($3, private) WHERE repo_id = $1 AND (repo <> $2 OR private <> COALESCE($3, private))")
         .bind(repo_id)
         .bind(repo)
@@ -1419,29 +1466,29 @@ pub(crate) async fn issue_event(state: &AppState, event: &Value) -> ApiResult<()
         .execute(&state.pool)
         .await?;
     let links: Vec<Link> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{LINK} WHERE g.repo_id = $1 AND g.synced_until IS NOT NULL"))).bind(repo_id).fetch_all(&state.pool).await?;
+    // Un tableau en erreur n'empêche pas les autres de suivre.
+    let mut result = Ok(());
     for link in links {
-        let lock = lock_of(link.board_id, link.repo_id);
-        let _one = lock.lock().await;
-        if let Some(id) = event["comment"]["id"].as_i64() {
-            comment_event(state, &link, number, id, event).await?;
-            continue;
-        }
-        if matches!(event["action"].as_str(), Some("deleted" | "transferred")) {
-            detach(state, &link, number).await?;
-            continue;
-        }
-        let token = github::repo_token(&state.pool, link.repo_id, &link.repo).await?;
-        let issue = match github::get_json(&format!("/repos/{}/issues/{number}", link.repo), &token).await {
-            Ok(i) => i,
-            Err(GhError::NotFound) => {
-                detach(state, &link, number).await?;
-                continue;
-            }
-            Err(e) => return Err(e.into()),
-        };
-        apply_issue(state, &link, &token, &issue, Some(event), false).await?;
+        result = result.and(event_on_board(state, &link, number, event).await);
     }
-    Ok(())
+    result
+}
+
+async fn event_on_board(state: &AppState, link: &Link, number: i64, event: &Value) -> ApiResult<()> {
+    let lock = lock_of(link.board_id, link.repo_id);
+    let _one = lock.lock().await;
+    if let Some(id) = event["comment"]["id"].as_i64() {
+        return comment_event(state, link, number, id, event).await;
+    }
+    if matches!(event["action"].as_str(), Some("deleted" | "transferred")) {
+        return detach(state, link, number).await;
+    }
+    let token = github::repo_token(&state.pool, link.repo_id, &link.repo).await?;
+    match github::get_json(&format!("/repos/{}/issues/{number}", link.repo), &token).await {
+        Ok(issue) => apply_issue(state, link, &token, &issue, Some(event), false).await,
+        Err(GhError::NotFound) => detach(state, link, number).await,
+        Err(e) => Err(e.into()),
+    }
 }
 
 async fn comment_event(state: &AppState, link: &Link, number: i64, id: i64, event: &Value) -> ApiResult<()> {

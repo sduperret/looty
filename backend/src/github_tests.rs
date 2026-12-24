@@ -244,6 +244,9 @@ async fn fake_comments(State(h): State<Fake>, headers: HeaderMap, Path(n): Path<
     if !h.reads(&headers) {
         return code(401);
     }
+    if !h.issues.contains_key(&n) {
+        return code(404);
+    }
     Json(h.comments.values().filter(|c| on_issue(c, n)).cloned().collect::<Vec<_>>()).into_response()
 }
 
@@ -1411,4 +1414,80 @@ async fn an_older_app_is_told_which_events_to_tick(pool: PgPool) {
     let (_, v) = w.api(w.ana, "GET", "/api/admin/github/installations", Value::Null).await;
     assert_eq!(v["missing_events"], json!(["issue_comment"]));
     assert!(v["events_url"].as_str().unwrap().ends_with("/organizations/acme/settings/apps/looty-x/permissions"));
+}
+
+async fn assign_ben(w: &W, t: Uuid) {
+    sqlx::query("INSERT INTO task_assignees (task_id, user_id) VALUES ($1, $2)").bind(t).bind(w.ben.to_string()).execute(&w.pool).await.unwrap();
+}
+
+#[sqlx::test]
+async fn an_outsider_is_named_in_notifications(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    assign_ben(&w, w.task(1).await).await;
+    w.set(1, |i| i["state"] = json!("closed"));
+    w.event("closed", 1, "zoe").await;
+    w.set(1, |i| i["assignees"] = json!([]));
+    w.event_about("unassigned", 1, "zoe", "ben").await;
+    w.connect(w.ben, "ben").await;
+    w.set(1, |i| i["assignees"] = json!([{ "id": login_id("ben"), "login": "ben" }]));
+    sqlx::query("DELETE FROM task_assignees").execute(&w.pool).await.unwrap();
+    w.event_about("assigned", 1, "zoe", "ben").await;
+    let ws: Uuid = sqlx::query_scalar("SELECT workspace_id FROM boards WHERE id = $1").bind(w.board).fetch_one(&w.pool).await.unwrap();
+    let (_, v) = w.api(w.ben, "GET", &format!("/api/notifications?workspace_id={ws}"), Value::Null).await;
+    let told: Vec<_> = v.as_array().unwrap().iter().map(|n| (n["kind"].as_str().unwrap(), n["actor_name"].as_str())).collect();
+    assert_eq!(told, [("assigned", Some("zoe")), ("completed", Some("zoe"))]);
+}
+
+#[sqlx::test]
+async fn a_label_renamed_on_github_follows(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let t = w.task(1).await;
+    w.hub.lock().unwrap().labels = vec!["defect".into(), "help wanted".into()];
+    w.set(1, |i| i["labels"] = json!([{ "name": "defect" }]));
+    w.hub.lock().unwrap().quiet = true;
+    sync_board(&w.state, w.board).await.unwrap();
+    assert_eq!(w.labels(t).await, ["defect"]);
+}
+
+#[sqlx::test]
+async fn one_failing_board_does_not_stop_the_other(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let b2: Uuid = sqlx::query_scalar("INSERT INTO boards (workspace_id, name) SELECT workspace_id, 'B2' FROM boards WHERE id = $1 RETURNING id").bind(w.board).fetch_one(&w.pool).await.unwrap();
+    let mut c = Vec::new();
+    for i in 1..3 {
+        c.push(sqlx::query_scalar::<_, Uuid>("INSERT INTO board_columns (board_id, name, position) VALUES ($1, 'C', $2) RETURNING id").bind(b2).bind(i as f64).fetch_one(&w.pool).await.unwrap());
+    }
+    assert_eq!(w.api(w.ana, "PUT", &format!("/api/boards/{b2}/github"), json!({ "repo": REPO, "open_column_id": c[0], "done_column_id": c[1] })).await.0, 200);
+    sync_board(&w.state, b2).await.unwrap();
+    sqlx::query("DELETE FROM board_columns WHERE board_id = $1").bind(w.board).execute(&w.pool).await.unwrap();
+    w.hub.lock().unwrap().issues.insert(2, issue(2, "Second", "open"));
+    let e = json!({ "action": "opened", "issue": { "number": 2 }, "repository": { "id": 77, "full_name": REPO, "private": true }, "sender": { "id": 1, "login": "zoe" } });
+    assert!(issue_event(&w.state, &e).await.is_err());
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM github_issues WHERE board_id = $1 AND number = 2").bind(b2).fetch_one(&w.pool).await.unwrap();
+    assert_eq!(n, 1);
+}
+
+#[sqlx::test]
+async fn comments_stay_when_the_issue_is_deleted(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let t = w.task(1).await;
+    w.say(1, 1, "zoe", "hello", &now());
+    w.comment_event("created", 1, 1).await;
+    w.hub.lock().unwrap().issues.remove(&1);
+    let _ = sync_board(&w.state, w.board).await;
+    assert_eq!(w.comments(t).await.len(), 1);
+}
+
+#[sqlx::test]
+async fn a_sub_issue_is_detached_after_the_repository_was_renamed(pool: PgPool) {
+    let mut child = issue(2, "Child", "open");
+    set_parent_url(&mut child, Some(1));
+    let w = W::linked(pool, vec![issue(1, "Parent", "open"), child]).await;
+    let c = w.task(2).await;
+    // Le lien date de l'ancien nom du dépôt.
+    sqlx::query("UPDATE github_boards SET repo = 'acme/old'").execute(&w.pool).await.unwrap();
+    sqlx::query("UPDATE github_issues SET parent = 'acme/old#1' WHERE number = 2").execute(&w.pool).await.unwrap();
+    w.event("edited", 1, "ana").await;
+    let (s, v) = w.api(w.ana, "PUT", &format!("/api/boards/tasks/{c}/parent"), json!({ "parent_id": null })).await;
+    assert!(w.hub.lock().unwrap().changes.iter().any(|x| x.contains("DELETE parent 1")), "{s} {v}");
 }
