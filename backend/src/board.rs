@@ -1,6 +1,7 @@
 use axum::{
     extract::{Multipart, Path, State},
     http::StatusCode,
+    response::{IntoResponse, Response},
     routing::{delete, get, post, put},
     Json, Router,
 };
@@ -144,8 +145,8 @@ pub struct BoardFull {
     pub automations: serde_json::Value,
     pub columns: Vec<ColumnWithTasks>,
     pub labels: Vec<Label>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub github: Option<crate::github_sync::BoardLink>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub github: Vec<crate::github_sync::BoardLink>,
 }
 
 #[derive(Deserialize, Default)]
@@ -194,10 +195,12 @@ pub fn routes() -> Router<AppState> {
         .route("/columns/{column_id}/tasks", post(create_task))
         .route("/tasks/{task_id}", get(get_task).put(update_task).delete(delete_task))
         .route("/tasks/{task_id}/move", put(move_task))
+        .route("/tasks/{task_id}/github-issue", post(crate::github_sync::create_issue))
         .route("/tasks/{task_id}/labels/{label_id}", post(add_task_label).delete(remove_task_label))
         .route("/tasks/{task_id}/assignees/{user_id}", post(add_task_assignee).delete(remove_task_assignee))
         .route("/tasks/{task_id}/groups/{group_id}", post(crate::group_links::add_task_group).delete(crate::group_links::remove_task_group))
         .route("/tasks/{task_id}/subtasks", post(create_subtask))
+        .route("/tasks/{task_id}/parent", put(set_task_parent))
         .route("/tasks/{task_id}/toggle_validation", put(toggle_task_validation))
         .route("/tasks/{task_id}/toggle_wont_do", put(toggle_task_wont_do))
         .route("/tasks/{task_id}/attachments", get(get_task_attachments).post(upload_attachment))
@@ -341,7 +344,7 @@ async fn complete_waiting_parent(state: &AppState, task_id: Uuid, actor: Uuid) -
         "UPDATE tasks p SET is_completed = true, updated_at = NOW() FROM tasks s
          WHERE s.id = $1 AND p.id = s.parent_id AND NOT p.is_completed AND NOT p.is_per_person
            AND EXISTS(SELECT 1 FROM task_validations v WHERE v.task_id = p.id AND NOT v.wont_do)
-           AND NOT EXISTS(SELECT 1 FROM tasks o WHERE o.parent_id = p.id AND NOT o.is_completed)
+           AND NOT EXISTS(SELECT 1 FROM tasks o WHERE o.parent_id = p.id AND NOT o.is_completed AND NOT EXISTS(SELECT 1 FROM github_issues g WHERE g.task_id = o.id))
            AND NOT EXISTS(SELECT 1 FROM github_issues g WHERE g.task_id = p.id)
          RETURNING p.id",
     )
@@ -374,6 +377,7 @@ async fn toggle_shared(pool: &PgPool, task: &Task, me: &str, done: bool) -> ApiR
             .bind(task.id).bind((!task.is_completed).then_some(me)).execute(pool).await?.rows_affected();
         return Ok(if !task.is_completed && mine > 0 { SharedToggle::Mine } else { SharedToggle::Everyone(false) });
     }
+    // Une sous-issue ouverte n'empêche pas de fermer sa parente, comme sur GitHub.
     // `left` : à faire par moi ou par l'équipe ; `mine` : validées par moi, encore attendues chez d'autres.
     let (open, left, mine): (i64, i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE NOT validated AND (NOT per_person OR expected)), count(*) FILTER (WHERE validated)
@@ -381,7 +385,8 @@ async fn toggle_shared(pool: &PgPool, task: &Task, me: &str, done: bool) -> ApiR
                       EXISTS(SELECT 1 FROM task_validations v WHERE v.task_id = s.id AND v.user_id = $2) AS validated,
                       EXISTS(SELECT 1 FROM task_assignees a WHERE a.task_id = s.id AND a.user_id = $2)
                         OR NOT EXISTS(SELECT 1 FROM task_assignees a WHERE a.task_id = s.id) AS expected
-               FROM tasks s WHERE s.parent_id = $1 AND NOT s.is_completed) x",
+               FROM tasks s WHERE s.parent_id = $1 AND NOT s.is_completed
+                 AND NOT EXISTS(SELECT 1 FROM github_issues g WHERE g.task_id = s.id)) x",
     )
     .bind(task.id)
     .bind(me)
@@ -509,6 +514,10 @@ pub(crate) async fn next_task_position(pool: &PgPool, column_id: Uuid) -> ApiRes
         .await?)
 }
 
+pub(crate) async fn done_column(pool: &PgPool, board_id: Uuid) -> ApiResult<Option<Uuid>> {
+    Ok(board_automations(pool, board_id).await?.done_column())
+}
+
 async fn board_automations(pool: &PgPool, board_id: Uuid) -> ApiResult<Automations> {
     let v: serde_json::Value = sqlx::query_scalar("SELECT automations FROM boards WHERE id = $1")
         .bind(board_id)
@@ -523,7 +532,8 @@ async fn board_automations(pool: &PgPool, board_id: Uuid) -> ApiResult<Automatio
 async fn apply_completion_automation(pool: &PgPool, board_id: Uuid, task: &Task) -> ApiResult<()> {
     let auto = board_automations(pool, board_id).await?;
     let Some(done) = auto.done_column() else { return Ok(()) };
-    if task.parent_id.is_some() && !auto.apply_to_subtasks {
+    // Une issue garde sa propre carte, même sous une autre.
+    if task.parent_id.is_some() && !auto.apply_to_subtasks && crate::github_sync::issue_of(pool, task.id).await?.is_none() {
         return Ok(());
     }
     // La colonne cible doit appartenir au même tableau.
@@ -791,10 +801,10 @@ async fn get_board(
         validations_of.entry(t).or_default().push(u);
     }
 
-    let github = crate::github_sync::board_link(&pool, board_id).await?;
-    let mut issues: HashMap<Uuid, crate::github_sync::IssueRef> = match &github {
-        Some(_) => crate::github_sync::issues_of_board(&pool, board_id).await?.into_iter().map(|i| (i.task_id, i)).collect(),
-        None => HashMap::new(),
+    let github = crate::github_sync::board_links(&pool, board_id).await?;
+    let mut issues: HashMap<Uuid, crate::github_sync::IssueRef> = match github.is_empty() {
+        true => HashMap::new(),
+        false => crate::github_sync::issues_of_board(&pool, board_id).await?.into_iter().map(|i| (i.task_id, i)).collect(),
     };
     let mut tasks_of: HashMap<Uuid, Vec<TaskWithEnrichment>> = HashMap::new();
     for task in tasks {
@@ -1247,12 +1257,15 @@ async fn update_task(
 
     if crate::github_sync::issue_of(pool, task_id).await?.is_some() {
         let filled = |d: &Option<String>| d.clone().filter(|s| !s.is_empty());
-        let text = title.as_ref().is_some_and(|t| *t != old.title) || req.description.as_ref().is_some_and(|d| filled(d) != filled(&old.description));
+        let text = req.description.as_ref().is_some_and(|d| filled(d) != filled(&old.description));
         if text || req.is_per_person == Some(true) || matches!(req.repeat, Some(Some(_))) {
             return Err(ApiError::bad_request("github_read_only"));
         }
         if let Some(done) = req.is_completed.filter(|d| *d != old.is_completed) {
             crate::github_sync::push_state(&state, user.id, task_id, done).await?;
+        }
+        if let Some(title) = title.as_ref().filter(|t| **t != old.title) {
+            crate::github_sync::push_title(&state, user.id, task_id, title).await?;
         }
     }
 
@@ -1377,10 +1390,10 @@ async fn move_task(
         return Err(ApiError::bad_request("invalid_position"));
     }
     let old = fetch_task(pool, task_id).await?;
+    if dest.board_id != ctx.board_id && crate::github_sync::has_issue_below(pool, task_id).await? {
+        return Err(ApiError::bad_request("github_linked"));
+    }
     if crate::github_sync::issue_of(pool, task_id).await?.is_some() {
-        if dest.board_id != ctx.board_id {
-            return Err(ApiError::bad_request("github_linked"));
-        }
         let auto = board_automations(pool, dest.board_id).await?;
         let done = auto.done_column().filter(|_| auto.auto_validate_on_move && old.column_id != req.column_id);
         if done == Some(req.column_id) && !old.is_completed {
@@ -1390,9 +1403,10 @@ async fn move_task(
         }
     }
 
-    // Les sous-tâches suivent leur parente.
+    // Les sous-tâches suivent leur parente, sauf les issues, qui ont leur propre carte.
     sqlx::query(
-        "WITH RECURSIVE sub AS (SELECT id FROM tasks WHERE id = $3 UNION ALL SELECT t.id FROM tasks t JOIN sub ON t.parent_id = sub.id)
+        "WITH RECURSIVE sub AS (SELECT id FROM tasks WHERE id = $3 UNION ALL SELECT t.id FROM tasks t JOIN sub ON t.parent_id = sub.id
+                                WHERE NOT EXISTS (SELECT 1 FROM github_issues g WHERE g.task_id = t.id))
          UPDATE tasks SET column_id = $1, position = CASE WHEN id = $3 THEN $2 ELSE position END, updated_at = NOW()
          WHERE id IN (SELECT id FROM sub)",
     )
@@ -1496,11 +1510,29 @@ async fn move_task(
     Ok(Json(t))
 }
 
+/// 204, ou la raison pour laquelle GitHub n'a pas suivi : le changement, lui, est fait.
+async fn followed_by_github(state: &AppState, user: &AuthUser, task: Uuid, change: crate::github_sync::Change) -> Response {
+    match crate::github_sync::push_change(state, user.id, task, change).await {
+        None => StatusCode::NO_CONTENT.into_response(),
+        Some(code) => Json(serde_json::json!({ "github_error": code })).into_response(),
+    }
+}
+
+/// Historique et notification d'une nouvelle personne assignée.
+pub(crate) async fn assigned(state: &AppState, ws: Uuid, board_id: Uuid, task_id: Uuid, who: Uuid, actor: Option<Uuid>) -> ApiResult<()> {
+    if let Some(a) = actor {
+        log_activity(&state.pool, task_id, a, "add_assignee", None, Some(serde_json::json!({ "user_id": who }))).await;
+    }
+    let title: String = sqlx::query_scalar("SELECT title FROM tasks WHERE id = $1").bind(task_id).fetch_one(&state.pool).await?;
+    crate::notifications::notify(&state.pool, &state.hub, ws, who, actor, "assigned", &format!("task:{task_id}"), serde_json::json!({ "title": title, "board_id": board_id })).await;
+    Ok(())
+}
+
 async fn add_task_label(
     State(state): State<AppState>,
     user: AuthUser,
     Path((task_id, label_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let ctx = crate::access::task_ctx_for(&state.pool, &user, task_id).await?;
     crate::access::require_perm(&state.pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
     let (_, label_board) = crate::access::label_ctx_for(&state.pool, &user, label_id).await?;
@@ -1514,14 +1546,14 @@ async fn add_task_label(
         .await?;
     log_activity(&state.pool, task_id, user.id, "add_label", None, Some(serde_json::json!({ "label_id": label_id }))).await;
     emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task_id).await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(followed_by_github(&state, &user, task_id, crate::github_sync::Change::Label(label_id)).await)
 }
 
 async fn remove_task_label(
     State(state): State<AppState>,
     user: AuthUser,
     Path((task_id, label_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let ctx = crate::access::task_ctx_for(&state.pool, &user, task_id).await?;
     crate::access::require_perm(&state.pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
     sqlx::query("DELETE FROM task_labels WHERE task_id = $1 AND label_id = $2")
@@ -1531,14 +1563,14 @@ async fn remove_task_label(
         .await?;
     log_activity(&state.pool, task_id, user.id, "remove_label", Some(serde_json::json!({ "label_id": label_id })), None).await;
     emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task_id).await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(followed_by_github(&state, &user, task_id, crate::github_sync::Change::Label(label_id)).await)
 }
 
 async fn add_task_assignee(
     State(state): State<AppState>,
     user: AuthUser,
     Path((task_id, target_user_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let ctx = crate::access::task_ctx_for(&state.pool, &user, task_id).await?;
     crate::access::require_perm(&state.pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
     let target = target_user_id.to_string();
@@ -1559,29 +1591,17 @@ async fn add_task_assignee(
         .await?
         .rows_affected();
     if n > 0 {
-        log_activity(&state.pool, task_id, user.id, "add_assignee", None, Some(serde_json::json!({ "user_id": target }))).await;
-        let title: String = sqlx::query_scalar("SELECT title FROM tasks WHERE id = $1").bind(task_id).fetch_one(&state.pool).await?;
-        crate::notifications::notify(
-            &state.pool,
-            &state.hub,
-            ctx.workspace_id,
-            target_user_id,
-            Some(user.id),
-            "assigned",
-            &format!("task:{task_id}"),
-            serde_json::json!({ "title": title, "board_id": ctx.board_id }),
-        )
-        .await;
+        assigned(&state, ctx.workspace_id, ctx.board_id, task_id, target_user_id, Some(user.id)).await?;
     }
     emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task_id).await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(followed_by_github(&state, &user, task_id, crate::github_sync::Change::Assignee(target_user_id)).await)
 }
 
 async fn remove_task_assignee(
     State(state): State<AppState>,
     user: AuthUser,
     Path((task_id, target_user_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let ctx = crate::access::task_ctx_for(&state.pool, &user, task_id).await?;
     crate::access::require_perm(&state.pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
     let target = target_user_id.to_string();
@@ -1592,7 +1612,7 @@ async fn remove_task_assignee(
         .await?;
     log_activity(&state.pool, task_id, user.id, "remove_assignee", Some(serde_json::json!({ "user_id": target })), None).await;
     emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task_id).await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(followed_by_github(&state, &user, task_id, crate::github_sync::Change::Assignee(target_user_id)).await)
 }
 
 #[derive(Deserialize)]
@@ -1626,6 +1646,69 @@ async fn create_subtask(
     // Du travail en plus : plus personne n'a fini sa part de la parente.
     clear_parent_validation(&state, ctx.workspace_id, &t.task, None).await?;
     Ok(Json(t))
+}
+
+#[derive(Deserialize)]
+pub struct ParentReq {
+    pub parent_id: Option<Uuid>,
+}
+
+async fn set_task_parent(State(state): State<AppState>, user: AuthUser, Path(task_id): Path<Uuid>, Json(req): Json<ParentReq>) -> ApiResult<Response> {
+    let pool = &state.pool;
+    let ctx = crate::access::task_ctx_for(pool, &user, task_id).await?;
+    crate::access::require_perm(pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
+    if let Some(p) = req.parent_id {
+        crate::access::task_ctx_for(pool, &user, p).await?;
+    }
+    set_parent(&state, ctx.workspace_id, ctx.board_id, task_id, req.parent_id, Some(user.id)).await?;
+    emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task_id).await;
+    Ok(followed_by_github(&state, &user, task_id, crate::github_sync::Change::Parent).await)
+}
+
+/// Rattache la tâche à une autre du même tableau, ou la détache. Sans contrôle d'accès : l'appelant l'a fait.
+pub(crate) async fn set_parent(state: &AppState, ws: Uuid, board: Uuid, task: Uuid, parent: Option<Uuid>, actor: Option<Uuid>) -> ApiResult<()> {
+    let mut tx = state.pool.begin().await?;
+    // Deux rattachements croisés formeraient une boucle.
+    sqlx::query("SELECT 1 FROM boards WHERE id = $1 FOR UPDATE").bind(board).execute(&mut *tx).await?;
+    if let Some(p) = parent {
+        let (loops, there, shown): (bool, bool, bool) = sqlx::query_as(
+            "WITH RECURSIVE sub AS (SELECT id FROM tasks_all WHERE id = $1 UNION SELECT t.id FROM tasks_all t JOIN sub ON t.parent_id = sub.id)
+             SELECT EXISTS(SELECT 1 FROM sub WHERE id = $2),
+                    EXISTS(SELECT 1 FROM tasks p JOIN board_columns c ON c.id = p.column_id WHERE p.id = $2 AND c.board_id = $3),
+                    EXISTS(SELECT 1 FROM tasks p JOIN tasks_all t ON t.id = $1 WHERE p.id = $2 AND (p.private_to IS NULL OR p.private_to = t.private_to))",
+        )
+        .bind(task)
+        .bind(p)
+        .bind(board)
+        .fetch_one(&mut *tx)
+        .await?;
+        if loops || !there {
+            return Err(ApiError::bad_request("invalid_parent"));
+        }
+        if !shown {
+            return Err(ApiError::bad_request("personal_parent"));
+        }
+    }
+    let old: Option<Option<String>> = sqlx::query_scalar(
+        "WITH old AS (SELECT parent_id FROM tasks_all WHERE id = $1)
+         UPDATE tasks_all SET parent_id = $2, updated_at = NOW() WHERE id = $1 AND parent_id IS DISTINCT FROM $2
+         RETURNING (SELECT p.title FROM tasks_all p JOIN old ON p.id = old.parent_id)",
+    )
+    .bind(task)
+    .bind(parent)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let Some(old) = old else { return Ok(()) };
+    let title: Option<String> = sqlx::query_scalar("SELECT title FROM tasks WHERE id = $1").bind(parent).fetch_optional(&state.pool).await?;
+    if let Some(a) = actor {
+        log_activity(&state.pool, task, a, "set_parent", Some(serde_json::json!({ "title": old })), Some(serde_json::json!({ "title": title }))).await;
+    }
+    let done: bool = sqlx::query_scalar("SELECT is_completed FROM tasks_all WHERE id = $1").bind(task).fetch_one(&state.pool).await?;
+    if parent.is_some() && !done {
+        clear_parent_validation(state, ws, &fetch_task(&state.pool, task).await?, None).await?;
+    }
+    Ok(())
 }
 
 async fn toggle_task_validation(
@@ -1965,10 +2048,13 @@ async fn restore_task_activity(
     .await?
     .ok_or(ApiError::NotFound)?;
 
-    if crate::github_sync::issue_of(pool, task_id).await?.is_some() {
-        return Err(ApiError::bad_request("github_read_only"));
-    }
     let old = activity.old_value.unwrap_or_default();
+    if crate::github_sync::issue_of(pool, task_id).await?.is_some() {
+        match old["title"].as_str().filter(|_| activity.activity_type == "update_title") {
+            Some(title) => crate::github_sync::push_title(&state, user.id, task_id, title).await?,
+            None => return Err(ApiError::bad_request("github_read_only")),
+        }
+    }
     let current = fetch_task(pool, task_id).await?;
     match activity.activity_type.as_str() {
         "update_title" => {
@@ -2012,6 +2098,13 @@ pub struct TaskComment {
     pub content: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Commentaire de l'issue : auteur et adresse sur GitHub.
+    pub github_login: Option<String>,
+    pub github_url: Option<String>,
+}
+
+pub(crate) async fn load_comment(pool: &PgPool, id: Uuid) -> ApiResult<Option<TaskComment>> {
+    Ok(sqlx::query_as("SELECT id, task_id, user_id, content, created_at, updated_at, github_login, github_url FROM task_comments WHERE id = $1").bind(id).fetch_optional(pool).await?)
 }
 
 #[derive(Deserialize)]
@@ -2019,6 +2112,9 @@ pub struct CommentBody {
     /// Identifiant choisi par le client (application hors ligne) : création idempotente.
     pub id: Option<Uuid>,
     pub content: String,
+    /// Répondre sur l'issue GitHub ; sinon, le commentaire reste dans Looty.
+    #[serde(default)]
+    pub github: bool,
 }
 
 /// Nettoie le HTML produit par l'éditeur (liste blanche stricte).
@@ -2070,7 +2166,7 @@ async fn get_task_comments(
     crate::access::require_perm(&pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::READ).await?;
     Ok(Json(
         sqlx::query_as(
-            "SELECT id, task_id, user_id, content, created_at, updated_at FROM task_comments
+            "SELECT id, task_id, user_id, content, created_at, updated_at, github_login, github_url FROM task_comments
              WHERE task_id = $1 ORDER BY created_at ASC",
         )
         .bind(task_id)
@@ -2092,36 +2188,46 @@ async fn add_task_comment(
     let content = comment_content(&payload.content)?;
     // Rejeu d'un commentaire écrit hors ligne : déjà enregistré ?
     if let Some(id) = payload.id {
-        let existing: Option<TaskComment> = sqlx::query_as("SELECT id, task_id, user_id, content, created_at, updated_at FROM task_comments WHERE id = $1")
-            .bind(id)
-            .fetch_optional(pool)
-            .await?;
-        if let Some(c) = existing {
+        if let Some(c) = load_comment(pool, id).await? {
             return if c.task_id == task_id && c.user_id == user.id.to_string() { Ok(Json(c)) } else { Err(ApiError::Conflict("id_taken".into())) };
         }
     }
-    let comment: TaskComment = sqlx::query_as(
-        "INSERT INTO task_comments (id, task_id, user_id, content) VALUES (COALESCE($4, gen_random_uuid()), $1, $2, $3)
-         RETURNING id, task_id, user_id, content, created_at, updated_at",
-    )
-    .bind(task_id)
-    .bind(user.id.to_string())
-    .bind(&content)
-    .bind(payload.id)
-    .fetch_one(pool)
-    .await?;
+    let comment: TaskComment = if payload.github {
+        crate::github_sync::reply(&state, user.id, task_id, &content, payload.id).await?
+    } else {
+        sqlx::query_as(
+            "INSERT INTO task_comments (id, task_id, user_id, content) VALUES (COALESCE($4, gen_random_uuid()), $1, $2, $3)
+             RETURNING id, task_id, user_id, content, created_at, updated_at, github_login, github_url",
+        )
+        .bind(task_id)
+        .bind(user.id.to_string())
+        .bind(&content)
+        .bind(payload.id)
+        .fetch_one(pool)
+        .await?
+    };
+    tell_comment(&state, ctx.workspace_id, ctx.board_id, &comment, Some(user.id), &extract_mentions(&content)).await?;
+    state
+        .emit(ctx.workspace_id, serde_json::json!({ "type": "COMMENT_CREATED", "comment": &comment }))
+        .await;
+    Ok(Json(comment))
+}
 
-    // Notifications : personnes mentionnées + assignés de la tâche.
-    let title: String = sqlx::query_scalar("SELECT title FROM tasks WHERE id = $1").bind(task_id).fetch_one(pool).await?;
+/// Prévient les personnes mentionnées et les assignés de la tâche.
+pub(crate) async fn tell_comment(state: &AppState, ws: Uuid, board_id: Uuid, comment: &TaskComment, actor: Option<Uuid>, mentions: &[Uuid]) -> ApiResult<()> {
+    let (pool, task_id) = (&state.pool, comment.task_id);
+    let Some((title, owner)) = sqlx::query_as::<_, (String, Option<Uuid>)>("SELECT title, private_to FROM tasks WHERE id = $1").bind(task_id).fetch_optional(pool).await? else { return Ok(()) };
     let target = format!("task:{task_id}");
-    let data = serde_json::json!({ "title": title, "board_id": ctx.board_id, "comment_id": comment.id });
+    let mut data = serde_json::json!({ "title": title, "board_id": board_id, "comment_id": comment.id });
+    if let (None, Some(login)) = (actor, &comment.github_login) {
+        data["actor"] = login.as_str().into();
+    }
     // Membres et groupes mentionnés (chaque membre du groupe, une seule fois).
-    let mentioned = crate::groups::mentioned_people(pool, ctx.workspace_id, &extract_mentions(&content)).await?;
+    let mentioned = crate::groups::mentioned_people(pool, ws, mentions).await?;
     // Tâche personnelle : personne d'autre que son propriétaire n'est prévenu.
-    let owner: Option<Uuid> = sqlx::query_scalar("SELECT private_to FROM tasks WHERE id = $1").bind(task_id).fetch_one(pool).await?;
     let mentioned: Vec<Uuid> = mentioned.into_iter().filter(|m| owner.is_none_or(|o| o == *m)).collect();
     for m in &mentioned {
-        crate::notifications::notify(pool, &state.hub, ctx.workspace_id, *m, Some(user.id), "mention", &target, data.clone()).await;
+        crate::notifications::notify(pool, &state.hub, ws, *m, actor, "mention", &target, data.clone()).await;
     }
     let assignees: Vec<String> = sqlx::query_scalar("SELECT user_id FROM task_assignees WHERE task_id = $1")
         .bind(task_id)
@@ -2129,14 +2235,16 @@ async fn add_task_comment(
         .await?;
     for a in assignees.iter().filter_map(|a| Uuid::parse_str(a).ok()) {
         if !mentioned.contains(&a) {
-            crate::notifications::notify(pool, &state.hub, ctx.workspace_id, a, Some(user.id), "comment", &target, data.clone()).await;
+            crate::notifications::notify(pool, &state.hub, ws, a, actor, "comment", &target, data.clone()).await;
         }
     }
+    Ok(())
+}
 
-    state
-        .emit(ctx.workspace_id, serde_json::json!({ "type": "COMMENT_CREATED", "comment": &comment }))
-        .await;
-    Ok(Json(comment))
+/// Un commentaire de l'issue se modifie sur GitHub, tant que la tâche la suit.
+async fn refuse_github_comment(pool: &PgPool, id: Uuid) -> ApiResult<()> {
+    let there: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM task_comments c JOIN github_issues i ON i.task_id = c.task_id WHERE c.id = $1 AND c.github_id IS NOT NULL)").bind(id).fetch_one(pool).await?;
+    if there { Err(ApiError::bad_request("github_comment_there")) } else { Ok(()) }
 }
 
 async fn edit_task_comment(
@@ -2147,11 +2255,12 @@ async fn edit_task_comment(
 ) -> ApiResult<Json<TaskComment>> {
     let ctx = crate::access::task_ctx_for(&state.pool, &user, task_id).await?;
     crate::access::require_perm(&state.pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::COMMENT).await?;
+    refuse_github_comment(&state.pool, comment_id).await?;
     let content = comment_content(&payload.content)?;
     // Seul l'auteur peut modifier son commentaire.
     let comment: TaskComment = sqlx::query_as(
         "UPDATE task_comments SET content = $1, updated_at = NOW() WHERE id = $2 AND task_id = $3 AND user_id = $4
-         RETURNING id, task_id, user_id, content, created_at, updated_at",
+         RETURNING id, task_id, user_id, content, created_at, updated_at, github_login, github_url",
     )
     .bind(content)
     .bind(comment_id)
@@ -2173,6 +2282,7 @@ async fn delete_task_comment(
 ) -> ApiResult<StatusCode> {
     let ctx = crate::access::task_ctx_for(&state.pool, &user, task_id).await?;
     let role = require_member(&state.pool, &user, ctx.workspace_id).await?;
+    refuse_github_comment(&state.pool, comment_id).await?;
     // L'auteur ou un admin du workspace.
     let n = sqlx::query("DELETE FROM task_comments WHERE id = $1 AND task_id = $2 AND (user_id = $3 OR $4)")
         .bind(comment_id)
@@ -2266,6 +2376,8 @@ pub async fn dav_unassign(state: &AppState, task_id: Uuid, user_id: Uuid) -> Api
     let ctx = task_ctx(pool, task_id).await?;
     crate::access::workspace_role(pool, user_id, ctx.workspace_id).await?.ok_or(ApiError::Forbidden)?;
     sqlx::query("DELETE FROM task_assignees WHERE task_id = $1 AND user_id = $2").bind(task_id).bind(user_id.to_string()).execute(pool).await?;
+    let st = state.clone();
+    tokio::spawn(async move { crate::github_sync::push_change(&st, user_id, task_id, crate::github_sync::Change::Assignee(user_id)).await });
     sqlx::query("UPDATE tasks SET updated_at = NOW() WHERE id = $1").bind(task_id).execute(pool).await?;
     let t = load_task_enriched(pool, task_id).await?;
     state.emit(ctx.workspace_id, serde_json::json!({ "type": "TASK_UPDATED", "task": &t })).await;

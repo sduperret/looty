@@ -209,6 +209,14 @@ fn reachable(base: &str) -> bool {
     }
 }
 
+const EVENTS: [&str; 3] = ["issues", "sub_issues", "issue_comment"];
+
+/// Événements qu'une application créée par une version précédente ne reçoit pas encore.
+fn missing_events(app: &Value) -> Vec<&'static str> {
+    let Some(on) = app["events"].as_array() else { return Vec::new() };
+    EVENTS.into_iter().filter(|e| !on.iter().any(|o| o == e)).collect()
+}
+
 fn manifest(base: &str) -> Value {
     let base = base.trim_end_matches('/');
     let host = reqwest::Url::parse(base).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
@@ -226,7 +234,7 @@ fn manifest(base: &str) -> Value {
     });
     if reachable(base) {
         m["hook_attributes"] = json!({ "url": format!("{base}/api/github/webhook"), "active": true });
-        m["default_events"] = json!(["issues"]);
+        m["default_events"] = json!(EVENTS);
     }
     m
 }
@@ -295,7 +303,7 @@ pub fn admin_routes() -> Router<AppState> {
 async fn admin_status(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     require_super_admin(&user)?;
     let app = app(&state.pool).await?;
-    let (accounts, boards): (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM github_accounts), (SELECT count(*) FROM github_boards)").fetch_one(&state.pool).await?;
+    let (accounts, boards): (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM github_accounts), (SELECT count(DISTINCT board_id) FROM github_boards)").fetch_one(&state.pool).await?;
     Ok(Json(json!({
         "app": app.map(|a| json!({
             "name": a.name, "html_url": a.html_url, "owner": a.owner_login,
@@ -316,7 +324,16 @@ async fn get_as_app(pool: &PgPool, path: &str) -> ApiResult<Value> {
 async fn installations(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     require_super_admin(&user)?;
     let list = get_as_app(&state.pool, "/app/installations?per_page=100").await?;
-    Ok(Json(json!({ "accounts": list.as_array().into_iter().flatten().filter_map(|i| i["account"]["login"].as_str()).collect::<Vec<_>>() })))
+    let app = get_as_app(&state.pool, "/app").await?;
+    let missing = if require_app(&state.pool).await?.webhook_secret_enc.is_some() { missing_events(&app) } else { Vec::new() };
+    let settings = app["slug"].as_str().map(|slug| {
+        let of = app["owner"]["login"].as_str().filter(|_| app["owner"]["type"] == "Organization").map(|o| format!("/organizations/{o}")).unwrap_or_default();
+        format!("{}{of}/settings/apps/{slug}/permissions", web_base())
+    });
+    Ok(Json(json!({
+        "accounts": list.as_array().into_iter().flatten().filter_map(|i| i["account"]["login"].as_str()).collect::<Vec<_>>(),
+        "missing_events": missing, "events_url": settings,
+    })))
 }
 
 /// Code du problème, vide si tout va bien.
@@ -328,6 +345,7 @@ pub(crate) async fn diagnose(pool: &PgPool) -> Option<(&'static str, String)> {
         Err(_) => ("github_unreachable", app.name),
         Ok(_) if app.webhook_secret_enc.is_none() => ("github_no_webhook", app.name),
         Ok(_) if app.last_webhook_at.is_none() => ("github_no_message", app.name),
+        Ok(v) if !missing_events(&v).is_empty() => ("github_missing_events", app.name),
         Ok(_) => ("", app.name),
     })
 }
@@ -393,7 +411,7 @@ async fn save_app(pool: &PgPool, v: &Value) -> ApiResult<()> {
 
 async fn forget_app(State(state): State<AppState>, user: AuthUser) -> ApiResult<StatusCode> {
     require_super_admin(&user)?;
-    let boards: Vec<(Uuid, Uuid)> = sqlx::query_as("SELECT g.board_id, b.workspace_id FROM github_boards g JOIN boards b ON b.id = g.board_id").fetch_all(&state.pool).await?;
+    let boards: Vec<(Uuid, Uuid)> = sqlx::query_as("SELECT DISTINCT g.board_id, b.workspace_id FROM github_boards g JOIN boards b ON b.id = g.board_id").fetch_all(&state.pool).await?;
     let mut tx = state.pool.begin().await?;
     for table in ["github_boards", "github_accounts", "github_app"] {
         sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}"))).execute(&mut *tx).await?;
@@ -593,7 +611,7 @@ async fn webhook(State(state): State<AppState>, headers: HeaderMap, body: Bytes)
     sqlx::query("UPDATE github_app SET last_webhook_at = NOW() WHERE id = 1").execute(&state.pool).await?;
     let v: Value = serde_json::from_slice(&body).map_err(|_| ApiError::bad_request("invalid_payload"))?;
     match head("x-github-event") {
-        Some("issues") => crate::github_sync::on_issue_event(state, v),
+        Some("issues" | "sub_issues" | "issue_comment") => crate::github_sync::on_issue_event(state, v),
         Some("github_app_authorization") if v["action"] == "revoked" => {
             sqlx::query("DELETE FROM github_accounts WHERE github_id = $1").bind(v["sender"]["id"].as_i64()).execute(&state.pool).await?;
         }

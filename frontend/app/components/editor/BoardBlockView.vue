@@ -11,6 +11,7 @@ import { useBoardQuery, useBoardActions } from '~/composables/useBoard'
 import { promptDialog } from '~/composables/useConfirm'
 import { useUi } from '~/composables/useUi'
 import { useQueryClient } from '@tanstack/vue-query'
+import { hasOwnCard } from '~/utils/taskTree'
 
 /**
  * Bloc « tableau » d'un document : un vrai tableau de l'espace, en kanban ou en liste,
@@ -45,7 +46,7 @@ const visible = computed<Board | null>(() => {
   if (!b) return null
   const me = user.value?.id
   const keep = (x: Task) => (filter.value === 'all' || (filter.value === 'open' ? !x.is_completed : !!me && x.assignees.includes(me)))
-  return { ...b, columns: b.columns.map((c) => ({ ...c, tasks: c.tasks.filter((x) => !x.parent_id && keep(x)) })) }
+  return { ...b, columns: b.columns.map((c) => ({ ...c, tasks: c.tasks.filter((x) => hasOwnCard(x) && keep(x)) })) }
 })
 const count = computed(() => visible.value?.columns.reduce((n, c) => n + c.tasks.length, 0) ?? 0)
 

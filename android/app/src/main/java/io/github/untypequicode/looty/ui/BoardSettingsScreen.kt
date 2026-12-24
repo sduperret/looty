@@ -68,7 +68,7 @@ fun BoardSettingsScreen(state: AppState, boardId: String, onBack: () -> Unit, on
                 item(key = "c" + c.id) {
                     var menu by remember { mutableStateOf(false) }
                     LootyRow(
-                        c.name, onClick = { renameColumn = c }, meta = "${c.tasks.count { it.parent_id == null }}", divider = i > 0,
+                        c.name, onClick = { renameColumn = c }, meta = "${c.tasks.count { it.hasOwnCard }}", divider = i > 0,
                         leading = { Icon(Icons.Outlined.ViewColumn, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant) },
                         trailing = {
                             Row {

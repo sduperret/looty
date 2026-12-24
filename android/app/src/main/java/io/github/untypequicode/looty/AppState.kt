@@ -705,7 +705,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
     fun toggleDone(task: Task) {
         val b = taskBoard[task.id] ?: return
         val meId = me?.id ?: return
-        mutate(b, { bd -> mapTask(bd, task.id) { t -> t.toggled(bd.allTasks.filter { it.parent_id == t.id }, meId) } }) { write("PUT", "/api/boards/tasks/${task.id}/toggle_validation", null, task.title) }
+        mutate(b, { bd -> mapTask(bd, task.id) { t -> t.toggled(bd.allTasks.filter { it.parent_id == t.id && it.github == null }, meId) } }) { write("PUT", "/api/boards/tasks/${task.id}/toggle_validation", null, task.title) }
     }
 
     fun moveTask(task: Task, columnId: String) {
@@ -759,7 +759,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     fun deleteTask(task: Task) {
         val b = taskBoard[task.id] ?: return
-        mutate(b, { bd -> bd.copy(columns = bd.columns.map { c -> c.copy(tasks = c.tasks.filter { it.id != task.id && it.parent_id != task.id }) }) }) {
+        mutate(b, { bd -> bd.copy(columns = bd.columns.map { c -> c.copy(tasks = c.tasks.filter { it.id != task.id && (it.parent_id != task.id || it.github != null) }) }) }) {
             write("DELETE", "/api/boards/tasks/${task.id}", null, task.title)
         }
     }

@@ -25,20 +25,41 @@ use crate::github_sync::{issue_event, sync_board};
 const KEY: &str = include_str!("github_test_key.b64");
 const REPO: &str = "acme/site";
 
+/// Un dépôt du faux GitHub.
 #[derive(Default)]
 struct Hub {
+    id: i64,
+    name: &'static str,
     issues: BTreeMap<i64, Value>,
     writers: Vec<String>,
     installed: bool,
     down: bool,
     no_issues: bool,
     stale: bool,
+    slow: bool,
     patches: Vec<(String, i64, String)>,
+    created: Vec<(String, Value)>,
     refreshes: Vec<String>,
     queries: Vec<String>,
     events: HashMap<i64, Value>,
+    labels: Vec<String>,
+    comments: BTreeMap<i64, Value>,
+    /// Événements que reçoit l'application ; `None` : GitHub n'en dit rien.
+    app_events: Option<Value>,
+    /// Fil du dépôt : issues dont la parente a changé.
+    moves: Vec<Value>,
+    /// La liste des issues modifiées est vide.
+    quiet: bool,
+    /// Actions sur les étiquettes et les personnes : « ana POST labels bug ».
+    changes: Vec<String>,
 }
 type Fake = Arc<Mutex<Hub>>;
+
+impl Hub {
+    fn reads(&self, headers: &HeaderMap) -> bool {
+        who(headers) == format!("install-{}", self.id)
+    }
+}
 
 fn who(headers: &HeaderMap) -> String {
     headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or_default().to_string()
@@ -58,8 +79,8 @@ fn login_id(login: &str) -> i64 {
 
 async fn fake_repo(State(h): State<Fake>, headers: HeaderMap) -> Response {
     let Some(p) = person(&headers) else { return code(401) };
-    let (writes, issues) = { let h = h.lock().unwrap(); (h.writers.contains(&p), !h.no_issues) };
-    Json(json!({ "id": 77, "full_name": REPO, "private": true, "has_issues": issues, "permissions": { "pull": true, "push": writes } })).into_response()
+    let (writes, issues, id, name) = { let h = h.lock().unwrap(); (h.writers.contains(&p), !h.no_issues, h.id, h.name) };
+    Json(json!({ "id": id, "full_name": name, "private": true, "has_issues": issues, "permissions": { "pull": true, "push": writes } })).into_response()
 }
 
 async fn fake_list(State(h): State<Fake>, headers: HeaderMap, uri: Uri, Query(q): Query<HashMap<String, String>>) -> Response {
@@ -67,12 +88,15 @@ async fn fake_list(State(h): State<Fake>, headers: HeaderMap, uri: Uri, Query(q)
     if h.down {
         return code(502);
     }
-    if who(&headers) != "install-77" {
+    if !h.reads(&headers) {
         return code(401);
     }
     h.queries.push(uri.query().unwrap_or_default().to_string());
     let page: usize = q["page"].parse().unwrap();
     let mut all: Vec<Value> = h.issues.values().filter(|i| q["state"] == "all" || i["state"] == "open").cloned().collect();
+    if h.quiet && q.contains_key("since") {
+        all.clear();
+    }
     if h.stale {
         all.iter_mut().for_each(|i| i["state"] = json!("open"));
     }
@@ -80,10 +104,31 @@ async fn fake_list(State(h): State<Fake>, headers: HeaderMap, uri: Uri, Query(q)
 }
 
 async fn fake_issue(State(h): State<Fake>, headers: HeaderMap, Path(n): Path<i64>) -> Response {
-    if who(&headers) != "install-77" {
+    if !h.lock().unwrap().reads(&headers) && person(&headers).is_none() {
         return code(401);
     }
     h.lock().unwrap().issues.get(&n).cloned().map(|i| Json(i).into_response()).unwrap_or_else(|| code(404))
+}
+
+async fn fake_create(State(h): State<Fake>, headers: HeaderMap, Json(b): Json<Value>) -> Response {
+    if h.lock().unwrap().slow {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    let mut h = h.lock().unwrap();
+    let Some(p) = person(&headers) else { return code(401) };
+    if p == "revoked" {
+        return code(401);
+    }
+    if h.no_issues {
+        return code(410);
+    }
+    let n = h.issues.keys().max().unwrap_or(&0) + 1;
+    let mut i = issue(n, b["title"].as_str().unwrap(), "open");
+    i["body"] = b["body"].clone();
+    i["labels"] = b["labels"].as_array().unwrap().iter().map(|l| json!({ "name": l, "color": "d73a4a" })).collect();
+    h.created.push((p, b));
+    h.issues.insert(n, i.clone());
+    (StatusCode::CREATED, Json(i)).into_response()
 }
 
 async fn fake_patch(State(h): State<Fake>, headers: HeaderMap, Path(n): Path<i64>, Json(b): Json<Value>) -> Response {
@@ -101,11 +146,137 @@ async fn fake_patch(State(h): State<Fake>, headers: HeaderMap, Path(n): Path<i64
     if !h.issues.contains_key(&n) {
         return code(410);
     }
-    let state = b["state"].as_str().unwrap().to_string();
-    h.patches.push((p, n, state.clone()));
+    let (field, value) = ["state", "title"].iter().find_map(|f| b[*f].as_str().map(|v| (*f, v.to_string()))).unwrap();
+    h.patches.push((p, n, value.clone()));
     let i = h.issues.get_mut(&n).unwrap();
-    i["state"] = json!(state);
+    i[field] = json!(value);
     Json(i.clone()).into_response()
+}
+
+async fn fake_labels(State(h): State<Fake>, headers: HeaderMap) -> Response {
+    if !h.lock().unwrap().reads(&headers) {
+        return code(401);
+    }
+    Json(h.lock().unwrap().labels.iter().map(|l| json!({ "name": l, "color": "888888" })).collect::<Vec<_>>()).into_response()
+}
+
+fn fake_change(h: &Fake, headers: &HeaderMap, n: i64, what: String, field: &str, f: impl Fn(&mut Vec<Value>)) -> Result<Value, Response> {
+    let mut h = h.lock().unwrap();
+    let p = person(headers).ok_or_else(|| code(401))?;
+    if p == "revoked" {
+        return Err(code(401));
+    }
+    if h.down {
+        return Err(code(502));
+    }
+    let writes = h.writers.contains(&p);
+    if field == "labels" && !writes {
+        return Err(code(403));
+    }
+    h.changes.push(format!("{p} {what}"));
+    let i = h.issues.get_mut(&n).ok_or_else(|| code(404))?;
+    if i[field].is_null() {
+        i[field] = json!([]);
+    }
+    // Comme GitHub : sans droit d'écriture, l'assignation est ignorée sans erreur.
+    if writes {
+        f(i[field].as_array_mut().unwrap());
+    }
+    Ok(i.clone())
+}
+
+async fn fake_label(State(h): State<Fake>, headers: HeaderMap, Path(n): Path<i64>, Json(b): Json<Value>) -> Response {
+    let name = b["labels"][0].as_str().unwrap().to_string();
+    fake_change(&h, &headers, n, format!("POST labels {name}"), "labels", |l| l.push(json!({ "name": name, "color": "888888" }))).map_or_else(|e| e, |i| Json(i["labels"].clone()).into_response())
+}
+
+async fn fake_unlabel(State(h): State<Fake>, headers: HeaderMap, Path((n, name)): Path<(i64, String)>) -> Response {
+    let there = h.lock().unwrap().issues.get(&n).is_some_and(|i| i["labels"].as_array().unwrap().iter().any(|l| l["name"] == name.as_str()));
+    if !there {
+        return code(404);
+    }
+    fake_change(&h, &headers, n, format!("DELETE labels {name}"), "labels", |l| l.retain(|l| l["name"] != name.as_str())).map_or_else(|e| e, |i| Json(i["labels"].clone()).into_response())
+}
+
+async fn fake_assign(State(h): State<Fake>, method: axum::http::Method, headers: HeaderMap, Path(n): Path<i64>, Json(b): Json<Value>) -> Response {
+    let login = b["assignees"][0].as_str().unwrap().to_string();
+    let add = method == "POST" && login != "stranger";
+    fake_change(&h, &headers, n, format!("{method} assignees {login}"), "assignees", |l| {
+        l.retain(|a| a["login"] != login.as_str());
+        if add {
+            l.push(json!({ "id": login_id(&login), "login": login }));
+        }
+    })
+    .map_or_else(|e| e, |i| Json(i).into_response())
+}
+
+async fn fake_parent(State(h): State<Fake>, method: axum::http::Method, headers: HeaderMap, Path(n): Path<i64>, Json(b): Json<Value>) -> Response {
+    let mut h = h.lock().unwrap();
+    let Some(p) = person(&headers) else { return code(401) };
+    if !h.writers.contains(&p) {
+        return code(403);
+    }
+    let child = b["sub_issue_id"].as_i64().unwrap() - 1000;
+    if n == 99 {
+        return code(422);
+    }
+    h.changes.push(format!("{p} {method} parent {n} of {child}"));
+    let i = h.issues.get_mut(&child).unwrap();
+    set_parent_url(i, (method == "POST").then_some(n));
+    Json(i.clone()).into_response()
+}
+
+/// Comme GitHub : sans parente, le champ est absent.
+fn set_parent_url(i: &mut Value, parent: Option<i64>) {
+    let o = i.as_object_mut().unwrap();
+    match parent {
+        Some(n) => o.insert("parent_issue_url".into(), json!(format!("https://api.github.com/repos/{REPO}/issues/{n}"))),
+        None => o.remove("parent_issue_url"),
+    };
+}
+
+fn on_issue(c: &Value, n: i64) -> bool {
+    c["issue_url"].as_str().unwrap().ends_with(&format!("/issues/{n}"))
+}
+
+async fn fake_comments(State(h): State<Fake>, headers: HeaderMap, Path(n): Path<i64>) -> Response {
+    let h = h.lock().unwrap();
+    if !h.reads(&headers) {
+        return code(401);
+    }
+    Json(h.comments.values().filter(|c| on_issue(c, n)).cloned().collect::<Vec<_>>()).into_response()
+}
+
+async fn fake_all_comments(State(h): State<Fake>, Query(q): Query<HashMap<String, String>>) -> Response {
+    Json(h.lock().unwrap().comments.values().filter(|c| c["updated_at"].as_str().unwrap() >= q["since"].as_str()).cloned().collect::<Vec<_>>()).into_response()
+}
+
+async fn fake_comment(State(h): State<Fake>, Path(id): Path<i64>) -> Response {
+    h.lock().unwrap().comments.get(&id).cloned().map(|c| Json(c).into_response()).unwrap_or_else(|| code(404))
+}
+
+async fn fake_reply(State(h): State<Fake>, headers: HeaderMap, Path(n): Path<i64>, Json(b): Json<Value>) -> Response {
+    let mut h = h.lock().unwrap();
+    let Some(p) = person(&headers) else { return code(401) };
+    if p == "locked" {
+        return code(403);
+    }
+    if !h.issues.contains_key(&n) {
+        return code(404);
+    }
+    let c = comment(900 + h.comments.len() as i64, n, &p, b["body"].as_str().unwrap(), &now());
+    h.comments.insert(c["id"].as_i64().unwrap(), c.clone());
+    (StatusCode::CREATED, Json(c)).into_response()
+}
+
+fn now() -> String {
+    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+fn comment(id: i64, n: i64, login: &str, text: &str, at: &str) -> Value {
+    json!({ "id": id, "issue_url": format!("https://api.github.com/repos/{REPO}/issues/{n}"), "html_url": format!("https://github.com/{REPO}/issues/{n}#issuecomment-{id}"),
+            "user": { "id": login_id(login), "login": login, "type": if login == "ci" { "Bot" } else { "User" } }, "body": text, "body_html": format!("<p>{text}</p><script>x</script>"),
+            "created_at": at, "updated_at": at, "minimized": null })
 }
 
 async fn fake_token(State(h): State<Fake>, Form(f): Form<HashMap<String, String>>) -> Json<Value> {
@@ -124,8 +295,29 @@ async fn fake_token(State(h): State<Fake>, Form(f): Form<HashMap<String, String>
     Json(json!({ "access_token": format!("t-{}", f["code"]), "expires_in": 28800, "refresh_token": "r1" }))
 }
 
-async fn fake_github() -> Fake {
-    let h: Fake = Arc::new(Mutex::new(Hub { installed: true, writers: vec!["ana".into()], ..Default::default() }));
+fn repo_routes(h: &Fake) -> Router {
+    Router::new()
+        .route("/", get(fake_repo))
+        .route("/installation", get(|State(h): State<Fake>, headers: HeaderMap| async move { if h.lock().unwrap().installed && who(&headers).split('.').count() == 3 { Json(json!({ "id": 5 })).into_response() } else { code(404) } }))
+        .route("/issues", get(fake_list).post(fake_create))
+        .route("/issues/{n}", get(fake_issue).patch(fake_patch))
+        .route("/issues/{n}/sub_issues", post(fake_parent))
+        .route("/issues/{n}/sub_issue", axum::routing::delete(fake_parent))
+        .route("/issues/comments", get(fake_all_comments))
+        .route("/issues/comments/{id}", get(fake_comment))
+        .route("/issues/{n}/comments", get(fake_comments).post(fake_reply))
+        .route("/issues/events", get(|State(h): State<Fake>| async move { Json(h.lock().unwrap().moves.clone()) }))
+        .route("/labels", get(fake_labels))
+        .route("/issues/{n}/labels", post(fake_label))
+        .route("/issues/{n}/labels/{name}", axum::routing::delete(fake_unlabel))
+        .route("/issues/{n}/assignees", post(fake_assign).delete(fake_assign))
+        .route("/issues/{n}/events", get(|State(h): State<Fake>, Path(n): Path<i64>| async move { Json(h.lock().unwrap().events.get(&n).cloned().unwrap_or(json!([]))) }))
+        .with_state(h.clone())
+}
+
+async fn fake_github() -> (Fake, Fake) {
+    let second: Fake = Arc::new(Mutex::new(Hub { id: 78, name: "acme/api", installed: true, writers: vec!["ana".into()], labels: vec!["Bug".into(), "api".into()], ..Default::default() }));
+    let h: Fake = Arc::new(Mutex::new(Hub { id: 77, name: REPO, installed: true, writers: vec!["ana".into()], labels: vec!["bug".into(), "help wanted".into()], ..Default::default() }));
     let app = Router::new()
         .route("/user", get(|headers: HeaderMap| async move { person(&headers).map(|p| Json(json!({ "id": login_id(&p), "login": p })).into_response()).unwrap_or_else(|| code(401)) }))
         .route("/user/installations", get(|| async { Json(json!({ "installations": [{ "id": 5 }] })) }))
@@ -133,8 +325,6 @@ async fn fake_github() -> Fake {
             "/user/installations/5/repositories",
             get(|| async { Json(json!({ "repositories": [{ "full_name": REPO, "private": true, "permissions": { "push": true } }, { "full_name": "acme/fork", "private": false, "has_issues": false, "permissions": { "push": true } }, { "full_name": "acme/read-only", "private": false, "permissions": { "pull": true, "push": false } }] })) }),
         )
-        .route("/repos/acme/site", get(fake_repo))
-        .route("/repos/acme/site/installation", get(|State(h): State<Fake>, headers: HeaderMap| async move { if h.lock().unwrap().installed && who(&headers).split('.').count() == 3 { Json(json!({ "id": 5 })).into_response() } else { code(404) } }))
         .route(
             "/app/installations/5/access_tokens",
             post(|Json(b): Json<Value>| async move {
@@ -143,26 +333,26 @@ async fn fake_github() -> Fake {
             }),
         )
         .route("/app-manifests/thecode/conversions", post(|| async { Json(json!({ "id": 1, "name": "Looty x", "html_url": "https://github.com/apps/looty-x", "owner": { "login": "acme" }, "client_id": "cid", "client_secret": "csecret", "pem": format!("-----BEGIN RSA PRIVATE KEY-----\n{KEY}-----END RSA PRIVATE KEY-----\n"), "webhook_secret": "hook" })) }))
-        .route("/repos/acme/site/issues", get(fake_list))
-        .route("/repos/acme/site/issues/{n}", get(fake_issue).patch(fake_patch))
-        .route("/repos/acme/site/issues/{n}/events", get(|State(h): State<Fake>, Path(n): Path<i64>| async move { Json(h.lock().unwrap().events.get(&n).cloned().unwrap_or(json!([]))) }))
-        .route("/app", get(|State(h): State<Fake>| async move { if h.lock().unwrap().down { code(502) } else { Json(json!({ "id": 1 })).into_response() } }))
+        .route("/app", get(|State(h): State<Fake>| async move { let h = h.lock().unwrap(); if h.down { code(502) } else { Json(json!({ "id": 1, "slug": "looty-x", "owner": { "login": "acme", "type": "Organization" }, "events": h.app_events })).into_response() } }))
         .route("/app/installations", get(|headers: HeaderMap| async move { if who(&headers).split('.').count() == 3 { Json(json!([{ "account": { "login": "acme" } }])).into_response() } else { code(401) } }))
         .route("/search/issues", get(|Query(q): Query<HashMap<String, String>>| async move { Json(json!({ "total_count": if q["q"] == "repo:acme/site is:issue is:open label:\"good first\"" { 3 } else { 42 } })) }))
         .route("/login/oauth/access_token", post(fake_token))
-        .with_state(h.clone());
+        .with_state(h.clone())
+        .nest("/repos/acme/site", repo_routes(&h))
+        .nest("/repos/acme/api", repo_routes(&second));
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     crate::github::TEST_BASE.with(|b| *b.borrow_mut() = Some(base));
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
     // Le cache des jetons de dépôt est commun aux tests.
     crate::github::forget_repo_token(77);
-    h
+    crate::github::forget_repo_token(78);
+    (h, second)
 }
 
 fn issue(n: i64, title: &str, state: &str) -> Value {
-    json!({ "number": n, "title": title, "state": state, "body": title, "body_html": format!("<p>{title}</p><script>x</script>"),
-            "html_url": format!("https://github.com/{REPO}/issues/{n}"), "labels": [{ "name": "bug" }], "updated_at": "2026-12-01T00:00:00Z" })
+    json!({ "id": 1000 + n, "sub_issues_summary": { "total": 0 }, "number": n, "title": title, "state": state, "body": title, "body_html": format!("<p>{title}</p><script>x</script>"),
+            "html_url": format!("https://github.com/{REPO}/issues/{n}"), "labels": [{ "name": "bug" }], "assignees": [], "updated_at": "2026-12-01T00:00:00Z" })
 }
 
 struct W {
@@ -171,6 +361,7 @@ struct W {
     store: crate::session_store::PgSessionStore,
     pool: PgPool,
     hub: Fake,
+    api_hub: Fake,
     ana: Uuid,
     ben: Uuid,
     board: Uuid,
@@ -181,7 +372,7 @@ struct W {
 
 impl W {
     async fn new(pool: PgPool) -> W {
-        let hub = fake_github().await;
+        let (hub, api_hub) = fake_github().await;
         let store = crate::session_store::PgSessionStore::new(pool.clone());
         store.migrate().await.unwrap();
         let state = crate::state::AppState::new(pool.clone(), "https://looty.example.org".into());
@@ -198,7 +389,7 @@ impl W {
         for (i, c) in ["Todo", "Doing", "Done"].iter().enumerate() {
             cols.push(sqlx::query_scalar::<_, Uuid>("INSERT INTO board_columns (board_id, name, position) VALUES ($1, $2, $3) RETURNING id").bind(board).bind(c).bind(i as f64 + 1.0).fetch_one(&pool).await.unwrap());
         }
-        W { app: crate::app(state.clone()), state, store, pool, hub, ana: ids[0], ben: ids[1], board, todo: cols[0], doing: cols[1], done: cols[2] }
+        W { app: crate::app(state.clone()), state, store, pool, hub, api_hub, ana: ids[0], ben: ids[1], board, todo: cols[0], doing: cols[1], done: cols[2] }
     }
 
     async fn session(&self, user: Uuid) -> String {
@@ -267,8 +458,40 @@ impl W {
         f(self.hub.lock().unwrap().issues.get_mut(&n).unwrap());
     }
 
+    /// Commentaire écrit sur GitHub.
+    fn say(&self, id: i64, n: i64, login: &str, text: &str, at: &str) {
+        self.hub.lock().unwrap().comments.insert(id, comment(id, n, login, text, at));
+        self.recount(n);
+    }
+
+    fn recount(&self, n: i64) {
+        let mut h = self.hub.lock().unwrap();
+        let count = h.comments.values().filter(|c| on_issue(c, n)).count();
+        h.issues.get_mut(&n).unwrap()["comments"] = json!(count);
+    }
+
+    async fn comment_event(&self, action: &str, id: i64, n: i64) {
+        let e = json!({ "action": action, "comment": { "id": id }, "issue": { "number": n }, "repository": { "id": 77, "full_name": REPO, "private": true } });
+        issue_event(&self.state, &e).await.unwrap();
+    }
+
+    async fn comments(&self, t: Uuid) -> Vec<Value> {
+        self.api(self.ben, "GET", &format!("/api/boards/tasks/{t}/comments"), Value::Null).await.1.as_array().unwrap().clone()
+    }
+
+    /// Notifications de commentaire de Ben : le nom affiché.
+    async fn told_ben(&self) -> Vec<Value> {
+        let ws: Uuid = sqlx::query_scalar("SELECT workspace_id FROM boards WHERE id = $1").bind(self.board).fetch_one(&self.pool).await.unwrap();
+        let (_, v) = self.api(self.ben, "GET", &format!("/api/notifications?workspace_id={ws}"), Value::Null).await;
+        v.as_array().unwrap().iter().filter(|n| n["kind"] == "comment").map(|n| n["actor_name"].clone()).collect()
+    }
+
     async fn event(&self, action: &str, n: i64, sender: &str) {
-        let e = json!({ "action": action, "issue": { "number": n }, "repository": { "id": 77, "full_name": REPO, "private": true }, "sender": { "id": login_id(sender), "login": sender } });
+        self.event_about(action, n, sender, sender).await;
+    }
+
+    async fn event_about(&self, action: &str, n: i64, sender: &str, about: &str) {
+        let e = json!({ "assignee": { "id": login_id(about), "login": about }, "action": action, "issue": { "number": n }, "repository": { "id": 77, "full_name": REPO, "private": true }, "sender": { "id": login_id(sender), "login": sender } });
         issue_event(&self.state, &e).await.unwrap();
     }
 }
@@ -283,7 +506,7 @@ async fn open_issues_become_tasks_and_pull_requests_do_not(pool: PgPool) {
     let t = &b["columns"][0]["tasks"][0];
     assert_eq!((&t["title"], &t["github"]["number"], &t["github"]["repo"]), (&json!("First"), &json!(1), &json!(REPO)));
     assert_eq!(t["description"], "<p>First</p>", "HTML from GitHub is sanitized");
-    assert_eq!(b["github"]["imported"], true);
+    assert_eq!(b["github"][0]["imported"], true);
     sync_board(&w.state, w.board).await.unwrap();
     assert_eq!(w.count().await, 1);
     assert!(w.hub.lock().unwrap().queries.last().unwrap().contains("since="));
@@ -352,7 +575,7 @@ async fn text_belongs_to_github_and_the_rest_to_looty(pool: PgPool) {
     let t = w.task(1).await;
     let url = format!("/api/boards/tasks/{t}");
     let put = |b: Value| w.api(w.ana, "PUT", &url, b);
-    for b in [json!({ "title": "Mine" }), json!({ "description": "x" }), json!({ "repeat": "daily" }), json!({ "is_per_person": true })] {
+    for b in [json!({ "description": "x" }), json!({ "repeat": "daily" }), json!({ "is_per_person": true })] {
         assert_eq!(put(b.clone()).await.1["error"], "github_read_only", "{b}");
     }
     let (s, v) = put(json!({ "title": "First", "description": "<p>First</p>", "priority": 2, "due_date": "2027-01-01T00:00:00Z" })).await;
@@ -404,7 +627,7 @@ async fn deleted_items_are_not_imported_again(pool: PgPool) {
     w.hub.lock().unwrap().issues.remove(&2);
     w.event("deleted", 2, "ana").await;
     assert_eq!(w.api(w.ben, "PUT", &format!("/api/boards/tasks/{t2}"), json!({ "title": "Mine", "is_completed": true })).await.0, 200);
-    assert_eq!(w.api(w.ana, "DELETE", &format!("/api/boards/{}/github", w.board), Value::Null).await.0, 204);
+    assert_eq!(w.api(w.ana, "DELETE", &format!("/api/boards/{}/github/77", w.board), Value::Null).await.0, 204);
     assert_eq!(w.count().await, 1);
     assert!(w.hub.lock().unwrap().patches.is_empty());
 }
@@ -611,4 +834,581 @@ async fn the_administrator_sees_what_is_left_to_do(pool: PgPool) {
     ] {
         assert_eq!(w.call(&sid, "GET", &format!("/api/github/installed?{query}"), Value::Null).await.1, want);
     }
+}
+
+#[sqlx::test]
+async fn an_issue_is_created_from_a_task_in_the_name_of_the_person(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let (_, t) = w.api(w.ana, "POST", &format!("/api/boards/columns/{}/tasks", w.doing), json!({ "title": "Menu", "description": "<p>Stays <strong>open</strong></p><img src=\"/uploads/a.png\">" })).await;
+    let id: Uuid = t["id"].as_str().unwrap().parse().unwrap();
+    for sql in ["INSERT INTO labels (board_id, name, color) VALUES ($2, 'Mine', '#000000') RETURNING $1::uuid", "INSERT INTO task_labels (task_id, label_id) SELECT $1, id FROM labels WHERE board_id = $2 AND name <> 'help wanted'"] {
+        sqlx::query(sql).bind(id).bind(w.board).execute(&w.pool).await.unwrap();
+    }
+    let url = format!("/api/boards/tasks/{id}/github-issue");
+    assert_eq!(w.api(w.ben, "POST", &url, Value::Null).await.1["error"], "github_not_connected");
+    assert!(w.hub.lock().unwrap().created.is_empty());
+
+    let (s, v) = w.api(w.ana, "POST", &url, Value::Null).await;
+    assert_eq!((s, &v["github"]["number"], v["labels"].as_array().unwrap().len()), (200, &json!(2), 2));
+    assert_eq!(w.hub.lock().unwrap().created, vec![("ana".to_string(), json!({ "title": "Menu", "body": "Stays **open**", "labels": ["bug"] }))]);
+    assert_eq!(w.api(w.ana, "POST", &url, Value::Null).await.0, 409);
+    assert_eq!(w.hub.lock().unwrap().created.len(), 1);
+
+    w.event("opened", 2, "ana").await;
+    sync_board(&w.state, w.board).await.unwrap();
+    assert_eq!(w.count().await, 2, "the new issue is not imported a second time");
+    let (_, got) = w.api(w.ana, "GET", &format!("/api/boards/tasks/{id}"), Value::Null).await;
+    assert_eq!((&got["task"]["description"], &got["task"]["column_id"]), (&t["description"], &json!(w.doing)));
+    w.set(2, |i| (i["body"], i["body_html"]) = (json!("New"), json!("<p>New</p>")));
+    w.event("edited", 2, "ana").await;
+    let html: String = sqlx::query_scalar("SELECT description FROM tasks WHERE id = $1").bind(id).fetch_one(&w.pool).await.unwrap();
+    assert_eq!(html, "<p>New</p><img src=\"/uploads/a.png\">", "an image only Looty has is kept");
+    assert_eq!(w.api(w.ana, "PUT", &format!("/api/boards/tasks/{id}/toggle_validation"), Value::Null).await.0, 200);
+    assert_eq!(w.hub.lock().unwrap().patches, vec![("ana".to_string(), 2, "closed".to_string())]);
+}
+
+#[sqlx::test]
+async fn an_issue_is_only_created_when_the_task_can_follow_it(pool: PgPool) {
+    let w = W::linked(pool, vec![]).await;
+    let new = |body: Value| {
+        let w = &w;
+        async move {
+            let (_, t) = w.api(w.ana, "POST", &format!("/api/boards/columns/{}/tasks", w.todo), body).await;
+            w.api(w.ana, "POST", &format!("/api/boards/tasks/{}/github-issue", t["id"].as_str().unwrap()), Value::Null).await
+        }
+    };
+    for body in [json!({ "title": "x", "personal": true }), json!({ "title": "x", "is_per_person": true }), json!({ "title": "x", "due_date": "2026-12-01T00:00:00Z", "repeat": "weekly" })] {
+        assert_eq!(new(body).await.1["error"], "github_task_kind");
+    }
+    assert_eq!(new(json!({ "title": "x", "description": format!("<p>{}</p>", "a".repeat(70_000)) })).await.1["error"], "github_too_long");
+    assert!(w.hub.lock().unwrap().created.is_empty());
+
+    sqlx::query("UPDATE github_boards SET label = 'looty'").execute(&w.pool).await.unwrap();
+    assert_eq!(new(json!({ "title": "x" })).await.1["labels"][0]["name"], "looty");
+    assert_eq!(w.hub.lock().unwrap().created[0].1["labels"], json!(["looty"]));
+    w.hub.lock().unwrap().no_issues = true;
+    assert_eq!(new(json!({ "title": "x" })).await.1["error"], "github_no_permission");
+    sqlx::query("UPDATE github_boards SET synced_until = NULL").execute(&w.pool).await.unwrap();
+    assert_eq!(new(json!({ "title": "x" })).await.1["error"], "github_importing");
+    sqlx::query("DELETE FROM github_boards").execute(&w.pool).await.unwrap();
+    assert_eq!(new(json!({ "title": "x" })).await.1["error"], "github_not_linked");
+}
+
+#[sqlx::test]
+async fn a_closed_tab_or_a_long_import_leaves_no_issue_without_its_task(pool: PgPool) {
+    let w = W::linked(pool, vec![]).await;
+    let (_, t) = w.api(w.ana, "POST", &format!("/api/boards/columns/{}/tasks", w.todo), json!({ "title": "x" })).await;
+    let url = format!("/api/boards/tasks/{}/github-issue", t["id"].as_str().unwrap());
+    let lock = crate::github_sync::lock_of(w.board, 77);
+    let importing = lock.lock().await;
+    assert_eq!(w.api(w.ana, "POST", &url, Value::Null).await.1["error"], "github_importing");
+    drop(importing);
+    assert!(w.hub.lock().unwrap().created.is_empty());
+
+    w.hub.lock().unwrap().slow = true;
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(250), w.api(w.ana, "POST", &url, Value::Null)).await.is_err());
+    sync_board(&w.state, w.board).await.unwrap();
+    assert_eq!((w.hub.lock().unwrap().created.len(), w.count().await), (1, 1));
+    assert_eq!(w.task(1).await.to_string(), t["id"].as_str().unwrap());
+}
+
+impl W {
+    async fn people(&self, task: Uuid) -> Vec<String> {
+        sqlx::query_scalar("SELECT u.name FROM task_assignees a JOIN users u ON u.id::text = a.user_id WHERE a.task_id = $1 ORDER BY 1").bind(task).fetch_all(&self.pool).await.unwrap()
+    }
+
+    async fn labels(&self, task: Uuid) -> Vec<String> {
+        sqlx::query_scalar("SELECT l.name FROM task_labels t JOIN labels l ON l.id = t.label_id WHERE t.task_id = $1 ORDER BY lower(l.name)").bind(task).fetch_all(&self.pool).await.unwrap()
+    }
+
+    async fn label(&self, name: &str) -> Uuid {
+        sqlx::query_scalar("SELECT id FROM labels WHERE board_id = $1 AND name = $2").bind(self.board).bind(name).fetch_one(&self.pool).await.unwrap()
+    }
+
+    async fn change(&self, user: Uuid, method: &str, task: Uuid, what: &str) -> Value {
+        let (s, v) = self.api(user, method, &format!("/api/boards/tasks/{task}/{what}"), Value::Null).await;
+        assert!(s == 204 || s == 200, "{s} {v}");
+        v["github_error"].clone()
+    }
+
+    fn changes(&self) -> Vec<String> {
+        std::mem::take(&mut self.hub.lock().unwrap().changes)
+    }
+}
+
+#[sqlx::test]
+async fn labels_of_the_repository_follow_in_both_directions(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let t = w.task(1).await;
+    let help = w.label("help wanted").await;
+    let bug = w.label("bug").await;
+    assert_eq!(w.change(w.ana, "POST", t, &format!("labels/{help}")).await, Value::Null);
+    assert_eq!(w.change(w.ana, "DELETE", t, &format!("labels/{bug}")).await, Value::Null);
+    assert_eq!(w.changes(), ["ana POST labels help wanted", "ana DELETE labels bug"]);
+    w.event("labeled", 1, "ana").await;
+    sync_board(&w.state, w.board).await.unwrap();
+    assert_eq!(w.labels(t).await, ["help wanted"], "the echo changes nothing");
+    assert_eq!(w.api(w.ben, "GET", &format!("/api/boards/{}", w.board), Value::Null).await.1["github"][0]["labels"], json!(["bug", "help wanted"]));
+
+    let mine: Uuid = sqlx::query_scalar("INSERT INTO labels (board_id, name, color) VALUES ($1, 'Mine', '#000000') RETURNING id").bind(w.board).fetch_one(&w.pool).await.unwrap();
+    for m in ["POST", "DELETE", "POST"] {
+        assert_eq!(w.change(w.ben, m, t, &format!("labels/{mine}")).await, Value::Null);
+    }
+    assert!(w.changes().is_empty(), "a label of Looty is never sent");
+
+    assert_eq!(w.change(w.ben, "POST", t, &format!("labels/{bug}")).await, "github_not_connected");
+    w.connect(w.ben, "ben").await;
+    assert_eq!(w.change(w.ben, "DELETE", t, &format!("labels/{help}")).await, "github_no_permission");
+    assert_eq!(w.labels(t).await, ["bug", "Mine"], "the change stays in Looty");
+    sync_board(&w.state, w.board).await.unwrap();
+    assert_eq!(w.labels(t).await, ["bug", "Mine"]);
+
+    w.set(1, |i| i["labels"] = json!([]));
+    sqlx::query("INSERT INTO task_labels (task_id, label_id) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(t).bind(help).execute(&w.pool).await.unwrap();
+    assert_eq!(w.change(w.ana, "DELETE", t, &format!("labels/{help}")).await, Value::Null, "already removed on GitHub");
+}
+
+#[sqlx::test]
+async fn a_label_deleted_from_the_board_does_not_come_back_by_itself(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    sqlx::query("DELETE FROM labels WHERE name = 'help wanted'").execute(&w.pool).await.unwrap();
+    w.hub.lock().unwrap().labels.push("new".into());
+    sync_board(&w.state, w.board).await.unwrap();
+    let names: Vec<String> = sqlx::query_scalar("SELECT name FROM labels WHERE board_id = $1 ORDER BY 1").bind(w.board).fetch_all(&w.pool).await.unwrap();
+    assert_eq!(names, ["bug", "new"]);
+}
+
+#[sqlx::test]
+async fn people_follow_in_both_directions(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let t = w.task(1).await;
+    let (ana, ben) = (format!("assignees/{}", w.ana), format!("assignees/{}", w.ben));
+    assert_eq!(w.change(w.ana, "POST", t, &ben).await, "github_no_account");
+    assert_eq!(w.change(w.ana, "DELETE", t, &ben).await, Value::Null);
+    assert!(w.changes().is_empty());
+    w.connect(w.ben, "ben").await;
+    assert_eq!(w.change(w.ana, "POST", t, &ben).await, Value::Null);
+    assert_eq!(w.change(w.ana, "POST", t, &ana).await, Value::Null);
+    assert_eq!(w.change(w.ana, "DELETE", t, &ana).await, Value::Null);
+    assert_eq!(w.changes(), ["ana POST assignees ben", "ana POST assignees ana", "ana DELETE assignees ana"]);
+    w.event("assigned", 1, "ana").await;
+    assert_eq!(w.people(t).await, ["ben"], "the echo changes nothing");
+
+    assert_eq!(w.change(w.ben, "POST", t, &ana).await, "github_not_assigned", "GitHub ignores it without an error");
+    assert_eq!(w.people(t).await, ["ana", "ben"]);
+
+    w.set(1, |i| i["assignees"] = json!([{ "id": 1, "login": "someone" }]));
+    w.event_about("unassigned", 1, "ana", "ben").await;
+    assert_eq!(w.people(t).await, ["ana"]);
+    let told = || sqlx::query_scalar::<_, i64>("SELECT count(*) FROM notifications WHERE user_id = $1 AND kind = 'assigned' AND actor_id = $2").bind(w.ben).bind(w.ana).fetch_one(&w.pool);
+    let before = told().await.unwrap();
+    w.set(1, |i| i["assignees"] = json!([{ "id": login_id("ben"), "login": "ben" }]));
+    w.event_about("assigned", 1, "ana", "ben").await;
+    assert_eq!((w.people(t).await, told().await.unwrap()), (vec!["ana".to_string(), "ben".into()], before + 1));
+}
+
+#[sqlx::test]
+async fn people_of_a_group_stay_in_looty(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let t = w.task(1).await;
+    w.connect(w.ben, "ben").await;
+    sqlx::query("INSERT INTO task_assignees (task_id, user_id, via_group) VALUES ($1, $2, TRUE)").bind(t).bind(w.ben.to_string()).execute(&w.pool).await.unwrap();
+    w.set(1, |i| i["assignees"] = json!([{ "id": login_id("ben"), "login": "ben" }]));
+    w.event("assigned", 1, "ben").await;
+    w.set(1, |i| i["assignees"] = json!([]));
+    w.event("unassigned", 1, "ben").await;
+    assert_eq!(w.people(t).await, ["ben"]);
+}
+
+#[sqlx::test]
+async fn a_board_linked_earlier_only_follows_later_assignments(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open"), issue(2, "Second", "open")]).await;
+    w.connect(w.ben, "ben").await;
+    let on = |logins: &[&str]| logins.iter().map(|l| json!({ "id": login_id(l), "login": l })).collect::<Value>();
+    w.set(1, |i| i["assignees"] = on(&["ana"]));
+    w.set(2, |i| i["assignees"] = on(&["ana"]));
+    sqlx::query("UPDATE github_issues SET assignees = NULL").execute(&w.pool).await.unwrap();
+    sqlx::query("UPDATE github_boards SET labels = NULL").execute(&w.pool).await.unwrap();
+    let (one, two) = (w.task(1).await, w.task(2).await);
+    w.set(1, |i| i["assignees"] = on(&["ana", "ben"]));
+    w.event("assigned", 1, "ben").await;
+    assert_eq!(w.people(one).await, ["ben"], "a message says who has just been assigned");
+    sync_board(&w.state, w.board).await.unwrap();
+    assert!(w.people(two).await.is_empty());
+    w.set(2, |i| i["assignees"] = on(&["ben"]));
+    sync_board(&w.state, w.board).await.unwrap();
+    assert_eq!((w.people(one).await, w.people(two).await), (vec!["ben".to_string()], vec!["ben".to_string()]));
+}
+
+#[sqlx::test]
+async fn people_and_labels_go_with_a_new_issue(pool: PgPool) {
+    let w = W::linked(pool, vec![]).await;
+    let help = w.label("help wanted").await;
+    let (_, t) = w.api(w.ana, "POST", &format!("/api/boards/columns/{}/tasks", w.todo), json!({ "title": "x", "labels": [help], "assignees": [w.ana, w.ben] })).await;
+    let url = format!("/api/boards/tasks/{}/github-issue", t["id"].as_str().unwrap());
+    let (s, v) = w.api(w.ana, "POST", &url, Value::Null).await;
+    assert_eq!((s, &v["github"]["number"], &v["github_unassigned"]), (200, &json!(1), &json!([w.ben])));
+    assert_eq!(w.hub.lock().unwrap().created[0].1["labels"], json!(["help wanted"]));
+    assert_eq!(w.changes(), ["ana POST assignees ana"]);
+    w.event("opened", 1, "ana").await;
+    assert_eq!(w.people(w.task(1).await).await, ["ana", "ben"]);
+}
+
+impl W {
+    async fn with_api(&self, issues: Vec<Value>) {
+        self.api_hub.lock().unwrap().issues = issues.into_iter().map(|i| (i["number"].as_i64().unwrap(), i)).collect();
+        let (s, v) = self.api(self.ana, "PUT", &format!("/api/boards/{}/github", self.board), json!({ "repo": "acme/api", "open_column_id": self.doing })).await;
+        assert_eq!((s, v.as_array().map(Vec::len)), (200, Some(2)), "{v}");
+        sync_board(&self.state, self.board).await.unwrap();
+    }
+
+    async fn task_in(&self, repo: i64, n: i64) -> Uuid {
+        sqlx::query_scalar("SELECT task_id FROM github_issues WHERE board_id = $1 AND repo_id = $2 AND number = $3").bind(self.board).bind(repo).bind(n).fetch_one(&self.pool).await.unwrap()
+    }
+}
+
+#[sqlx::test]
+async fn two_repositories_share_a_board_without_mixing_their_issues(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "Site", "open")]).await;
+    w.with_api(vec![issue(1, "Api", "open")]).await;
+    let (site, api) = (w.task_in(77, 1).await, w.task_in(78, 1).await);
+    assert_eq!((w.row(site).await, w.row(api).await), (("Site".into(), false, w.todo), ("Api".into(), false, w.doing)));
+    let (_, b) = w.api(w.ben, "GET", &format!("/api/boards/{}", w.board), Value::Null).await;
+    assert_eq!((&b["github"][0]["repo"], &b["github"][1]["repo"]), (&json!(REPO), &json!("acme/api")));
+    assert_eq!((&b["columns"][0]["tasks"][0]["github"]["repo"], &b["columns"][1]["tasks"][0]["github"]["repo"]), (&json!(REPO), &json!("acme/api")));
+    let labels: Vec<String> = sqlx::query_scalar("SELECT lower(name) FROM labels WHERE board_id = $1 ORDER BY 1").bind(w.board).fetch_all(&w.pool).await.unwrap();
+    assert_eq!(labels, ["api", "bug", "help wanted"], "a label found in both is offered once");
+
+    assert_eq!(w.api(w.ana, "PUT", &format!("/api/boards/tasks/{api}/toggle_validation"), Value::Null).await.0, 200);
+    assert_eq!(w.api_hub.lock().unwrap().patches.len(), 1);
+    assert!(w.hub.lock().unwrap().patches.is_empty() && !w.row(site).await.1);
+    assert_eq!(w.row(api).await.2, w.done);
+
+    let of_site = w.label("help wanted").await;
+    assert_eq!(w.change(w.ana, "POST", api, &format!("labels/{of_site}")).await, Value::Null);
+    assert!(w.api_hub.lock().unwrap().changes.is_empty(), "a label of another repository is not created in this one");
+
+    let e = json!({ "action": "edited", "issue": { "number": 1 }, "repository": { "id": 78, "full_name": "acme/api", "private": true }, "sender": { "id": 1, "login": "x" } });
+    w.api_hub.lock().unwrap().issues.get_mut(&1).unwrap()["title"] = json!("Api 2");
+    issue_event(&w.state, &e).await.unwrap();
+    assert_eq!((w.row(site).await.0, w.row(api).await.0), ("Site".into(), "Api 2".into()));
+
+    assert_eq!(w.api(w.ana, "PUT", &format!("/api/boards/{}/github", w.board), json!({ "repo": "acme/api", "open_column_id": w.todo })).await.1["error"], "github_already_linked");
+    assert_eq!(w.api(w.ana, "DELETE", &format!("/api/boards/{}/github/78", w.board), Value::Null).await.0, 204);
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT task_id FROM github_issues").fetch_all(&w.pool).await.unwrap();
+    assert_eq!((left, w.count().await), (vec![site], 2), "the other repository keeps its link");
+}
+
+#[sqlx::test]
+async fn a_sub_issue_can_live_in_another_repository_of_the_board(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "Site", "open")]).await;
+    w.with_api(vec![under(issue(1, "Api", "open"), 1)]).await;
+    let (site, api) = (w.task_in(77, 1).await, w.task_in(78, 1).await);
+    assert_eq!((w.parent(api).await, w.parent(site).await), (Some(site), None));
+    assert_eq!(w.put_under(w.ana, api, None).await, (204, Value::Null));
+    assert_eq!(w.parent(api).await, None);
+}
+
+#[sqlx::test]
+async fn the_repository_of_a_new_issue_is_chosen(pool: PgPool) {
+    let w = W::linked(pool, vec![]).await;
+    w.with_api(vec![]).await;
+    let bug = w.label("bug").await;
+    let (_, t) = w.api(w.ana, "POST", &format!("/api/boards/columns/{}/tasks", w.todo), json!({ "title": "x", "labels": [bug] })).await;
+    let url = format!("/api/boards/tasks/{}/github-issue", t["id"].as_str().unwrap());
+    assert_eq!(w.api(w.ana, "POST", &url, Value::Null).await.1["error"], "github_choose_repo");
+    assert_eq!(w.api(w.ana, "POST", &format!("{url}?repo_id=5"), Value::Null).await.1["error"], "github_not_linked");
+    let (s, v) = w.api(w.ana, "POST", &format!("{url}?repo_id=78"), Value::Null).await;
+    assert_eq!((s, &v["github"]["repo"]), (200, &json!("acme/api")));
+    assert_eq!(w.api_hub.lock().unwrap().created[0].1["labels"], json!(["Bug"]), "spelled as in this repository");
+    assert!(w.hub.lock().unwrap().created.is_empty());
+}
+
+#[sqlx::test]
+async fn a_repository_in_error_does_not_stop_the_others(pool: PgPool) {
+    let w = W::linked(pool, vec![]).await;
+    w.with_api(vec![]).await;
+    w.hub.lock().unwrap().down = true;
+    w.api_hub.lock().unwrap().issues.insert(4, issue(4, "New", "open"));
+    assert!(sync_board(&w.state, w.board).await.is_err());
+    assert_eq!(w.row(w.task_in(78, 4).await).await.0, "New");
+    let errors: Vec<Option<String>> = sqlx::query_scalar("SELECT last_error FROM github_boards ORDER BY repo_id").fetch_all(&w.pool).await.unwrap();
+    assert_eq!(errors, [Some("github_error".to_string()), None]);
+}
+
+#[sqlx::test]
+async fn renaming_a_task_renames_the_issue(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let t = w.task(1).await;
+    let url = format!("/api/boards/tasks/{t}");
+    assert_eq!(w.api(w.ben, "PUT", &url, json!({ "title": "Mine" })).await.1["error"], "github_not_connected");
+    assert_eq!(w.row(t).await.0, "First");
+    assert_eq!(w.connect(w.ben, "ben").await, "/w/x?a=1&github=connected");
+    assert_eq!(w.api(w.ben, "PUT", &url, json!({ "title": "Mine" })).await.1["error"], "github_no_permission");
+    assert_eq!(w.row(t).await.0, "First");
+
+    // Description changée entre-temps sur GitHub : le nouveau titre ne la fait pas oublier.
+    w.set(1, |i| (i["body"], i["body_html"]) = (json!("new"), json!("<p>new</p>")));
+    let (s, v) = w.api(w.ana, "PUT", &url, json!({ "title": "Better" })).await;
+    assert_eq!((s, &v["title"]), (200, &json!("Better")));
+    assert_eq!(w.hub.lock().unwrap().patches, vec![("ana".to_string(), 1, "Better".to_string())]);
+    w.event("edited", 1, "ana").await;
+    let (title, desc): (String, String) = sqlx::query_as("SELECT title, description FROM tasks WHERE id = $1").bind(t).fetch_one(&w.pool).await.unwrap();
+    assert_eq!((title.as_str(), desc.as_str()), ("Better", "<p>new</p>"));
+
+    let a: Uuid = sqlx::query_scalar("SELECT id FROM task_activities WHERE task_id = $1 AND activity_type = 'update_title'").bind(t).fetch_one(&w.pool).await.unwrap();
+    assert_eq!(w.api(w.ana, "POST", &format!("{url}/activities/{a}/restore"), Value::Null).await.1["title"], "First");
+    assert_eq!(w.hub.lock().unwrap().issues[&1]["title"], "First");
+    assert_eq!(w.api(w.ana, "PUT", &url, json!({ "description": "x" })).await.1["error"], "github_read_only");
+}
+
+impl W {
+    async fn parent(&self, task: Uuid) -> Option<Uuid> {
+        sqlx::query_scalar("SELECT parent_id FROM tasks_all WHERE id = $1").bind(task).fetch_one(&self.pool).await.unwrap()
+    }
+
+    async fn put_under(&self, user: Uuid, task: Uuid, parent: Option<Uuid>) -> (u16, Value) {
+        self.api(user, "PUT", &format!("/api/boards/tasks/{task}/parent"), json!({ "parent_id": parent })).await
+    }
+
+    async fn local(&self, title: &str) -> Uuid {
+        let (s, v) = self.api(self.ana, "POST", &format!("/api/boards/columns/{}/tasks", self.todo), json!({ "title": title })).await;
+        assert_eq!(s, 200);
+        v["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    async fn sub_event(&self, action: &str, child: i64) {
+        let repo = json!({ "id": 77, "full_name": REPO, "private": true });
+        let e = json!({ "action": action, "sub_issue": { "number": child }, "sub_issue_repo": repo, "parent_issue": { "number": 1 }, "repository": repo, "sender": { "id": login_id("ana"), "login": "ana" } });
+        issue_event(&self.state, &e).await.unwrap();
+    }
+}
+
+fn under(mut i: Value, parent: i64) -> Value {
+    set_parent_url(&mut i, Some(parent));
+    i
+}
+
+#[sqlx::test]
+async fn sub_issues_become_subtasks_whatever_the_order(pool: PgPool) {
+    let w = W::linked(pool, vec![under(issue(1, "Child", "open"), 2), issue(2, "Parent", "open"), under(issue(3, "Grandchild", "open"), 1), under(issue(4, "Elsewhere", "open"), 50)]).await;
+    let (child, parent, grand, other) = (w.task(1).await, w.task(2).await, w.task(3).await, w.task(4).await);
+    assert_eq!((w.parent(child).await, w.parent(grand).await, w.parent(other).await), (Some(parent), Some(child), None));
+    let (_, b) = w.api(w.ana, "GET", &format!("/api/boards/{}", w.board), Value::Null).await;
+    let t = b["columns"][0]["tasks"].as_array().unwrap().iter().find(|t| t["title"] == "Elsewhere").unwrap();
+    assert_eq!(t["github"]["parent"], "acme/site#50");
+
+    // Hiérarchie retournée sur GitHub, lue dans le mauvais ordre : la boucle passagère se défait.
+    w.set(2, |i| set_parent_url(i, Some(1)));
+    w.sub_event("parent_issue_added", 2).await;
+    w.set(1, |i| set_parent_url(i, None));
+    w.sub_event("parent_issue_removed", 1).await;
+    assert_eq!((w.parent(child).await, w.parent(parent).await, w.parent(grand).await), (None, Some(child), Some(child)));
+    let who: Vec<String> = sqlx::query_scalar("SELECT user_id::text FROM task_activities WHERE activity_type = 'set_parent'").fetch_all(&w.pool).await.unwrap();
+    assert!(!who.is_empty() && who.iter().all(|u| *u == w.ana.to_string()));
+}
+
+#[sqlx::test]
+async fn a_moved_sub_issue_is_found_without_a_webhook(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "Child", "open"), issue(2, "Parent", "open")]).await;
+    let (child, parent) = (w.task(1).await, w.task(2).await);
+    // Comme GitHub : la liste des issues modifiées ne contient pas celle dont seule la parente a changé.
+    w.hub.lock().unwrap().quiet = true;
+    w.set(1, |i| set_parent_url(i, Some(2)));
+    let moved = |at: String| vec![json!({ "event": "closed", "created_at": at, "issue": { "number": 2 } }), json!({ "event": "parent_issue_added", "created_at": at, "issue": { "number": 1 } })];
+    for (at, want) in [("2020-01-01T00:00:00Z".to_string(), None), (chrono::Utc::now().to_rfc3339(), Some(parent))] {
+        w.hub.lock().unwrap().moves = moved(at);
+        sync_board(&w.state, w.board).await.unwrap();
+        assert_eq!(w.parent(child).await, want);
+    }
+}
+
+#[sqlx::test]
+async fn changing_the_parent_changes_it_on_github(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "Child", "open"), issue(2, "Parent", "open"), issue(99, "Full", "open"), under(issue(5, "Hidden parent", "open"), 50)]).await;
+    let (child, parent, full, hidden) = (w.task(1).await, w.task(2).await, w.task(99).await, w.task(5).await);
+    let mine = w.local("Mine").await;
+    let changes = || std::mem::take(&mut w.hub.lock().unwrap().changes);
+
+    assert_eq!(w.put_under(w.ana, child, Some(parent)).await.0, 204);
+    assert_eq!((w.parent(child).await, changes()), (Some(parent), vec!["ana POST parent 2 of 1".to_string()]));
+    assert_eq!(w.put_under(w.ana, parent, Some(child)).await.1["error"], "invalid_parent");
+    assert_eq!(w.put_under(w.ana, child, Some(child)).await.1["error"], "invalid_parent");
+    w.sub_event("parent_issue_added", 1).await;
+    assert_eq!(w.parent(child).await, Some(parent));
+
+    // Refusé par GitHub, ou sans compte : le changement reste dans Looty, et une lecture ne l'annule pas.
+    assert_eq!(w.put_under(w.ana, child, Some(full)).await, (200, json!({ "github_error": "github_parent_refused" })));
+    assert_eq!(w.put_under(w.ben, child, None).await, (200, json!({ "github_error": "github_not_connected" })));
+    w.event("edited", 1, "ana").await;
+    assert_eq!((w.parent(child).await, changes()), (None, vec![]));
+
+    // Sous une tâche sans issue : retirée de sa parente sur GitHub, si elle se voyait dans Looty.
+    assert_eq!(w.put_under(w.ana, child, Some(mine)).await.0, 204);
+    assert_eq!(changes(), vec!["ana DELETE parent 2 of 1"]);
+    assert_eq!(w.put_under(w.ana, hidden, Some(mine)).await.0, 204);
+    assert!(changes().is_empty());
+    w.event("edited", 1, "ana").await;
+    assert_eq!(w.parent(child).await, Some(mine));
+
+    let other: Uuid = sqlx::query_scalar("WITH b AS (INSERT INTO boards (workspace_id, name) SELECT workspace_id, 'Other' FROM boards WHERE id = $1 RETURNING id) INSERT INTO board_columns (board_id, name, position) SELECT id, 'C', 1 FROM b RETURNING id").bind(w.board).fetch_one(&w.pool).await.unwrap();
+    assert_eq!(w.api(w.ana, "PUT", &format!("/api/boards/tasks/{mine}/move"), json!({ "column_id": other, "position": 1.0 })).await.1["error"], "github_linked");
+}
+
+#[sqlx::test]
+async fn a_new_issue_takes_its_place_in_the_hierarchy(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "Top", "open"), issue(2, "Leaf", "open")]).await;
+    let (top, leaf) = (w.task(1).await, w.task(2).await);
+    let (s, v) = w.api(w.ana, "POST", &format!("/api/boards/tasks/{top}/subtasks"), json!({ "title": "Middle" })).await;
+    assert_eq!(s, 200);
+    let middle: Uuid = v["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(w.put_under(w.ana, leaf, Some(middle)).await.0, 204);
+    let (s, v) = w.api(w.ana, "POST", &format!("/api/boards/tasks/{middle}/github-issue"), Value::Null).await;
+    assert_eq!((s, &v["github_unparented"], &v["github"]["parent"]), (200, &json!(false), &json!("acme/site#1")));
+    assert_eq!(w.hub.lock().unwrap().changes, vec!["ana POST parent 1 of 3", "ana POST parent 3 of 2"]);
+}
+
+#[sqlx::test]
+async fn an_issue_keeps_its_own_card_under_another(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "Parent", "open"), under(issue(2, "Child", "open"), 1)]).await;
+    let (parent, child) = (w.task(1).await, w.task(2).await);
+    for done in [true, false] {
+        assert_eq!(w.api(w.ana, "PUT", &format!("/api/boards/tasks/{parent}/toggle_validation"), Value::Null).await.0, 200, "an open sub-issue does not hold its parent");
+        assert_eq!((w.row(parent).await.1, w.row(child).await.1), (done, false));
+    }
+    let (_, v) = w.api(w.ana, "POST", &format!("/api/boards/tasks/{parent}/subtasks"), json!({ "title": "Local" })).await;
+    assert_eq!(w.api(w.ana, "PUT", &format!("/api/boards/tasks/{parent}/toggle_validation"), Value::Null).await.1["error"], "open_subtasks");
+    let local: Uuid = v["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(w.api(w.ana, "PUT", &format!("/api/boards/tasks/{parent}/move"), json!({ "column_id": w.doing, "position": 1.0 })).await.0, 200);
+    assert_eq!((w.row(child).await.2, w.row(local).await.2), (w.todo, w.doing));
+    assert_eq!(w.api(w.ana, "PUT", &format!("/api/boards/tasks/{child}/toggle_validation"), Value::Null).await.0, 200);
+    assert_eq!((w.row(child).await.1, w.row(child).await.2, w.row(parent).await.1), (true, w.done, false));
+
+    assert_eq!(w.api(w.ana, "DELETE", &format!("/api/boards/tasks/{parent}"), Value::Null).await.0, 204);
+    let live: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM tasks").fetch_all(&w.pool).await.unwrap();
+    assert_eq!((live, w.parent(child).await), (vec![child], None));
+    assert_eq!(w.api(w.ana, "POST", &format!("/api/trash/tasks/{parent}/restore"), Value::Null).await.0, 204);
+    assert_eq!(w.parent(child).await, Some(parent));
+}
+
+#[sqlx::test]
+async fn comments_of_an_issue_are_read_once_and_quietly(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open"), issue(2, "Second", "open")]).await;
+    let (t, t2) = (w.task(1).await, w.task(2).await);
+    sqlx::query("INSERT INTO task_assignees (task_id, user_id) VALUES ($1, $2)").bind(t).bind(w.ben.to_string()).execute(&w.pool).await.unwrap();
+    w.say(1, 1, "ana", "old", "2020-01-01T00:00:00Z");
+    w.say(2, 1, "zoe", "older friend", "2020-01-02T00:00:00Z");
+    // Une pull request n'est pas suivie : ses commentaires non plus.
+    w.hub.lock().unwrap().comments.insert(3, comment(3, 50, "zoe", "review", "2020-01-02T00:00:00Z"));
+    sync_board(&w.state, w.board).await.unwrap();
+    let c = w.comments(t).await;
+    assert_eq!(c.len(), 2);
+    assert_eq!((&c[0]["user_id"], &c[0]["content"], &c[0]["created_at"]), (&json!(w.ana), &json!("<p>old</p>"), &json!("2020-01-01T00:00:00Z")));
+    assert_eq!((&c[1]["user_id"], &c[1]["github_login"]), (&json!(Uuid::nil()), &json!("zoe")));
+    assert_eq!(c[1]["github_url"], format!("https://github.com/{REPO}/issues/1#issuecomment-2"));
+    assert!(w.comments(t2).await.is_empty() && w.told_ben().await.is_empty());
+    sync_board(&w.state, w.board).await.unwrap();
+    assert_eq!(w.comments(t).await, c);
+}
+
+#[sqlx::test]
+async fn new_comments_arrive_with_their_author(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let t = w.task(1).await;
+    sqlx::query("INSERT INTO task_assignees (task_id, user_id) VALUES ($1, $2)").bind(t).bind(w.ben.to_string()).execute(&w.pool).await.unwrap();
+    w.say(1, 1, "zoe", "hello", &now());
+    w.comment_event("created", 1, 1).await;
+    w.comment_event("created", 1, 1).await;
+    w.say(2, 1, "ana", "me too", &now());
+    w.comment_event("created", 2, 1).await;
+    w.say(3, 1, "ci", "build ok", &now());
+    w.comment_event("created", 3, 1).await;
+    assert_eq!(w.comments(t).await.len(), 3);
+    let mut told = w.told_ben().await;
+    told.sort_by_key(|v| v.to_string());
+    assert_eq!(told, [json!("ana"), json!("zoe")], "once each, and bots stay quiet");
+    {
+        let mut h = w.hub.lock().unwrap();
+        let c = h.comments.get_mut(&1).unwrap();
+        (c["body_html"], c["updated_at"]) = (json!("<p>hello again</p>"), json!("2099-01-01T00:00:00Z"));
+    }
+    w.comment_event("edited", 1, 1).await;
+    assert_eq!(w.comments(t).await[0]["content"], "<p>hello again</p>");
+    w.hub.lock().unwrap().comments.get_mut(&2).unwrap()["minimized"] = json!({ "reason": "spam" });
+    w.comment_event("edited", 2, 1).await;
+    w.hub.lock().unwrap().comments.remove(&1);
+    w.comment_event("deleted", 1, 1).await;
+    let left = w.comments(t).await;
+    assert_eq!((left.len(), &left[0]["github_login"]), (1, &json!("ci")));
+    assert_eq!(w.task(1).await, t, "a deleted comment does not detach the issue");
+    assert_eq!(w.told_ben().await.len(), 2);
+}
+
+#[sqlx::test]
+async fn comments_are_followed_without_a_webhook(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let t = w.task(1).await;
+    sqlx::query("INSERT INTO task_assignees (task_id, user_id) VALUES ($1, $2)").bind(t).bind(w.ben.to_string()).execute(&w.pool).await.unwrap();
+    sync_board(&w.state, w.board).await.unwrap();
+    w.say(1, 1, "zoe", "hello", &now());
+    sync_board(&w.state, w.board).await.unwrap();
+    assert_eq!((w.comments(t).await.len(), w.told_ben().await), (1, vec![json!("zoe")]));
+    w.hub.lock().unwrap().comments.clear();
+    w.recount(1);
+    sync_board(&w.state, w.board).await.unwrap();
+    assert!(w.comments(t).await.is_empty());
+}
+
+#[sqlx::test]
+async fn an_issue_labelled_later_brings_its_comments(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    w.hub.lock().unwrap().issues.insert(2, issue(2, "Second", "open"));
+    w.say(1, 2, "zoe", "before", "2020-01-01T00:00:00Z");
+    w.event("labeled", 2, "ana").await;
+    assert_eq!(w.comments(w.task(2).await).await.len(), 1);
+}
+
+#[sqlx::test]
+async fn a_comment_stays_in_looty_unless_it_is_a_reply(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let t = w.task(1).await;
+    let url = format!("/api/boards/tasks/{t}/comments");
+    let sent = || w.hub.lock().unwrap().comments.len();
+    assert_eq!(w.api(w.ana, "POST", &url, json!({ "content": "<p>internal</p>" })).await.0, 200);
+    assert_eq!(sent(), 0);
+    let hello = json!({ "content": "<p>Hi <strong>you</strong> <span data-type=\"mention\" data-id=\"1\">@Ben</span></p>", "github": true, "id": "7b0f3b3e-52a4-4a0b-8a55-0d1b8f8f0a01" });
+    assert_eq!(w.api(w.ben, "POST", &url, hello.clone()).await.1["error"], "github_not_connected");
+    let (s, c) = w.api(w.ana, "POST", &url, hello.clone()).await;
+    assert_eq!((s, &c["user_id"], &c["github_login"], &c["content"]), (200, &json!(w.ana), &json!("ana"), &json!("<p>Hi **you** Ben</p>")));
+    assert_eq!(w.api(w.ana, "POST", &url, hello).await.1["id"], c["id"], "a replay is not sent twice");
+    w.comment_event("created", 900, 1).await;
+    assert_eq!((sent(), w.comments(t).await.len()), (1, 2));
+
+    let one = format!("{url}/{}", c["id"].as_str().unwrap());
+    assert_eq!(w.api(w.ana, "PUT", &one, json!({ "content": "<p>x</p>" })).await.1["error"], "github_comment_there");
+    assert_eq!(w.api(w.ana, "DELETE", &one, Value::Null).await.1["error"], "github_comment_there");
+    let error = |b: Value| { let (w, url) = (&w, &url); async move { w.api(w.ana, "POST", url, b).await.1["error"].clone() } };
+    assert_eq!(error(json!({ "content": "<p>a</p><img src=\"/uploads/a.png\">", "github": true })).await, "github_comment_files");
+    assert_eq!(error(json!({ "content": format!("<p>{}</p>", "a".repeat(70_000)), "github": true })).await, "github_too_long");
+    let (_, plain) = w.api(w.ana, "POST", &format!("/api/boards/columns/{}/tasks", w.doing), json!({ "title": "Plain" })).await;
+    assert_eq!(w.api(w.ana, "POST", &format!("/api/boards/tasks/{}/comments", plain["id"].as_str().unwrap()), json!({ "content": "<p>a</p>", "github": true })).await.1["error"], "github_no_issue");
+    w.connect(w.ben, "locked").await;
+    assert_eq!(w.api(w.ben, "POST", &url, json!({ "content": "<p>a</p>", "github": true })).await.1["error"], "github_no_permission");
+    assert_eq!((sent(), w.comments(t).await.len()), (1, 2));
+
+    // Tableau délié : la tâche redevient ordinaire, ses commentaires aussi.
+    assert_eq!(w.api(w.ana, "DELETE", &format!("/api/boards/{}/github/77", w.board), Value::Null).await.0, 204);
+    assert_eq!(w.api(w.ana, "DELETE", &one, Value::Null).await.0, 204);
+}
+
+#[sqlx::test]
+async fn an_older_app_is_told_which_events_to_tick(pool: PgPool) {
+    let w = W::linked(pool, vec![]).await;
+    sqlx::query("UPDATE github_app SET last_webhook_at = NOW()").execute(&w.pool).await.unwrap();
+    assert_eq!(crate::github::diagnose(&w.pool).await.unwrap().0, "");
+    w.hub.lock().unwrap().app_events = Some(json!(["issues", "sub_issues"]));
+    assert_eq!(crate::github::diagnose(&w.pool).await.unwrap().0, "github_missing_events");
+    let (_, v) = w.api(w.ana, "GET", "/api/admin/github/installations", Value::Null).await;
+    assert_eq!(v["missing_events"], json!(["issue_comment"]));
+    assert!(v["events_url"].as_str().unwrap().ends_with("/organizations/acme/settings/apps/looty-x/permissions"));
 }
