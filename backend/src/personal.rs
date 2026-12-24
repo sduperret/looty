@@ -35,7 +35,7 @@ const SUBTASKS: &str = "WITH RECURSIVE sub AS (SELECT id FROM tasks_all WHERE id
 async fn set_personal(State(state): State<AppState>, user: AuthUser, Path((kind, id)): Path<(String, Uuid)>, Json(req): Json<PersonalReq>) -> ApiResult<Json<serde_json::Value>> {
     let owner = req.personal.then_some(user.id);
     let on_github = match kind.as_str() {
-        "task" => crate::github_sync::issue_of(&state.pool, id).await?.is_some(),
+        "task" => crate::github_sync::has_issue_below(&state.pool, id).await?,
         "board" => crate::github_sync::board_link(&state.pool, id).await?.is_some(),
         _ => false,
     };

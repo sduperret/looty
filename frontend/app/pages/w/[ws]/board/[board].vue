@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Kanban, Columns3, List, GanttChart, Settings2, MoreHorizontal, Link2, Trash2, Pencil, Plus, SearchX, ExternalLink, CircleCheck, Signal, UserRound, Tag, CalendarDays, ArrowRightLeft, CalendarRange, FileSpreadsheet } from 'lucide-vue-next'
+import { Kanban, Columns3, List, GanttChart, Settings2, MoreHorizontal, Link2, Trash2, Pencil, Plus, SearchX, ExternalLink, CircleCheck, Signal, UserRound, Tag, CalendarDays, ArrowRightLeft, CalendarRange, FileSpreadsheet, ListTree } from 'lucide-vue-next'
 import type { Task, Priority } from '~/types'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { useBoardQuery, useBoardActions, allTasks, positionBetween } from '~/composables/useBoard'
 import { useBoardFilters } from '~/composables/useBoardFilters'
+import { hasOwnCard } from '~/utils/taskTree'
 import { useAccess } from '~/composables/useAccess'
 import { useWorkspace, links } from '~/composables/useWorkspace'
 import { useAppHandoff } from '~/composables/useAppHandoff'
@@ -55,7 +56,7 @@ function closeTask() {
 
 const visible = computed(() => filters.filtered.value)
 const order = computed(() => (visible.value?.columns ?? []).flatMap((c) => c.tasks.map((x) => x.id)))
-const totalCount = computed(() => allTasks(board.value).filter((x) => !x.parent_id || filters.showSubtasks.value).length)
+const totalCount = computed(() => allTasks(board.value).filter((x) => filters.showSubtasks.value || hasOwnCard(x)).length)
 
 // --- Renommage du tableau ---
 const renaming = ref(false)
@@ -119,7 +120,7 @@ async function onReschedule(tk: Task, start: string | null, due: string) {
 const ctxTask = ref<Task | null>(null)
 const ctxPos = ref<{ x: number; y: number } | null>(null)
 const ctxOpen = ref(false)
-const picker = ref<'status' | 'priority' | 'assignee' | 'label' | 'due' | null>(null)
+const picker = ref<'status' | 'priority' | 'assignee' | 'label' | 'due' | 'parent' | null>(null)
 const pickerOpen = computed({ get: () => !!picker.value, set: (v) => { if (!v) picker.value = null } })
 
 function openMenu(tk: Task, ev: MouseEvent) {
@@ -145,6 +146,7 @@ const ctxItems = computed<MenuItem[]>(() => {
       { label: t('task.assignTo'), icon: UserRound, shortcut: 'a', onSelect: () => openPicker('assignee', tk) },
       { label: t('task.addLabels'), icon: Tag, shortcut: 'l', onSelect: () => openPicker('label', tk) },
       { label: t('task.dueDate'), icon: CalendarDays, shortcut: 'd', onSelect: () => openPicker('due', tk) },
+      { label: t('task.changeParent'), icon: ListTree, onSelect: () => openPicker('parent', tk) },
     ] : []),
     { divider: true },
     { label: t('common.copyLink'), icon: Link2, onSelect: () => { navigator.clipboard.writeText(location.origin + links.task(wsId.value, boardId.value, tk.id)); toast.success(t('common.linkCopied')) } },
@@ -161,6 +163,7 @@ const pPriority = computed({ get: () => (ctxLive.value?.priority ?? 0) as Priori
 const pAssignees = computed({ get: () => ctxLive.value?.assignees ?? [], set: (v: string[]) => ctxLive.value && actions.setAssignees(ctxLive.value.id, v) })
 const pLabels = computed({ get: () => ctxLive.value?.labels.map((l) => l.id) ?? [], set: (v: string[]) => ctxLive.value && board.value && actions.setLabels(ctxLive.value.id, v, board.value.labels) })
 const pDue = computed({ get: () => ctxLive.value?.due_date ?? null, set: (d: string | null | undefined) => ctxLive.value && actions.updateTask(ctxLive.value.id, { due_date: d ?? null }) })
+const pParent = computed({ get: () => ctxLive.value?.parent_id ?? '', set: (id: string) => ctxLive.value && id !== (ctxLive.value.parent_id ?? '') && actions.setParent(ctxLive.value.id, id || null) })
 async function pCreateLabel(name: string, color: string) {
   const l = await actions.createLabel(name, color)
   if (ctxLive.value) await actions.setLabel(ctxLive.value.id, l, true)
@@ -341,8 +344,9 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
         <TaskStatusPicker v-if="picker === 'status'" v-model="pStatus" v-model:open="pickerOpen" :board="board" :virtual-rect="ctxPos" />
         <TaskPriorityPicker v-if="picker === 'priority'" v-model="pPriority" v-model:open="pickerOpen" :virtual-rect="ctxPos" />
         <TaskAssigneePicker v-if="picker === 'assignee'" v-model="pAssignees" v-model:open="pickerOpen" :virtual-rect="ctxPos" />
-        <TaskLabelPicker v-if="picker === 'label'" v-model="pLabels" v-model:open="pickerOpen" :labels="board.labels" :can-create="canWrite" :virtual-rect="ctxPos" @create="pCreateLabel" />
+        <TaskLabelPicker v-if="picker === 'label'" v-model="pLabels" v-model:open="pickerOpen" :labels="board.labels" :github="ctxLive?.github ? board.github : null" :can-create="canWrite" :virtual-rect="ctxPos" @create="pCreateLabel" />
         <TaskDatePicker v-if="picker === 'due'" v-model="pDue" v-model:open="pickerOpen" :virtual-rect="ctxPos" />
+        <TaskParentPicker v-if="picker === 'parent' && ctxLive" v-model="pParent" v-model:open="pickerOpen" :board="board" :task="ctxLive" :virtual-rect="ctxPos" />
       </template>
       <BoardSettingsDialog v-if="canManage" v-model:open="settingsOpen" :board="board" :initial-tab="settingsTab" />
     </template>

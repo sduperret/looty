@@ -33,6 +33,19 @@ pub async fn retention_days(pool: &sqlx::PgPool, workspace_id: Uuid) -> ApiResul
 /// de corbeille. Sans contrôle d'accès : l'appelant l'a fait.
 pub async fn trash_task(state: &AppState, task_id: Uuid, by: Option<Uuid>) -> ApiResult<()> {
     let ctx = task_ctx(&state.pool, task_id).await?;
+    // Les issues rangées dessous ont leur propre carte : elles restent.
+    let kept: Vec<Uuid> = sqlx::query_scalar(
+        "WITH RECURSIVE sub AS (
+             SELECT id, false AS issue FROM tasks WHERE id = $1
+             UNION ALL SELECT t.id, EXISTS(SELECT 1 FROM github_issues g WHERE g.task_id = t.id) FROM tasks t JOIN sub ON t.parent_id = sub.id WHERE NOT sub.issue)
+         UPDATE tasks SET parent_id = NULL WHERE id IN (SELECT id FROM sub WHERE issue) RETURNING id",
+    )
+    .bind(task_id)
+    .fetch_all(&state.pool)
+    .await?;
+    for id in kept {
+        crate::board::emit_task(state, ctx.workspace_id, "TASK_UPDATED", id).await;
+    }
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "WITH RECURSIVE sub AS (SELECT id FROM tasks WHERE id = $1 UNION ALL SELECT t.id FROM tasks t JOIN sub ON t.parent_id = sub.id)
          SELECT id FROM sub",
@@ -359,6 +372,7 @@ async fn restore_task(State(state): State<AppState>, user: AuthUser, Path(id): P
     }
     for tid in ids {
         crate::board::emit_task(&state, e.workspace_id, "TASK_CREATED", tid).await;
+        crate::github_sync::adopt_sub_issues(&state, tid).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }

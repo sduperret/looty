@@ -7,6 +7,7 @@ import type { MenuItem } from '~/components/ui/Menu.vue'
 import { columnProgress, positionBetween, allTasks } from '~/composables/useBoard'
 import { useBreakpoint } from '~/composables/useBreakpoint'
 import { useI18n } from '~/composables/useI18n'
+import { childrenOf } from '~/utils/taskTree'
 
 const props = defineProps<{
   board: Board
@@ -42,15 +43,9 @@ const cols = ref<Column[]>([])
 const dragging = ref(false)
 watch(() => props.board, (b) => { if (!dragging.value) cols.value = clone(b.columns) }, { immediate: true, deep: true })
 
-const subtasksOf = computed(() => {
-  const m = new Map<string, Task[]>()
-  for (const tk of allTasks(props.fullBoard)) {
-    if (!tk.parent_id) continue
-    if (!m.has(tk.parent_id)) m.set(tk.parent_id, [])
-    m.get(tk.parent_id)!.push(tk)
-  }
-  return m
-})
+const tasks = computed(() => allTasks(props.fullBoard))
+const children = computed(() => childrenOf(tasks.value))
+const byId = computed(() => new Map(tasks.value.map((x) => [x.id, x])))
 
 function onTaskEnd(evt: any) {
   const id = evt.item?.dataset?.taskId
@@ -201,7 +196,8 @@ const sortableOpts = computed(() => ({
               v-for="tk in col.tasks"
               :key="tk.id"
               :task="tk"
-              :subtasks="subtasksOf.get(tk.id) ?? []"
+              :children="children"
+              :parent="tk.parent_id ? byId.get(tk.parent_id) : undefined"
               :focused="focusedId === tk.id"
               :can-write="canWrite"
               :can-validate="canValidate"

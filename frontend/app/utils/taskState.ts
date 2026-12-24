@@ -20,7 +20,7 @@ export function togglesOnlyMine(t: Task, subtasks: Task[], me?: string | null): 
   if (t.is_per_person) return true
   if (t.is_completed || !me) return false
   if (validatedBy(t, me)) return true
-  const open = subtasks.filter((s) => !s.is_completed)
+  const open = subtasks.filter((s) => !s.is_completed && !s.github)
   const mine = open.filter((s) => s.validations.includes(me))
   const left = open.some((s) => !s.validations.includes(me) && (!s.is_per_person || !s.assignees.length || s.assignees.includes(me)))
   return mine.length > 0 && !left

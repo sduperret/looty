@@ -85,6 +85,7 @@ export interface BoardGithub {
   imported: boolean
   last_sync_at: string | null
   last_error: string | null
+  labels: string[]
 }
 
 export interface Column {
@@ -127,7 +128,7 @@ export interface Task {
   repeat?: TaskRepeat | null
   /** Rappels avant l'échéance : absent = rappel par défaut de chaque personne, [] = aucun. */
   reminders?: TaskReminder[] | null
-  github?: { number: number; url: string; repo: string; state_by: string | null }
+  github?: { number: number; url: string; repo: string; state_by: string | null; parent?: string | null }
   created_at?: string
   updated_at?: string
 }

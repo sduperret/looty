@@ -179,6 +179,7 @@ import kotlinx.serialization.json.JsonObject
 
 // --- Tableaux et tâches (G2) ---
 @Serializable data class Label(val id: String, val name: String, val color: String = "#5e6ad2")
+@Serializable data class TaskIssue(val number: Long, val url: String, val repo: String)
 @Serializable data class Task(
     val id: String,
     val column_id: String,
@@ -204,7 +205,12 @@ import kotlinx.serialization.json.JsonObject
     val private_to: String? = null,
     /** Groupes reliés : la tâche suit leurs membres. */
     val groups: List<String> = emptyList(),
-)
+    /** Issue GitHub suivie par la tâche. */
+    val github: TaskIssue? = null,
+) {
+    /** Une issue garde sa carte, même rangée sous une autre tâche. */
+    val hasOwnCard: Boolean get() = parent_id == null || github != null
+}
 @Serializable data class ColumnFull(val id: String, val name: String, val position: Double = 0.0, val tasks: List<Task> = emptyList())
 @Serializable data class BoardFull(val id: String, val name: String, val columns: List<ColumnFull> = emptyList(), val labels: List<Label> = emptyList(), val automations: JsonObject? = null) {
     val allTasks: List<Task> get() = columns.flatMap { it.tasks }

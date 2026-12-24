@@ -201,7 +201,7 @@ async function onCreateLabel(name: string, color: string) {
                   <template v-else-if="!groupIds?.length"><UserRound :size="14" /> {{ t('task.assignee') }}</template>
                 </button>
               </TaskAssigneePicker>
-              <TaskLabelPicker v-model="labelIds" :labels="board.labels" can-create @create="onCreateLabel">
+              <TaskLabelPicker v-model="labelIds" :labels="board.labels" :github="canIssue && issue ? board.github : null" can-create @create="onCreateLabel">
                 <button type="button" class="chip">
                   <template v-if="labelIds.length">
                     <span v-for="l in board.labels.filter((x) => labelIds.includes(x.id)).slice(0, 3)" :key="l.id" class="dot" :style="{ background: l.color }" />
@@ -264,7 +264,7 @@ async function onCreateLabel(name: string, color: string) {
             </div>
             <div class="prop">
               <span class="prop-label">{{ t('task.labels') }}</span>
-              <TaskLabelPicker v-model="labelIds" :labels="board.labels" can-create @create="onCreateLabel">
+              <TaskLabelPicker v-model="labelIds" :labels="board.labels" :github="canIssue && issue ? board.github : null" can-create @create="onCreateLabel">
                 <button type="button" class="prop-val wrap">
                   <template v-if="labelIds.length">
                     <span v-for="l in board.labels.filter((x) => labelIds.includes(x.id))" :key="l.id" class="lbl"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>

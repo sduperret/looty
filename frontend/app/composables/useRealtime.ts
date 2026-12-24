@@ -92,6 +92,8 @@ export function upsertTaskInBoards(qc: QueryClient, task: Task) {
 
 export function removeTaskFromBoards(qc: QueryClient, taskId: string) {
   forEachBoard(qc, (b) => {
+    // Les issues rangées dessous restent (GLOSSARY : tâche liée à une issue).
+    for (const col of b.columns) for (const t of col.tasks) if (t.github && t.parent_id === taskId) t.parent_id = null
     for (const col of b.columns) {
       // Supprime aussi les sous-tâches (cascade côté serveur).
       const doomed = new Set([taskId])
@@ -99,7 +101,7 @@ export function removeTaskFromBoards(qc: QueryClient, taskId: string) {
       while (changed) {
         changed = false
         for (const c of b.columns) for (const t of c.tasks) {
-          if (t.parent_id && doomed.has(t.parent_id) && !doomed.has(t.id)) { doomed.add(t.id); changed = true }
+          if (t.parent_id && !t.github && doomed.has(t.parent_id) && !doomed.has(t.id)) { doomed.add(t.id); changed = true }
         }
       }
       col.tasks = col.tasks.filter((t) => !doomed.has(t.id))
