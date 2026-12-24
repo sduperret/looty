@@ -4,7 +4,7 @@ seoTitle: "Suivre les issues GitHub dans un tableau Looty"
 description: "Reliez un tableau Looty à un dépôt GitHub : les issues deviennent des tâches, créées, fermées et rouvertes au nom de chacun."
 ---
 
-Un tableau peut suivre un **dépôt GitHub** : ses issues ouvertes deviennent des tâches, et les nouvelles arrivent d’elles-mêmes. Terminer une tâche ferme l’issue, la rouvrir rouvre l’issue, toujours **au nom de la personne qui l’a fait**.
+Un tableau peut suivre un ou plusieurs **dépôts GitHub** : leurs issues ouvertes deviennent des tâches, et les nouvelles arrivent d’elles-mêmes. Terminer une tâche ferme l’issue, la rouvrir rouvre l’issue, toujours **au nom de la personne qui l’a fait**.
 
 | Se modifie sur GitHub | Suit dans les deux sens | Reste dans Looty |
 |---|---|---|
@@ -36,7 +36,11 @@ Il faut pouvoir écrire dans le dépôt sur GitHub. Une étiquette facultative l
 
 Un dépôt manque dans la liste ? L’application n’y est pas installée. Un fork a ses issues désactivées par défaut : activez-les dans ses réglages sur GitHub.
 
-Délier un tableau garde ses tâches, qui deviennent ordinaires.
+### Plusieurs dépôts sur un tableau
+
+Dans *Paramètres du tableau > GitHub*, choisissez *Ajouter un dépôt*. Chaque dépôt a son propre filtre par étiquette et sa propre colonne d’issues ouvertes ; la colonne des issues fermées est commune. Les cartes affichent alors le nom du dépôt devant le numéro de l’issue, et Looty demande quel dépôt utiliser quand vous créez une issue. Une étiquette de même nom dans deux dépôts n’apparaît qu’une fois.
+
+Délier un dépôt garde ses tâches, qui deviennent ordinaires, et ne touche pas aux autres.
 
 ## Créer une issue depuis une tâche
 

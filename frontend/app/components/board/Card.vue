@@ -15,6 +15,8 @@ const props = defineProps<{
   canWrite?: boolean
   /** Valider / terminer (rôle « valider », possible sans droit de modification). */
   canValidate?: boolean
+  /** Le tableau suit plusieurs dépôts : le numéro seul ne suffit plus. */
+  showRepo?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'open', t: Task): void
@@ -99,7 +101,7 @@ const validationText = computed(() => {
       </span>
     </div>
     <div v-if="task.priority || task.labels.length || due || rel || subtasks.length || validationText || personalMark || task.github" class="card-meta">
-      <span v-if="task.github" class="chip" :title="`${task.github.repo}#${task.github.number}`"><CircleDot :size="12" aria-hidden="true" />#{{ task.github.number }}</span>
+      <span v-if="task.github" class="chip" :title="`${task.github.repo}#${task.github.number}`"><CircleDot :size="12" aria-hidden="true" />{{ showRepo ? task.github.repo.split('/').pop() : '' }}#{{ task.github.number }}</span>
       <span v-if="personalMark" class="chip icon-only" :title="$t('personalItem.title')"><LockKeyhole :size="12" /></span>
       <span v-if="task.priority" class="chip icon-only" :title="$t(`priority.${task.priority}`)"><TaskPriorityIcon :priority="task.priority" :size="13" /></span>
       <span v-for="l in task.labels.slice(0, 3)" :key="l.id" class="chip label" :style="{ '--label': l.color }"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>

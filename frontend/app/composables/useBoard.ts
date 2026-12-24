@@ -132,8 +132,8 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
     return t
   }
 
-  async function createIssue(id: string) {
-    const { github_unassigned: left, github_unparented: loose, ...t } = await api<Task & { github_unassigned: string[]; github_unparented: boolean }>(`/api/boards/tasks/${id}/github-issue`, { method: 'POST' })
+  async function createIssue(id: string, repoId: number) {
+    const { github_unassigned: left, github_unparented: loose, ...t } = await api<Task & { github_unassigned: string[]; github_unparented: boolean }>(`/api/boards/tasks/${id}/github-issue?repo_id=${repoId}`, { method: 'POST' })
     upsertTaskInBoards(qc, t)
     if (left.length) toast(translate('github.peopleNotSent', { names: left.map(nameOf).join(', ') }), { duration: 8000 })
     if (loose) toast(translate('github.hierarchyNotSent'), { duration: 8000 })

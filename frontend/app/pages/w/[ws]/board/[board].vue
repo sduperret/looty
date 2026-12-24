@@ -344,7 +344,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
         <TaskStatusPicker v-if="picker === 'status'" v-model="pStatus" v-model:open="pickerOpen" :board="board" :virtual-rect="ctxPos" />
         <TaskPriorityPicker v-if="picker === 'priority'" v-model="pPriority" v-model:open="pickerOpen" :virtual-rect="ctxPos" />
         <TaskAssigneePicker v-if="picker === 'assignee'" v-model="pAssignees" v-model:open="pickerOpen" :virtual-rect="ctxPos" />
-        <TaskLabelPicker v-if="picker === 'label'" v-model="pLabels" v-model:open="pickerOpen" :labels="board.labels" :github="ctxLive?.github ? board.github : null" :can-create="canWrite" :virtual-rect="ctxPos" @create="pCreateLabel" />
+        <TaskLabelPicker v-if="picker === 'label'" v-model="pLabels" v-model:open="pickerOpen" :labels="board.labels" :github="board.github?.find((g) => g.repo === ctxLive?.github?.repo)" :can-create="canWrite" :virtual-rect="ctxPos" @create="pCreateLabel" />
         <TaskDatePicker v-if="picker === 'due'" v-model="pDue" v-model:open="pickerOpen" :virtual-rect="ctxPos" />
         <TaskParentPicker v-if="picker === 'parent' && ctxLive" v-model="pParent" v-model:open="pickerOpen" :board="board" :task="ctxLive" :virtual-rect="ctxPos" />
       </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, ExternalLink, RefreshCw, TriangleAlert, Unplug } from 'lucide-vue-next'
+import { ChevronDown, ExternalLink, Plus, RefreshCw, TriangleAlert, Unplug } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board, BoardGithub } from '~/types'
 import { api, errorMessage } from '~/composables/api'
@@ -12,7 +12,7 @@ import { confirmDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
 
 const props = defineProps<{ board: Board }>()
-interface Status { available: boolean; install_url: string | null; account: GithubAccount | null; link: BoardGithub | null }
+interface Status { available: boolean; install_url: string | null; account: GithubAccount | null; links: BoardGithub[] }
 const { t, relativeTime } = useI18n()
 const { wsId } = useWorkspace()
 const { user } = useAuth()
@@ -27,6 +27,10 @@ const columnName = (id: string) => props.board.columns.find((c) => c.id === id)?
 
 const doneDefault = props.board.columns.some((c) => c.id === props.board.automations?.on_complete_move_to) ? props.board.automations!.on_complete_move_to! : ''
 const form = reactive({ repo: '', label: '', open: props.board.columns.find((c) => c.id !== doneDefault)?.id ?? '', done: doneDefault })
+const adding = ref(false)
+const linked = computed(() => data.value?.links ?? [])
+/** Choisie avec le premier dépôt, commune à tous. */
+const fixedDone = computed(() => !!linked.value.length && !!doneDefault)
 const repoOk = ref(false)
 const valid = computed(() => repoOk.value && !!form.open && !!form.done && form.open !== form.done)
 
@@ -39,11 +43,15 @@ async function run(fn: () => Promise<unknown>) {
     qc.invalidateQueries({ queryKey: boardKey(props.board.id) })
   }
 }
-const save = () => run(() => api(base.value, { method: 'PUT', body: { repo: form.repo, label: form.label.trim() || null, open_column_id: form.open, done_column_id: form.done } }))
+const save = () => run(async () => {
+  await api(base.value, { method: 'PUT', body: { repo: form.repo, label: form.label.trim() || null, open_column_id: form.open, done_column_id: fixedDone.value ? null : form.done } })
+  adding.value = false
+  Object.assign(form, { repo: '', label: '' })
+})
 const sync = () => run(async () => { await api(`${base.value}/sync`, { method: 'POST' }); toast.success(t('github.synced')) })
-async function unlink() {
-  if (!(await confirmDialog({ title: t('github.unlinkTitle'), message: t('github.unlinkMessage'), confirmLabel: t('github.unlink'), danger: true }))) return
-  await run(() => api(base.value, { method: 'DELETE' }))
+async function unlink(l: BoardGithub) {
+  if (!(await confirmDialog({ title: t('github.unlinkTitle', { repo: l.repo }), message: t('github.unlinkMessage'), confirmLabel: t('github.unlink'), danger: true }))) return
+  await run(() => api(`${base.value}/${l.repo_id}`, { method: 'DELETE' }))
 }
 const connecting = ref(false)
 async function connect() {
@@ -57,16 +65,21 @@ async function connect() {
     <p v-if="isError" class="text">{{ t('errors.generic') }}</p>
     <UiSpinner v-else-if="!data" />
 
-    <template v-else-if="data.link">
-      <div class="linked">
-        <a class="repo" :href="`https://github.com/${data.link.repo}`" target="_blank" rel="noopener">{{ data.link.repo }} <ExternalLink :size="13" aria-hidden="true" /></a>
-        <p v-if="data.link.label" class="text">{{ t('github.onlyLabel', { label: data.link.label }) }}</p>
-        <p v-if="data.link.last_error" class="text bad" role="status"><TriangleAlert :size="14" aria-hidden="true" /> {{ errorMessage({ code: data.link.last_error }) }}</p>
-        <p v-else class="text" role="status">{{ data.link.imported && data.link.last_sync_at ? t('github.syncedAt', { time: relativeTime(data.link.last_sync_at) }) : t('github.importing') }}</p>
-      </div>
+    <template v-else-if="linked.length && !adding">
+      <ul class="repos">
+        <li v-for="l in linked" :key="l.repo_id" class="linked">
+          <div class="info">
+            <a class="repo" :href="`https://github.com/${l.repo}`" target="_blank" rel="noopener"><span class="truncate">{{ l.repo }}</span> <ExternalLink :size="13" aria-hidden="true" /></a>
+            <p v-if="l.label" class="text">{{ t('github.onlyLabel', { label: l.label }) }}</p>
+            <p v-if="l.last_error" class="text bad" role="status"><TriangleAlert :size="14" aria-hidden="true" /> {{ errorMessage({ code: l.last_error }) }}</p>
+            <p v-else class="text" role="status">{{ l.imported && l.last_sync_at ? t('github.syncedAt', { time: relativeTime(l.last_sync_at) }) : t('github.importing') }}</p>
+          </div>
+          <UiButton size="sm" variant="ghost" :icon="Unplug" :disabled="busy" :aria-label="`${t('github.unlink')} ${l.repo}`" @click="unlink(l)">{{ t('github.unlink') }}</UiButton>
+        </li>
+      </ul>
       <p class="text">{{ t('github.rules') }}</p>
       <div class="actions">
-        <UiButton variant="ghost" :icon="Unplug" :disabled="busy" @click="unlink">{{ t('github.unlink') }}</UiButton>
+        <UiButton variant="ghost" :icon="Plus" :disabled="busy" @click="adding = true">{{ t('github.addRepo') }}</UiButton>
         <UiButton :icon="RefreshCw" :loading="busy" @click="sync">{{ t('github.sync') }}</UiButton>
       </div>
     </template>
@@ -83,7 +96,7 @@ async function connect() {
 
     <template v-else>
       <p class="text">{{ t('github.intro') }}</p>
-      <BoardGithubRepoPicker v-model:repo="form.repo" v-model:label="form.label" v-model:valid="repoOk" :install-url="data.install_url!" reopen="settings" />
+      <BoardGithubRepoPicker v-model:repo="form.repo" v-model:label="form.label" v-model:valid="repoOk" :exclude="linked.map((l) => l.repo)" :install-url="data.install_url!" reopen="settings" />
       <div class="cols">
         <div class="field">
           <label class="field-label">{{ t('github.openColumn') }}</label>
@@ -91,7 +104,7 @@ async function connect() {
             <button class="select" :aria-label="t('github.openColumn')"><span class="truncate">{{ columnName(form.open) }}</span><ChevronDown :size="14" class="select-ic" /></button>
           </UiCombobox>
         </div>
-        <div class="field">
+        <div v-if="!fixedDone" class="field">
           <label class="field-label">{{ t('github.doneColumn') }}</label>
           <UiCombobox v-model="form.done" :items="columnItems" :width="230">
             <button class="select" :aria-label="t('github.doneColumn')"><span class="truncate" :class="{ faint: !form.done }">{{ columnName(form.done) }}</span><ChevronDown :size="14" class="select-ic" /></button>
@@ -99,7 +112,10 @@ async function connect() {
         </div>
       </div>
       <p class="text">{{ t('github.rules') }}</p>
-      <div class="actions"><UiButton variant="primary" :loading="busy" :disabled="!valid" @click="save">{{ t('github.linkBoard') }}</UiButton></div>
+      <div class="actions">
+        <UiButton v-if="linked.length" variant="ghost" :disabled="busy" @click="adding = false">{{ t('common.cancel') }}</UiButton>
+        <UiButton variant="primary" :loading="busy" :disabled="!valid" @click="save">{{ t(linked.length ? 'github.addRepo' : 'github.linkBoard') }}</UiButton>
+      </div>
     </template>
   </div>
 </template>
@@ -107,8 +123,11 @@ async function connect() {
 <style scoped>
 .gh { margin-top: 16px; display: flex; flex-direction: column; gap: 16px; }
 .text { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); line-height: 1.5; }
-.linked { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-card); }
-.repo { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-weight: 600; color: var(--text); }
+.repos { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-card); }
+.linked { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+.linked + .linked { border-top: 1px solid var(--border); }
+.info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.repo { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; font-weight: 600; color: var(--text); }
 .repo:hover { text-decoration: underline; }
 .bad { color: var(--red); }
 .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }

@@ -207,22 +207,24 @@ async function moveToBoard(dest: { id: string; name: string }) {
   toast.success(t('task.movedToBoard', { name: dest.name }), { action: { label: t('common.open'), run: () => navigateTo(links.task(wsId.value, dest.id, id)) } })
 }
 
+const linkedRepo = computed(() => props.board.github?.find((g) => g.repo === task.value?.github?.repo))
+const issueRepos = computed(() => (props.board.github ?? []).filter((g) => g.imported))
 const parentIssue = computed(() => `https://github.com/${task.value?.github?.parent?.replace('#', '/issues/')}`)
 const canCreateIssue = computed(() => {
   const tk = task.value
-  return !!tk && props.canWrite && !!props.board.github?.imported && !tk.github && !tk.private_to && !tk.is_per_person && !tk.repeat && !tk.is_completed
+  return !!tk && props.canWrite && !!issueRepos.value.length && !tk.github && !tk.private_to && !tk.is_per_person && !tk.repeat && !tk.is_completed
 })
 const creatingIssue = ref(false)
-async function createIssue() {
+async function createIssue(repoId: number) {
   const id = props.taskId
-  const { repo, private: hidden } = props.board.github!
+  const { repo, private: hidden } = issueRepos.value.find((g) => g.repo_id === repoId)!
   if (!(await confirmDialog({ title: t('github.createIssueTitle', { repo }), message: `${t('github.createIssueMessage')}${hidden ? '' : ` ${t('github.publicRepo')}`}`, confirmLabel: t('github.createIssue') }))) return
   creatingIssue.value = true
   try {
     // Le texte ne se modifie plus dans Looty ensuite : la frappe en cours doit partir avec l'issue.
     await saveTitle()
     await saveDescription()
-    const made = await actions.createIssue(id)
+    const made = await actions.createIssue(id, repoId)
     toast.success(t('github.issueCreated', { number: made.github!.number }))
   } catch { /* `api` a déjà affiché l'erreur */ } finally { creatingIssue.value = false }
 }
@@ -230,8 +232,8 @@ async function createIssue() {
 const parentModel = computed({ get: () => task.value?.parent_id ?? '', set: (id: string) => { if (task.value && id !== (task.value.parent_id ?? '')) actions.setParent(task.value.id, id || null) } })
 async function createSubtask(name: string, asIssue: boolean) {
   const made = await actions.createSubtask(props.taskId, name)
-  if (!asIssue) return
-  const t2 = await actions.createIssue(made.id)
+  if (!asIssue || !linkedRepo.value) return
+  const t2 = await actions.createIssue(made.id, linkedRepo.value.repo_id)
   toast.success(t('github.issueCreated', { number: t2.github!.number }))
 }
 
@@ -317,7 +319,7 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
           <TaskSubtasks
             :root="task.id"
             :children="children"
-            :github="task.github && board.github?.imported ? board.github : null"
+            :github="linkedRepo?.imported ? linkedRepo : null"
             :can-write="canWrite"
             :can-validate="canValidate"
             @create="createSubtask"
@@ -341,7 +343,10 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
           </div>
           <div v-else-if="canCreateIssue" class="prop">
             <span class="prop-label">GitHub</span>
-            <button type="button" class="prop-val" :disabled="creatingIssue" :aria-busy="creatingIssue" @click="createIssue"><UiSpinner v-if="creatingIssue" :size="14" /><CircleDot v-else :size="14" class="faint" /> {{ t('github.createIssue') }}</button>
+            <button v-if="issueRepos.length === 1" type="button" class="prop-val" :disabled="creatingIssue" :aria-busy="creatingIssue" @click="createIssue(issueRepos[0]!.repo_id)"><UiSpinner v-if="creatingIssue" :size="14" /><CircleDot v-else :size="14" class="faint" /> {{ t('github.createIssue') }}</button>
+            <UiCombobox v-else :model-value="null" :items="issueRepos.map((g) => ({ value: g.repo_id, label: g.repo, hint: g.private ? t('github.private') : undefined }))" :placeholder="t('github.chooseRepo')" :width="300" @update:model-value="createIssue($event as number)">
+              <button type="button" class="prop-val" :disabled="creatingIssue" :aria-busy="creatingIssue"><UiSpinner v-if="creatingIssue" :size="14" /><CircleDot v-else :size="14" class="faint" /> {{ t('github.createIssue') }}</button>
+            </UiCombobox>
           </div>
           <div class="prop">
             <span class="prop-label">{{ t('task.status') }}</span>
@@ -376,7 +381,7 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
           </div>
           <div class="prop">
             <span class="prop-label">{{ t('task.labels') }}</span>
-            <TaskLabelPicker v-model="labelModel" :labels="board.labels" :github="task.github ? board.github : null" :can-create="canWrite" @create="createLabel">
+            <TaskLabelPicker v-model="labelModel" :labels="board.labels" :github="linkedRepo" :can-create="canWrite" @create="createLabel">
               <button class="prop-val wrap" :disabled="!canWrite">
                 <template v-if="task.labels.length">
                   <span v-for="l in task.labels" :key="l.id" class="lbl"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>

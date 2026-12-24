@@ -295,7 +295,7 @@ pub fn admin_routes() -> Router<AppState> {
 async fn admin_status(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     require_super_admin(&user)?;
     let app = app(&state.pool).await?;
-    let (accounts, boards): (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM github_accounts), (SELECT count(*) FROM github_boards)").fetch_one(&state.pool).await?;
+    let (accounts, boards): (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM github_accounts), (SELECT count(DISTINCT board_id) FROM github_boards)").fetch_one(&state.pool).await?;
     Ok(Json(json!({
         "app": app.map(|a| json!({
             "name": a.name, "html_url": a.html_url, "owner": a.owner_login,
@@ -393,7 +393,7 @@ async fn save_app(pool: &PgPool, v: &Value) -> ApiResult<()> {
 
 async fn forget_app(State(state): State<AppState>, user: AuthUser) -> ApiResult<StatusCode> {
     require_super_admin(&user)?;
-    let boards: Vec<(Uuid, Uuid)> = sqlx::query_as("SELECT g.board_id, b.workspace_id FROM github_boards g JOIN boards b ON b.id = g.board_id").fetch_all(&state.pool).await?;
+    let boards: Vec<(Uuid, Uuid)> = sqlx::query_as("SELECT DISTINCT g.board_id, b.workspace_id FROM github_boards g JOIN boards b ON b.id = g.board_id").fetch_all(&state.pool).await?;
     let mut tx = state.pool.begin().await?;
     for table in ["github_boards", "github_accounts", "github_app"] {
         sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}"))).execute(&mut *tx).await?;

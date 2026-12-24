@@ -6,7 +6,7 @@ import { api, errorMessage } from '~/composables/api'
 import { installLink, type GithubReturn } from '~/composables/useGithub'
 import { useI18n } from '~/composables/useI18n'
 
-const props = defineProps<{ installUrl: string; reopen: GithubReturn }>()
+const props = defineProps<{ installUrl: string; reopen: GithubReturn; exclude?: string[] }>()
 const repo = defineModel<string>('repo', { default: '' })
 const label = defineModel<string>('label', { default: '' })
 const valid = defineModel<boolean>('valid', { default: false })
@@ -19,7 +19,7 @@ const repos = useQuery({
   refetchOnWindowFocus: true,
   retry: false,
 })
-const items = computed(() => (repos.data.value ?? []).map((r) => ({ value: r.repo, label: r.repo, hint: !r.issues ? t('github.issuesOff') : r.private ? t('github.private') : undefined })))
+const items = computed(() => (repos.data.value ?? []).filter((r) => !props.exclude?.includes(r.repo)).map((r) => ({ value: r.repo, label: r.repo, hint: !r.issues ? t('github.issuesOff') : r.private ? t('github.private') : undefined })))
 const chosen = computed(() => repos.data.value?.find((r) => r.repo === repo.value))
 watch(() => !!chosen.value?.issues, (v) => { valid.value = v }, { immediate: true })
 
