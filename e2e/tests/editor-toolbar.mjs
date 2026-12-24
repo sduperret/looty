@@ -63,7 +63,7 @@ await p.waitForTimeout(800) // pas de fusion avec l'étape suivante dans l'histo
 ok('tableau inséré', (await editor.locator('table').count()) === 1)
 const cellsBefore = await editor.locator('table tr').count()
 await btn('table-actions').click()
-await p.getByRole('menuitem', { name: /^(Row below|Ligne dessous)$/ }).click()
+await p.getByRole('menuitem', { name: /^(Row below|Ligne en dessous)$/ }).click()
 await p.waitForTimeout(800)
 ok('tableau : ligne ajoutée', (await editor.locator('table tr').count()) === cellsBefore + 1)
 
@@ -145,11 +145,16 @@ ok('personnaliser : le bouton barré est présent', (await btn('strike').count()
 await dlg.locator('[data-tool-toggle="strike"]').uncheck()
 await p.waitForTimeout(500)
 ok('personnaliser : outil masqué immédiatement', (await btn('strike').count()) === 0)
+// Réponses lentes : des réglages changés coup sur coup ne doivent pas s'effacer l'un l'autre.
+const slow = async (r) => { await new Promise((done) => setTimeout(done, 400)); await r.continue() }
+await p.route('**/api/user/prefs', slow)
 await dlg.locator('[data-up="marks"]').click()
+await p.waitForTimeout(300)
 await dlg.locator('[data-opt="reduce"]').click()
 await dlg.locator('[data-opt="translucent"]').click()
 await dlg.locator('[data-opt="animate"]').click() // désactivée : transitions instantanées pour le test
-await p.waitForTimeout(600)
+await p.waitForTimeout(2500)
+await p.unroute('**/api/user/prefs', slow)
 const cfg = (await api(p, '/api/user/prefs')).editorToolbarCfg
 ok('personnaliser : enregistré sur le compte', cfg?.hidden?.includes('strike') && cfg.reduce === true && cfg.translucent === true && cfg.position === 'bottom', JSON.stringify(cfg))
 ok('personnaliser : groupe monté', Array.isArray(cfg?.order) && cfg.order.indexOf('marks') < cfg.order.indexOf('block'))
