@@ -8,7 +8,7 @@ Un tableau peut suivre un **dépôt GitHub** : ses issues ouvertes deviennent de
 
 | Se modifie sur GitHub | Suit dans les deux sens | Reste dans Looty |
 |---|---|---|
-| Titre, description | Ouverte ou fermée, étiquettes du dépôt, personnes assignées | Colonne, dates, priorité, commentaires |
+| Description | Titre, ouverte ou fermée, étiquettes du dépôt, personnes assignées, issue parente | Colonne, dates, priorité, commentaires |
 
 Les pull requests ne sont pas importées.
 
@@ -25,7 +25,7 @@ Looty ne demande accès qu’aux issues, jamais au code.
 
 GitHub annonce les changements à `https://votre-adresse/api/github/webhook`. Si un proxy filtre l’accès à Looty, laissez passer cette adresse. Sans elle, Looty relève les changements toutes les cinq minutes. *Administration > Diagnostic* signale un problème avec l’application ou avec ces messages.
 
-Pour une application créée avant que Looty ne ramène les personnes après l’installation, ajoutez `https://votre-adresse/api/github/installed` comme *Setup URL* dans les réglages de l’application sur GitHub, et cochez *Redirect on update*.
+Pour une application créée avant que Looty ne ramène les personnes après l’installation, ajoutez `https://votre-adresse/api/github/installed` comme *Setup URL* dans les réglages de l’application sur GitHub, et cochez *Redirect on update*. Pour une application créée avant le suivi des sous-issues, cochez l’événement *Sub issues* dans *Permissions & events* : sans lui, ces changements arrivent avec le relevé suivant, toutes les heures.
 
 ## Créer ou relier un tableau (administrateur de l’espace)
 
@@ -42,9 +42,21 @@ Délier un tableau garde ses tâches, qui deviennent ordinaires.
 
 Ajouter une tâche à un tableau relié n’envoie rien sur GitHub. Pour en publier une, ouvrez-la et choisissez *Créer l’issue*, ou activez *Issue GitHub* en créant la tâche. Il faut pouvoir modifier les tableaux et avoir connecté son compte GitHub.
 
-L’issue reçoit le titre, la description, les étiquettes du dépôt et les personnes assignées. Les images et les commentaires restent dans Looty. Le titre et la description se modifient ensuite sur GitHub. Si le dépôt est public, tout le monde peut lire l’issue et voir le compte GitHub des personnes assignées.
+L’issue reçoit le titre, la description, les étiquettes du dépôt et les personnes assignées. Les images et les commentaires restent dans Looty. La description se modifie ensuite sur GitHub. Si le dépôt est public, tout le monde peut lire l’issue et voir le compte GitHub des personnes assignées.
 
-Une sous-tâche, ou une tâche personnelle, répétée, validée par personne ou déjà terminée, ne peut pas devenir une issue.
+Une tâche personnelle, répétée, validée par personne ou déjà terminée ne peut pas devenir une issue.
+
+## Renommer une issue
+
+Changez le titre de la tâche : l’issue est renommée à votre nom. Si GitHub refuse, la tâche garde son titre.
+
+## Sous-issues
+
+Les sous-issues de GitHub se rangent sous leur parente dans le tableau, à tous les niveaux. Elles gardent leur propre carte et leur propre colonne, avec le nom de la parente au-dessus du titre.
+
+Changez la *Tâche parente* d’une tâche liée : l’issue suit sur GitHub, à votre nom. Les sous-tâches ajoutées dans Looty y restent, sauf si vous activez *Issue GitHub* à côté du nouveau titre ou choisissez *Créer l’issue* plus tard. La nouvelle issue se range alors sous celle de la tâche parente.
+
+Une issue parente absente du tableau est indiquée par un lien. Déplacer ou supprimer une tâche laisse en place les issues rangées dessous.
 
 ## Étiquettes et personnes
 

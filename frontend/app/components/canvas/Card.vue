@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { CheckCircle2, Circle, CalendarDays, Kanban, FileText, Sigma, Globe, NotebookText, PenTool, MapPin, AlertCircle } from 'lucide-vue-next'
+import { hasOwnCard } from '~/utils/taskTree'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board, Page, Task } from '~/types'
 import type { EventDetail } from '~/composables/useCalendar'
@@ -68,7 +69,7 @@ const excerpt = computed(() => {
 })
 const boardName = (bid?: string) => boards.data.value?.find((b) => b.id === bid)?.name ?? ''
 const columnName = computed(() => taskBoard.data.value?.columns.find((c) => c.id === task.data.value?.task.column_id)?.name)
-const counts = computed(() => (board.data.value?.columns ?? []).map((c) => ({ name: c.name, n: c.tasks.filter((x) => !x.parent_id).length })))
+const counts = computed(() => (board.data.value?.columns ?? []).map((c) => ({ name: c.name, n: c.tasks.filter(hasOwnCard).length })))
 const total = computed(() => counts.value.reduce((s, c) => s + c.n, 0) || 1)
 const projectIcon = computed(() => (project.data.value?.project.kind === 'site' ? Globe : project.data.value?.project.kind === 'notebook' ? NotebookText : Sigma))
 const eventWhen = computed(() => {

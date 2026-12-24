@@ -11,6 +11,7 @@ use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{PgConnection, PgPool};
+use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use uuid::Uuid;
@@ -23,6 +24,7 @@ use crate::state::AppState;
 const PER_PAGE: usize = 100;
 const MAX_PAGES: usize = 50;
 const MAX_LABEL_PAGES: usize = 5;
+const MAX_EVENT_PAGES: usize = 5;
 const MAX_ASSIGNEES: i64 = 10;
 const MAX_TITLE: usize = 255;
 const MAX_BODY: usize = 65_536;
@@ -36,9 +38,11 @@ pub struct IssueRef {
     pub url: String,
     pub repo: String,
     pub state_by: Option<String>,
+    /// Issue parente sur GitHub, « propriétaire/dépôt#numéro », même absente du tableau.
+    pub parent: Option<String>,
 }
 
-const ISSUE_REF: &str = "SELECT i.task_id, i.number, i.url, b.repo, i.state_by FROM github_issues i JOIN github_boards b ON b.board_id = i.board_id";
+const ISSUE_REF: &str = "SELECT i.task_id, i.number, i.url, b.repo, i.state_by, i.parent FROM github_issues i JOIN github_boards b ON b.board_id = i.board_id";
 
 pub(crate) async fn issue_of(pool: &PgPool, task_id: Uuid) -> ApiResult<Option<IssueRef>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!("{ISSUE_REF} WHERE i.task_id = $1"))).bind(task_id).fetch_optional(pool).await?)
@@ -46,6 +50,17 @@ pub(crate) async fn issue_of(pool: &PgPool, task_id: Uuid) -> ApiResult<Option<I
 
 pub(crate) async fn issues_of_board(pool: &PgPool, board_id: Uuid) -> ApiResult<Vec<IssueRef>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!("{ISSUE_REF} WHERE i.board_id = $1 AND i.task_id IS NOT NULL"))).bind(board_id).fetch_all(pool).await?)
+}
+
+/// La tâche ou l'une de ses sous-tâches suit une issue.
+pub(crate) async fn has_issue_below(pool: &PgPool, task_id: Uuid) -> ApiResult<bool> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE sub AS (SELECT id FROM tasks WHERE id = $1 UNION SELECT t.id FROM tasks t JOIN sub ON t.parent_id = sub.id)
+         SELECT EXISTS(SELECT 1 FROM github_issues g JOIN sub ON sub.id = g.task_id)",
+    )
+    .bind(task_id)
+    .fetch_one(pool)
+    .await?)
 }
 
 #[derive(Serialize, sqlx::FromRow, Clone)]
@@ -71,21 +86,8 @@ pub(crate) async fn board_link(pool: &PgPool, board_id: Uuid) -> ApiResult<Optio
 /// Ferme ou rouvre l'issue de la tâche, au nom de `user`. À appeler **avant** de changer la tâche : si GitHub
 /// refuse, la tâche ne bouge pas. Sans effet pour une tâche sans issue.
 pub(crate) async fn push_state(state: &AppState, user: Uuid, task_id: Uuid, done: bool) -> ApiResult<()> {
-    let Some(issue) = issue_of(&state.pool, task_id).await? else { return Ok(()) };
-    let token = github::user_token(&state.pool, user).await?;
     let want = if done { "closed" } else { "open" };
-    let body = json!({ "state": want, "state_reason": if done { "completed" } else { "reopened" } });
-    let req = github::http().patch(format!("{}/repos/{}/issues/{}", github::api_base(), issue.repo, issue.number)).bearer_auth(&token).json(&body);
-    let v = match github::send(req).await {
-        Ok((v, _)) => v,
-        Err(GhError::Unauthorized) => {
-            github::mark_broken(&state.pool, user, &token).await;
-            return Err(ApiError::bad_request("github_reconnect"));
-        }
-        // « Introuvable » : issue supprimée, ou personne sans accès au dépôt.
-        Err(GhError::NotFound) => return if detach_if_gone(state, task_id).await? { Ok(()) } else { Err(GhError::Forbidden.into()) },
-        Err(e) => return Err(e.into()),
-    };
+    let Some(v) = edit_issue(state, user, task_id, json!({ "state": want, "state_reason": if done { "completed" } else { "reopened" } })).await? else { return Ok(()) };
     if v["state"] != want {
         return Err(GhError::Forbidden.into());
     }
@@ -94,13 +96,48 @@ pub(crate) async fn push_state(state: &AppState, user: Uuid, task_id: Uuid, done
     Ok(())
 }
 
+/// Renomme l'issue de la tâche, au nom de `user`, puis la tâche. Si GitHub refuse, la tâche garde son titre.
+pub(crate) async fn push_title(state: &AppState, user: Uuid, task_id: Uuid, title: &str) -> ApiResult<()> {
+    let pool = &state.pool;
+    let Some(board) = sqlx::query_scalar::<_, Uuid>("SELECT board_id FROM github_issues WHERE task_id = $1").bind(task_id).fetch_optional(pool).await? else { return Ok(()) };
+    // Sinon, une lecture commencée avant l'envoi remettrait l'ancien titre.
+    let lock = lock_of(board);
+    let _one = tokio::time::timeout(LOCK_WAIT, lock.lock()).await.map_err(|_| ApiError::bad_request("github_importing"))?;
+    let (old, seen): (String, String) = sqlx::query_as("SELECT t.title, i.content_hash FROM tasks t JOIN github_issues i ON i.task_id = t.id WHERE t.id = $1").bind(task_id).fetch_optional(pool).await?.ok_or(ApiError::NotFound)?;
+    let Some(mut issue) = edit_issue(state, user, task_id, json!({ "title": title })).await? else { return Ok(()) };
+    let (now, hash) = title_and_hash(&issue, 0);
+    if now != title {
+        return Err(GhError::Forbidden.into());
+    }
+    sqlx::query("UPDATE tasks SET title = $2, updated_at = NOW() WHERE id = $1").bind(task_id).bind(title).execute(pool).await?;
+    // Une description changée entre-temps sur GitHub reste à reprendre.
+    issue["title"] = json!(old);
+    if title_and_hash(&issue, 0).1 == seen {
+        sqlx::query("UPDATE github_issues SET content_hash = $2 WHERE task_id = $1").bind(task_id).bind(hash).execute(pool).await?;
+    }
+    Ok(())
+}
+
+/// L'issue modifiée, ou `None` si la tâche n'en suit pas ou plus.
+async fn edit_issue(state: &AppState, user: Uuid, task_id: Uuid, body: Value) -> ApiResult<Option<Value>> {
+    let Some(issue) = issue_of(&state.pool, task_id).await? else { return Ok(None) };
+    let token = github::user_token(&state.pool, user).await?;
+    let req = github::http().patch(format!("{}/repos/{}/issues/{}", github::api_base(), issue.repo, issue.number)).bearer_auth(&token).json(&body);
+    match github::send(req).await {
+        // « Introuvable » : issue supprimée, ou personne sans accès au dépôt.
+        Err(GhError::NotFound) => if detach_if_gone(state, task_id).await? { Ok(None) } else { Err(GhError::Forbidden.into()) },
+        r => Ok(Some(as_user(state, user, &token, r).await?.0)),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Change {
     Label(Uuid),
     Assignee(Uuid),
+    Parent,
 }
 
-/// Reporte sur l'issue, au nom de `user`, une étiquette ou une personne qui vient de changer sur la tâche. À appeler
+/// Reporte sur l'issue, au nom de `user`, une étiquette, une personne ou la tâche parente qui vient de changer sur la tâche. À appeler
 /// **après** le changement : il reste dans Looty même si GitHub refuse, et la raison est rendue.
 pub(crate) async fn push_change(state: &AppState, user: Uuid, task: Uuid, change: Change) -> Option<String> {
     let state = state.clone();
@@ -126,13 +163,13 @@ async fn change_issue(state: &AppState, user: Uuid, task: Uuid, change: Change) 
             }
             name
         }
-        Change::Assignee(_) => None,
+        Change::Assignee(_) | Change::Parent => None,
     };
     // Sinon, une lecture commencée avant l'envoi annulerait le changement dans Looty.
     let lock = lock_of(board);
     let _one = tokio::time::timeout(LOCK_WAIT, lock.lock()).await.map_err(|_| ApiError::bad_request("github_importing"))?;
     let Some(link) = load_link(pool, board).await? else { return Ok(()) };
-    let Some((number, labels, assignees)) = sqlx::query_as::<_, (i64, Vec<String>, Option<Vec<i64>>)>("SELECT number, labels, assignees FROM github_issues WHERE task_id = $1").bind(task).fetch_optional(pool).await? else { return Ok(()) };
+    let Some((number, labels, assignees, parent)) = sqlx::query_as::<_, (i64, Vec<String>, Option<Vec<i64>>, Option<String>)>("SELECT number, labels, assignees, parent FROM github_issues WHERE task_id = $1").bind(task).fetch_optional(pool).await? else { return Ok(()) };
     let refused = |e: ApiError, gone: bool| if gone { Ok(()) } else { Err(e) };
     match change {
         Change::Label(id) => {
@@ -166,6 +203,29 @@ async fn change_issue(state: &AppState, user: Uuid, task: Uuid, change: Change) 
                 Err(e) => return as_user(state, user, &token, Err(e)).await,
             }
             sqlx::query("UPDATE github_issues SET assignees = CASE WHEN $3 THEN array_append(array_remove(assignees, $2), $2) ELSE array_remove(assignees, $2) END WHERE task_id = $1 AND assignees IS NOT NULL").bind(task).bind(id).bind(want).execute(pool).await?;
+        }
+        Change::Parent => {
+            let above: Option<Uuid> = sqlx::query_scalar("SELECT parent_id FROM tasks WHERE id = $1").bind(task).fetch_one(pool).await?;
+            let want = match above {
+                Some(p) => issue_of(pool, p).await?.map(|i| format!("{}#{}", i.repo, i.number)),
+                None => None,
+            };
+            // Une issue parente absente du tableau ne s'est jamais vue dans Looty : on n'y touche pas.
+            let hidden = match &parent {
+                Some(p) => task_of(pool, board, p).await?.is_none(),
+                None => true,
+            };
+            if same_issue(want.as_deref(), parent.as_deref()) || (want.is_none() && hidden) {
+                return Ok(());
+            }
+            let token = github::user_token(pool, user).await?;
+            match put_parent(&link.repo, number, &token, want.as_deref()).await {
+                Ok(()) => {}
+                Err(GhError::NotFound) => return refused(GhError::Forbidden.into(), detach_if_gone(state, task).await?),
+                Err(GhError::Other(422)) => return Err(ApiError::bad_request("github_parent_refused")),
+                Err(e) => return as_user(state, user, &token, Err(e)).await,
+            }
+            save_parent(pool, task, want.as_deref()).await?;
         }
     }
     Ok(())
@@ -204,6 +264,61 @@ async fn put_assignee(link: &Link, number: i64, token: &str, id: i64, login: &st
     }
 }
 
+/// Issue parente, « propriétaire/dépôt#numéro » ; `None` si la réponse n'en dit rien. Sans parente, GitHub omet le champ.
+fn parent_of(issue: &Value) -> Option<Option<String>> {
+    match issue["parent_issue_url"].as_str() {
+        Some(url) => {
+            let (repo, number) = url.split_once("/repos/")?.1.split_once("/issues/")?;
+            Some(Some(format!("{repo}#{number}")))
+        }
+        None => issue.get("sub_issues_summary").map(|_| None),
+    }
+}
+
+fn same_issue(a: Option<&str>, b: Option<&str>) -> bool {
+    a.map(str::to_lowercase) == b.map(str::to_lowercase)
+}
+
+async fn task_of(pool: &PgPool, board: Uuid, issue: &str) -> ApiResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT t.id FROM github_issues i JOIN github_boards b ON b.board_id = i.board_id JOIN tasks t ON t.id = i.task_id
+         WHERE i.board_id = $1 AND lower(b.repo || '#' || i.number) = lower($2)",
+    )
+    .bind(board)
+    .bind(issue)
+    .fetch_optional(pool)
+    .await?)
+}
+
+async fn save_parent(pool: &PgPool, task: Uuid, parent: Option<&str>) -> ApiResult<()> {
+    sqlx::query("UPDATE github_issues SET parent = $2 WHERE task_id = $1").bind(task).bind(parent).execute(pool).await?;
+    Ok(())
+}
+
+async fn put_parent(repo: &str, number: i64, token: &str, want: Option<&str>) -> Result<(), GhError> {
+    let issue = github::get_json(&format!("/repos/{repo}/issues/{number}"), token).await?;
+    // GitHub attend l'identifiant de la sous-issue, pas son numéro.
+    let id = issue["id"].as_i64().ok_or(GhError::Other(200))?;
+    let now = parent_of(&issue).flatten();
+    if same_issue(now.as_deref(), want) {
+        return Ok(());
+    }
+    let url = |parent: &str, path: &str| {
+        let (repo, number) = parent.split_once('#').unwrap_or_default();
+        format!("{}/repos/{repo}/issues/{number}/{path}", github::api_base())
+    };
+    let req = match (want, now) {
+        (Some(p), _) => github::http().post(url(p, "sub_issues")).json(&json!({ "sub_issue_id": id, "replace_parent": true })),
+        (None, Some(p)) => github::http().delete(url(&p, "sub_issue")).json(&json!({ "sub_issue_id": id })),
+        (None, None) => return Ok(()),
+    };
+    match github::send(req.bearer_auth(token)).await {
+        // L'issue elle-même vient d'être lue : c'est la parente qui manque ou se refuse.
+        Err(GhError::NotFound) => Err(GhError::Forbidden),
+        r => r.map(|_| ()),
+    }
+}
+
 fn assignee_ids(issue: &Value) -> Option<Vec<i64>> {
     Some(issue["assignees"].as_array()?.iter().filter_map(|a| a["id"].as_i64()).collect())
 }
@@ -214,6 +329,8 @@ pub struct Created {
     task: crate::board::TaskWithEnrichment,
     /// Personnes de la tâche que GitHub n'a pas assignées.
     github_unassigned: Vec<Uuid>,
+    /// GitHub n'a pas repris toute la hiérarchie de la tâche.
+    github_unparented: bool,
 }
 
 pub async fn create_issue(State(state): State<AppState>, user: AuthUser, Path(task): Path<Uuid>) -> ApiResult<Json<Created>> {
@@ -239,7 +356,7 @@ async fn issue_from_task(state: AppState, user: AuthUser, task: Uuid) -> ApiResu
         return Err(ApiError::Conflict("github_has_issue".into()));
     }
     let (title, description, ordinary): (String, Option<String>, bool) =
-        sqlx::query_as("SELECT title, description, private_to IS NULL AND parent_id IS NULL AND repeat IS NULL AND NOT is_per_person AND NOT is_completed FROM tasks WHERE id = $1")
+        sqlx::query_as("SELECT title, description, private_to IS NULL AND repeat IS NULL AND NOT is_per_person AND NOT is_completed FROM tasks WHERE id = $1")
             .bind(task)
             .fetch_one(pool)
             .await?;
@@ -296,9 +413,31 @@ async fn issue_from_task(state: AppState, user: AuthUser, task: Uuid) -> ApiResu
         }
     }
     sqlx::query("UPDATE github_issues SET assignees = $2 WHERE task_id = $1").bind(task).bind(&assigned).execute(pool).await?;
+    let github_unparented = !place_issue(pool, task, &token).await?;
     crate::board::log_activity(pool, task, user.id, "create_issue", None, Some(json!({ "number": number }))).await;
     crate::board::emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task).await;
-    Ok(Json(Created { task: crate::board::load_task_enriched(pool, task).await?, github_unassigned }))
+    Ok(Json(Created { task: crate::board::load_task_enriched(pool, task).await?, github_unassigned, github_unparented }))
+}
+
+/// Range une nouvelle issue sous celle de la tâche parente, et sous elle les issues de ses sous-tâches.
+async fn place_issue(pool: &PgPool, task: Uuid, token: &str) -> ApiResult<bool> {
+    let pairs: Vec<(Uuid, String, i64, String)> = sqlx::query_as(
+        "SELECT t.id, cb.repo, c.number, pb.repo || '#' || p.number FROM tasks t
+         JOIN github_issues c ON c.task_id = t.id JOIN github_boards cb ON cb.board_id = c.board_id
+         JOIN github_issues p ON p.task_id = t.parent_id JOIN github_boards pb ON pb.board_id = p.board_id
+         WHERE c.parent IS NULL AND (t.id = $1 OR t.parent_id = $1) ORDER BY t.id = $1 DESC, t.position",
+    )
+    .bind(task)
+    .fetch_all(pool)
+    .await?;
+    let mut all = true;
+    for (id, repo, number, parent) in pairs {
+        match put_parent(&repo, number, token, Some(&parent)).await {
+            Ok(()) => save_parent(pool, id, Some(&parent)).await?,
+            Err(_) => all = false,
+        }
+    }
+    Ok(all)
 }
 
 async fn detach_if_gone(state: &AppState, task_id: Uuid) -> ApiResult<bool> {
@@ -667,7 +806,33 @@ async fn pull(state: &AppState, link: &Link) -> ApiResult<()> {
             until = list.last().and_then(|i| i["updated_at"].as_str()).and_then(|s| s.parse().ok()).unwrap_or(until);
         }
     }
+    if let Some(since) = link.synced_until {
+        read_moved_issues(state, link, &token, since).await?;
+    }
     sqlx::query("UPDATE github_boards SET synced_until = $2 WHERE board_id = $1").bind(link.board_id).bind(until).execute(&state.pool).await?;
+    Ok(())
+}
+
+/// Changer la parente d'une issue ne change pas sa date de modification : seul le fil du dépôt le dit.
+async fn read_moved_issues(state: &AppState, link: &Link, token: &str, since: DateTime<Utc>) -> ApiResult<()> {
+    let mut moved = BTreeSet::new();
+    for page in 1..=MAX_EVENT_PAGES {
+        let v = github::get_json(&format!("/repos/{}/issues/events?per_page={PER_PAGE}&page={page}", link.repo), token).await?;
+        let list = v.as_array().cloned().unwrap_or_default();
+        let recent = |e: &&Value| e["created_at"].as_str().and_then(|s| s.parse::<DateTime<Utc>>().ok()).is_none_or(|t| t >= since);
+        let fresh: Vec<&Value> = list.iter().filter(recent).collect();
+        moved.extend(fresh.iter().filter(|e| matches!(e["event"].as_str(), Some("parent_issue_added" | "parent_issue_removed"))).filter_map(|e| e["issue"]["number"].as_i64()));
+        if fresh.len() < PER_PAGE {
+            break;
+        }
+    }
+    for number in moved {
+        match github::get_json(&format!("/repos/{}/issues/{number}", link.repo), token).await {
+            Ok(issue) => apply_issue(state, link, token, &issue, None, false).await?,
+            Err(GhError::NotFound) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
     Ok(())
 }
 
@@ -761,16 +926,18 @@ async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, 
     let html = crate::board::sanitize_rich_text(&stable_html(issue["body_html"].as_str().unwrap_or_default()));
     let description = Some(html.trim()).filter(|h| !h.is_empty());
 
-    let known: Option<(Option<Uuid>, String, Vec<String>, Option<Vec<i64>>)> =
-        sqlx::query_as("SELECT task_id, content_hash, labels, assignees FROM github_issues WHERE board_id = $1 AND number = $2").bind(link.board_id).bind(number).fetch_optional(pool).await?;
-    let (task_id, old_hash, old_labels, old_people) = match known {
-        Some((Some(t), h, l, a)) => (t, h, l, a),
+    let known: Option<(Option<Uuid>, String, Vec<String>, Option<Vec<i64>>, Option<String>)> =
+        sqlx::query_as("SELECT task_id, content_hash, labels, assignees, parent FROM github_issues WHERE board_id = $1 AND number = $2").bind(link.board_id).bind(number).fetch_optional(pool).await?;
+    let (task_id, old_hash, old_labels, old_people, old_parent) = match known {
+        Some((Some(t), h, l, a, p)) => (t, h, l, a, p),
         Some((None, ..)) => return Ok(()),
         None if closed || !has_label(issue, link.label.as_deref()) => return Ok(()),
         None => {
             let task = create_task(state, link, number, url, &title, description, &hash).await?;
             sync_labels(state, link, task, issue, &[], first).await?;
             sync_assignees(state, link, task, issue, Some(Vec::new()), event, first).await?;
+            sync_parent(state, link, task, issue, None, event).await?;
+            adopt_sub_issues(state, task).await?;
             // Premier import : un seul message à la fin, pas un par issue (ni autant de webhooks sortants).
             if !first {
                 crate::board::emit_task(state, link.workspace_id, "TASK_CREATED", task).await;
@@ -783,6 +950,10 @@ async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, 
         sqlx::query_as("SELECT deleted_at IS NOT NULL, is_completed, title, description FROM tasks_all WHERE id = $1").bind(task_id).fetch_one(pool).await?;
     let mut changed = sync_labels(state, link, task_id, issue, &old_labels, first).await?;
     changed |= sync_assignees(state, link, task_id, issue, old_people, event, first || trashed).await?;
+    if !trashed && sync_parent(state, link, task_id, issue, old_parent.as_deref(), event).await? {
+        changed = true;
+        adopt_sub_issues(state, task_id).await?;
+    }
     if hash != old_hash {
         let description = keep_images(description, old_description.as_deref());
         let description = description.as_deref();
@@ -867,6 +1038,65 @@ async fn sync_assignees(state: &AppState, link: &Link, task: Uuid, issue: &Value
     Ok(changed)
 }
 
+/// Reprend la parente choisie sur GitHub. Une parente absente du tableau est seulement retenue, et une parente donnée
+/// dans Looty à une issue qui n'en a pas sur GitHub reste.
+async fn sync_parent(state: &AppState, link: &Link, task: Uuid, issue: &Value, old: Option<&str>, event: Option<&Value>) -> ApiResult<bool> {
+    let pool = &state.pool;
+    let Some(now) = parent_of(issue) else { return Ok(false) };
+    if same_issue(now.as_deref(), old) {
+        return Ok(false);
+    }
+    let on_board = |i: Option<String>| async move {
+        match i {
+            Some(i) => task_of(pool, link.board_id, &i).await,
+            None => Ok(None),
+        }
+    };
+    let (was, target) = (on_board(old.map(str::to_string)).await?, on_board(now.clone()).await?);
+    let current: Option<Uuid> = sqlx::query_scalar("SELECT parent_id FROM tasks_all WHERE id = $1").bind(task).fetch_one(pool).await?;
+    save_parent(pool, task, now.as_deref()).await?;
+    let next = target.or(current.filter(|_| current != was));
+    if next != current {
+        let about = event.filter(|e| !e["sub_issue"].is_null()).and_then(|e| actor_from(&e["sender"]));
+        let actor = match about {
+            Some(a) => member_of(pool, link.workspace_id, a.id).await?,
+            None => None,
+        };
+        place(state, link, task, next, actor).await?;
+    }
+    Ok(true)
+}
+
+async fn place(state: &AppState, link: &Link, task: Uuid, parent: Option<Uuid>, actor: Option<Uuid>) -> ApiResult<()> {
+    match crate::board::set_parent(state, link.workspace_id, link.board_id, task, parent, actor).await {
+        // Boucle passagère, tant que l'autre issue n'a pas été relue : elle reprendra alors celle-ci.
+        Err(ApiError::BadRequest(m)) => {
+            tracing::debug!("github: parent of {task}: {m}");
+            Ok(())
+        }
+        r => r,
+    }
+}
+
+/// Sous-issues lues avant leur parente, ou détachées quand sa tâche était à la corbeille.
+pub(crate) async fn adopt_sub_issues(state: &AppState, task: Uuid) -> ApiResult<()> {
+    let pool = &state.pool;
+    let waiting: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT p.board_id, t.id FROM github_issues p JOIN github_boards b ON b.board_id = p.board_id
+         JOIN github_issues c ON c.board_id = p.board_id AND lower(c.parent) = lower(b.repo || '#' || p.number)
+         JOIN tasks t ON t.id = c.task_id WHERE p.task_id = $1 AND t.parent_id IS NULL",
+    )
+    .bind(task)
+    .fetch_all(pool)
+    .await?;
+    for (board, child) in waiting {
+        let Some(link) = load_link(pool, board).await? else { continue };
+        place(state, &link, child, Some(task), None).await?;
+        crate::board::emit_task(state, link.workspace_id, "TASK_UPDATED", child).await;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn create_task(state: &AppState, link: &Link, number: i64, url: &str, title: &str, description: Option<&str>, hash: &str) -> ApiResult<Uuid> {
     let pool = &state.pool;
@@ -949,13 +1179,16 @@ pub(crate) fn on_issue_event(state: AppState, event: Value) {
 }
 
 pub(crate) async fn issue_event(state: &AppState, event: &Value) -> ApiResult<()> {
-    let (Some(repo_id), Some(repo), Some(number)) = (event["repository"]["id"].as_i64(), event["repository"]["full_name"].as_str(), event["issue"]["number"].as_i64()) else {
+    // Une sous-issue peut venir d'un autre dépôt que celui qui envoie le message.
+    let (from, about) = if event["sub_issue"].is_null() { (&event["repository"], &event["issue"]) } else { (&event["sub_issue_repo"], &event["sub_issue"]) };
+    let from = if from.is_null() { &event["repository"] } else { from };
+    let (Some(repo_id), Some(repo), Some(number)) = (from["id"].as_i64(), from["full_name"].as_str(), about["number"].as_i64()) else {
         return Ok(());
     };
     sqlx::query("UPDATE github_boards SET repo = $2, private = COALESCE($3, private) WHERE repo_id = $1 AND (repo <> $2 OR private <> COALESCE($3, private))")
         .bind(repo_id)
         .bind(repo)
-        .bind(event["repository"]["private"].as_bool())
+        .bind(from["private"].as_bool())
         .execute(&state.pool)
         .await?;
     let links: Vec<Link> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{LINK} WHERE g.repo_id = $1 AND g.synced_until IS NOT NULL"))).bind(repo_id).fetch_all(&state.pool).await?;

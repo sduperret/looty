@@ -133,9 +133,10 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
   }
 
   async function createIssue(id: string) {
-    const { github_unassigned: left, ...t } = await api<Task & { github_unassigned: string[] }>(`/api/boards/tasks/${id}/github-issue`, { method: 'POST' })
+    const { github_unassigned: left, github_unparented: loose, ...t } = await api<Task & { github_unassigned: string[]; github_unparented: boolean }>(`/api/boards/tasks/${id}/github-issue`, { method: 'POST' })
     upsertTaskInBoards(qc, t)
     if (left.length) toast(translate('github.peopleNotSent', { names: left.map(nameOf).join(', ') }), { duration: 8000 })
+    if (loose) toast(translate('github.hierarchyNotSent'), { duration: 8000 })
     qc.invalidateQueries({ queryKey: ['activities', id] })
     return t
   }
@@ -259,6 +260,14 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
     return t
   }
 
+  async function setParent(id: string, parentId: string | null) {
+    const r = await withRollback(
+      () => patch((b) => { for (const c of b.columns) for (const t of c.tasks) if (t.id === id) t.parent_id = parentId }),
+      () => api<{ github_error?: string } | null>(`/api/boards/tasks/${id}/parent`, { method: 'PUT', body: { parent_id: parentId } }),
+    )
+    warnGithub(r, 'github.parentNotSent', '')
+  }
+
   // ---- Colonnes ----
   async function createColumn(name: string) {
     const c = await api<Column>(`/api/boards/${boardId.value}/columns`, { method: 'POST', body: { name } })
@@ -317,7 +326,7 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
 
   return {
     board, findTask,
-    createTask, updateTask, createIssue, moveTask, toggleDone, toggleWontDo, deleteTask, setLabel, setLabels, setAssignee, setAssignees, setGroups, createSubtask,
+    createTask, updateTask, createIssue, moveTask, toggleDone, toggleWontDo, deleteTask, setLabel, setLabels, setAssignee, setAssignees, setGroups, createSubtask, setParent,
     createColumn, renameColumn, moveColumn, deleteColumn,
     createLabel, updateLabel, deleteLabel, saveAutomations,
   }

@@ -6,6 +6,7 @@ import { useWorkspace } from '~/composables/useWorkspace'
 import { useI18n } from '~/composables/useI18n'
 import { useAuth } from '~/composables/useAuth'
 import { doneFor } from '~/utils/taskState'
+import { childrenOf } from '~/utils/taskTree'
 
 const props = defineProps<{ board: Board; fullBoard: Board; canWrite: boolean; canValidate?: boolean; focusedId?: string | null }>()
 const emit = defineEmits<{
@@ -22,15 +23,13 @@ const { user } = useAuth()
 const collapsed = ref<Record<string, boolean>>({})
 const adding = ref<string | null>(null)
 
-const subCount = computed(() => {
-  const m = new Map<string, [number, number]>()
-  for (const tk of allTasks(props.fullBoard)) {
-    if (!tk.parent_id) continue
-    const cur = m.get(tk.parent_id) ?? [0, 0]
-    m.set(tk.parent_id, [cur[0] + (doneFor(tk, user.value?.id) ? 1 : 0), cur[1] + 1])
-  }
-  return m
-})
+const children = computed(() => childrenOf(allTasks(props.fullBoard)))
+const parents = computed(() => new Map(allTasks(props.fullBoard).map((x) => [x.id, x.title])))
+const subCount = (id: string) => {
+  const list = children.value.get(id)
+  return list ? `${list.filter((x) => doneFor(x, user.value?.id)).length}/${list.length}` : ''
+}
+const unfolded = ref<Record<string, boolean>>({})
 
 const dueRel = useDueRel()
 function dueTone(tk: Task) {
@@ -56,9 +55,8 @@ function dueTone(tk: Task) {
         <div v-if="adding === col.id" class="lv-quick">
           <BoardQuickAdd start-open :placeholder="$t('task.titlePlaceholder')" @create="(title) => emit('create', col.id, title, true)" @expand="(title) => emit('expand', col.id, title, true)" @close="adding = null" />
         </div>
+        <template v-for="tk in col.tasks" :key="tk.id">
         <div
-          v-for="tk in col.tasks"
-          :key="tk.id"
           class="lv-row"
           :class="{ focused: focusedId === tk.id, done: tk.is_completed }"
           :data-task-id="tk.id"
@@ -69,8 +67,8 @@ function dueTone(tk: Task) {
           <button class="lv-status" :disabled="!(canValidate ?? canWrite)" @click.stop="emit('toggle', tk, $event)">
             <TaskStatusIcon v-bind="tk.is_completed ? { done: true } : columnProgress(fullBoard, col.id)" :size="15" />
           </button>
-          <span class="lv-title truncate">{{ tk.title }}</span>
-          <span v-if="subCount.get(tk.id)" class="lv-sub"><ListTree :size="12" />{{ subCount.get(tk.id)![0] }}/{{ subCount.get(tk.id)![1] }}</span>
+          <span class="lv-title truncate">{{ tk.title }}<span v-if="tk.parent_id && parents.get(tk.parent_id)" class="lv-parent"> · {{ parents.get(tk.parent_id) }}</span></span>
+          <button v-if="children.get(tk.id)" type="button" class="lv-sub" :aria-expanded="!!unfolded[tk.id]" :aria-label="$t('task.showSubtasksOf', { count: subCount(tk.id) })" @click.stop="unfolded[tk.id] = !unfolded[tk.id]"><ListTree :size="12" aria-hidden="true" />{{ subCount(tk.id) }}<ChevronRight :size="12" class="lv-sub-chev" aria-hidden="true" /></button>
           <span class="lv-labels">
             <span v-for="l in tk.labels.slice(0, 3)" :key="l.id" class="lv-label" :style="{ '--label': l.color }"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>
           </span>
@@ -80,6 +78,8 @@ function dueTone(tk: Task) {
             <UiAvatar v-for="a in tk.assignees.slice(0, 3)" :key="a" :name="member(a)?.name" :src="member(a)?.avatar_url" :size="18" ring />
           </span>
         </div>
+        <TaskSubtaskTree v-if="unfolded[tk.id] && children.get(tk.id)" class="lv-subs" :root="tk.id" :children="children" :can-validate="canValidate ?? canWrite" @open="emit('open', $event)" @toggle="(s, ev) => emit('toggle', s, ev)" />
+        </template>
         <div v-if="!col.tasks.length && adding !== col.id" class="lv-empty">{{ $t('board.emptyColumn') }}</div>
       </div>
     </section>
@@ -126,7 +126,13 @@ function dueTone(tk: Task) {
 .lv-status { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; }
 .lv-status:hover:not(:disabled) { background: var(--bg-active); }
 .lv-title { flex: 1; min-width: 0; font-weight: 500; }
-.lv-sub { display: flex; align-items: center; gap: 3px; font-size: var(--fs-xs); color: var(--text-3); flex: none; }
+.lv-parent { color: var(--text-2); font-weight: 400; }
+.lv-sub { display: flex; align-items: center; gap: 3px; height: 24px; padding: 0 5px; border-radius: var(--r-sm); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--text-2); flex: none; }
+.lv-sub:hover { background: var(--bg-active); color: var(--text); }
+.lv-sub:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
+.lv-sub-chev { transition: transform var(--dur-fast) var(--ease); }
+.lv-sub[aria-expanded='true'] .lv-sub-chev { transform: rotate(90deg); }
+.lv-subs { padding: 4px 8px 4px 58px; border-bottom: 1px solid var(--border); }
 .lv-labels { display: flex; gap: 4px; flex: none; width: 120px; overflow: hidden; }
 .lv-label {
   display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: var(--r-full);
@@ -142,7 +148,9 @@ function dueTone(tk: Task) {
 .lv-assignees > * + * { margin-left: -5px; }
 .lv-empty { padding: 10px 12px; color: var(--text-4); font-size: var(--fs-sm); }
 @media (max-width: 639px) {
-  .lv-labels, .lv-sub { display: none; }
+  .lv-labels { display: none; }
+  .lv-sub { height: 32px; }
+  .lv-subs { padding-left: 24px; }
   .lv-row { padding: 0 12px; height: 46px; }
   .lv-due { width: auto; }
 }

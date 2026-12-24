@@ -226,7 +226,7 @@ fn manifest(base: &str) -> Value {
     });
     if reachable(base) {
         m["hook_attributes"] = json!({ "url": format!("{base}/api/github/webhook"), "active": true });
-        m["default_events"] = json!(["issues"]);
+        m["default_events"] = json!(["issues", "sub_issues"]);
     }
     m
 }
@@ -593,7 +593,7 @@ async fn webhook(State(state): State<AppState>, headers: HeaderMap, body: Bytes)
     sqlx::query("UPDATE github_app SET last_webhook_at = NOW() WHERE id = 1").execute(&state.pool).await?;
     let v: Value = serde_json::from_slice(&body).map_err(|_| ApiError::bad_request("invalid_payload"))?;
     match head("x-github-event") {
-        Some("issues") => crate::github_sync::on_issue_event(state, v),
+        Some("issues" | "sub_issues") => crate::github_sync::on_issue_event(state, v),
         Some("github_app_authorization") if v["action"] == "revoked" => {
             sqlx::query("DELETE FROM github_accounts WHERE github_id = $1").bind(v["sender"]["id"].as_i64()).execute(&state.pool).await?;
         }

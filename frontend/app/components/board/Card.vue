@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { CalendarDays, CircleDot, ListTree, Check, X, Users, Repeat, LockKeyhole } from 'lucide-vue-next'
+import { CalendarDays, ChevronRight, CircleDot, CornerLeftUp, ListTree, Check, X, Users, Repeat, LockKeyhole } from 'lucide-vue-next'
 import type { Task } from '~/types'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { useAuth } from '~/composables/useAuth'
 import { useI18n } from '~/composables/useI18n'
 import { doneFor, validatedBy } from '~/utils/taskState'
+import type { Children } from '~/utils/taskTree'
 
 const props = defineProps<{
   task: Task
-  subtasks: Task[]
+  children: Children
+  parent?: Task
   focused?: boolean
   canWrite?: boolean
   /** Valider / terminer (rôle « valider », possible sans droit de modification). */
@@ -41,7 +43,9 @@ const due = computed(() => {
   return { label: formatDate(d), tone, weekday, day: String(d.getDate()), month }
 })
 const rel = computed(() => dueRel(props.task.due_date, props.task.is_completed, allWontDo.value))
-const subDone = computed(() => props.subtasks.filter((s) => doneFor(s, user.value?.id)).length)
+const subtasks = computed(() => props.children.get(props.task.id) ?? [])
+const unfolded = ref(false)
+const subDone = computed(() => subtasks.value.filter((s) => doneFor(s, user.value?.id)).length)
 const myWontDo = computed(() => props.task.is_per_person && !!user.value && !!props.task.wont_do?.includes(user.value.id))
 const myValidation = computed(() => validatedBy(props.task, user.value?.id))
 const allWontDo = computed(() => props.task.is_per_person && props.task.assignees.length > 0 && props.task.assignees.every((a) => props.task.wont_do?.includes(a)))
@@ -68,6 +72,7 @@ const validationText = computed(() => {
     @contextmenu.prevent="emit('menu', task, $event)"
   >
     <span v-if="task.labels.length" class="card-tag" aria-hidden="true" :style="{ '--tag-c': task.labels[0]!.color }">{{ task.labels[0]!.name }}</span>
+    <button v-if="parent" type="button" class="card-parent" :title="$t('task.openParent', { title: parent.title })" @click.stop="emit('open', parent)"><CornerLeftUp :size="11" aria-hidden="true" /><span class="truncate">{{ parent.title }}</span></button>
     <div class="card-head">
       <button
         v-if="canValidate ?? canWrite"
@@ -101,10 +106,11 @@ const validationText = computed(() => {
       <span v-if="task.labels.length > 3" class="chip">+{{ task.labels.length - 3 }}</span>
       <span v-if="due" :key="due.label" class="chip due" :class="due.tone" :title="due.label" :data-weekday="due.weekday" :data-day="due.day"><CalendarDays :size="12" /><UiFlap :text="due.label" /><Repeat v-if="task.repeat" :size="11" :aria-label="$t('taskRepeat.label')" /></span>
       <span v-if="rel" class="due-rel" :data-rel="rel.kind">{{ rel.text }}</span>
-      <span v-if="subtasks.length" class="chip" :class="{ complete: subDone === subtasks.length }"><ListTree :size="12" />{{ subDone }}/{{ subtasks.length }}</span>
+      <button v-if="subtasks.length" type="button" class="chip chip-sub" :class="{ complete: subDone === subtasks.length }" :aria-expanded="unfolded" :aria-label="$t('task.showSubtasks', { done: subDone, total: subtasks.length })" @click.stop="unfolded = !unfolded"><ListTree :size="12" aria-hidden="true" />{{ subDone }}/{{ subtasks.length }}<ChevronRight :size="11" class="chip-chev" aria-hidden="true" /></button>
       <span v-if="task.is_per_person && task.assignees.length" class="card-seals" aria-hidden="true"><i v-for="a in task.assignees" :key="a" :class="{ on: task.validations.includes(a) && !task.wont_do?.includes(a) }" /></span>
       <span v-if="validationText" class="chip chip-validation visa" :title="$t('task.perPerson')"><Users :size="12" />{{ validationText }}</span>
     </div>
+    <TaskSubtaskTree v-if="unfolded && subtasks.length" class="card-subs" :root="task.id" :children="children" :can-validate="canValidate ?? canWrite" @click.stop @open="emit('open', $event)" @toggle="(s, ev) => emit('toggle', s, ev)" />
     <!-- Bloc date propre à certains thèmes (Sumi), masqué par défaut. -->
     <span v-if="due" class="card-dblock" :class="due.tone" aria-hidden="true"><small>{{ due.weekday }}</small><b>{{ due.day }}</b></span>
     <!-- Talon et tampon propres à Tampon, masqués par défaut. -->
@@ -128,6 +134,12 @@ const validationText = computed(() => {
 .card:hover { background: var(--bg-card-hover); box-shadow: var(--shadow-card), 0 0 0 1px var(--border-strong); }
 .card.focused { box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-card); }
 .card.done .card-title { color: var(--text-3); }
+.card-parent {
+  display: flex; align-items: center; gap: 4px; max-width: 100%; margin: -2px 0 5px; color: var(--text-2); font-size: var(--fs-xs); text-align: left;
+}
+.card-parent:hover { color: var(--text); }
+.card-parent:focus-visible, .chip-sub:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
+.card-subs { margin: 8px -6px -4px; padding-top: 4px; border-top: 1px solid var(--border); cursor: default; }
 .card-head { display: flex; align-items: flex-start; gap: 8px; }
 .card-title {
   flex: 1;
@@ -187,8 +199,13 @@ const validationText = computed(() => {
 .chip.overdue { color: var(--red); border-color: color-mix(in srgb, var(--red) 30%, transparent); }
 .chip.soon { color: var(--orange); }
 .chip.complete { color: var(--green); }
+.chip-sub:hover { background: var(--bg-hover); }
+.chip-chev { margin-right: -3px; transition: transform var(--dur-fast) var(--ease); }
+.chip-sub[aria-expanded='true'] .chip-chev { transform: rotate(90deg); }
 @media (pointer: coarse) {
   .card { padding: 12px; }
   .card-check { width: 20px; height: 20px; }
+  .card-parent { min-height: 24px; }
+  .chip-sub { height: 28px; padding: 0 9px; }
 }
 </style>

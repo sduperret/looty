@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MessageSquare, MoreHorizontal, Pencil, Trash2, RotateCcw, ArrowRight, CircleCheck, CircleDot, UserPlus, UserMinus, Tag, Paperclip, Plus, Type, AlignLeft, Signal, CalendarDays } from 'lucide-vue-next'
+import { MessageSquare, MoreHorizontal, Pencil, Trash2, RotateCcw, ArrowRight, CircleCheck, CircleDot, UserPlus, UserMinus, Tag, Paperclip, Plus, Type, AlignLeft, Signal, CalendarDays, ListTree } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board, TaskActivity, TaskComment } from '~/types'
 import type { MenuItem } from '~/components/ui/Menu.vue'
@@ -50,6 +50,7 @@ function describe(a: TaskActivity): { icon: any; text: string } {
     case 'upload_attachment': return { icon: Paperclip, text: t('history.attached', { name: nv.filename ?? '' }) }
     case 'update_title': return { icon: Type, text: t('history.renamed', { title: nv.title ?? '' }) }
     case 'update_description': return { icon: AlignLeft, text: t('history.description') }
+    case 'set_parent': return { icon: ListTree, text: nv.title ? t('history.parentSet', { title: nv.title }) : t('history.parentRemoved') }
     case 'update_priority': return { icon: Signal, text: t('history.priority', { p: t(`priority.${nv.priority ?? 0}`) }) }
     case 'update_due_date': return { icon: CalendarDays, text: nv.due_date ? t('history.due', { date: formatDateTime(nv.due_date) }) : t('history.dueRemoved') }
     default: return { icon: CircleDot, text: t('history.updated') }

@@ -200,6 +200,7 @@ pub fn routes() -> Router<AppState> {
         .route("/tasks/{task_id}/assignees/{user_id}", post(add_task_assignee).delete(remove_task_assignee))
         .route("/tasks/{task_id}/groups/{group_id}", post(crate::group_links::add_task_group).delete(crate::group_links::remove_task_group))
         .route("/tasks/{task_id}/subtasks", post(create_subtask))
+        .route("/tasks/{task_id}/parent", put(set_task_parent))
         .route("/tasks/{task_id}/toggle_validation", put(toggle_task_validation))
         .route("/tasks/{task_id}/toggle_wont_do", put(toggle_task_wont_do))
         .route("/tasks/{task_id}/attachments", get(get_task_attachments).post(upload_attachment))
@@ -343,7 +344,7 @@ async fn complete_waiting_parent(state: &AppState, task_id: Uuid, actor: Uuid) -
         "UPDATE tasks p SET is_completed = true, updated_at = NOW() FROM tasks s
          WHERE s.id = $1 AND p.id = s.parent_id AND NOT p.is_completed AND NOT p.is_per_person
            AND EXISTS(SELECT 1 FROM task_validations v WHERE v.task_id = p.id AND NOT v.wont_do)
-           AND NOT EXISTS(SELECT 1 FROM tasks o WHERE o.parent_id = p.id AND NOT o.is_completed)
+           AND NOT EXISTS(SELECT 1 FROM tasks o WHERE o.parent_id = p.id AND NOT o.is_completed AND NOT EXISTS(SELECT 1 FROM github_issues g WHERE g.task_id = o.id))
            AND NOT EXISTS(SELECT 1 FROM github_issues g WHERE g.task_id = p.id)
          RETURNING p.id",
     )
@@ -376,6 +377,7 @@ async fn toggle_shared(pool: &PgPool, task: &Task, me: &str, done: bool) -> ApiR
             .bind(task.id).bind((!task.is_completed).then_some(me)).execute(pool).await?.rows_affected();
         return Ok(if !task.is_completed && mine > 0 { SharedToggle::Mine } else { SharedToggle::Everyone(false) });
     }
+    // Une sous-issue ouverte n'empêche pas de fermer sa parente, comme sur GitHub.
     // `left` : à faire par moi ou par l'équipe ; `mine` : validées par moi, encore attendues chez d'autres.
     let (open, left, mine): (i64, i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE NOT validated AND (NOT per_person OR expected)), count(*) FILTER (WHERE validated)
@@ -383,7 +385,8 @@ async fn toggle_shared(pool: &PgPool, task: &Task, me: &str, done: bool) -> ApiR
                       EXISTS(SELECT 1 FROM task_validations v WHERE v.task_id = s.id AND v.user_id = $2) AS validated,
                       EXISTS(SELECT 1 FROM task_assignees a WHERE a.task_id = s.id AND a.user_id = $2)
                         OR NOT EXISTS(SELECT 1 FROM task_assignees a WHERE a.task_id = s.id) AS expected
-               FROM tasks s WHERE s.parent_id = $1 AND NOT s.is_completed) x",
+               FROM tasks s WHERE s.parent_id = $1 AND NOT s.is_completed
+                 AND NOT EXISTS(SELECT 1 FROM github_issues g WHERE g.task_id = s.id)) x",
     )
     .bind(task.id)
     .bind(me)
@@ -525,7 +528,8 @@ async fn board_automations(pool: &PgPool, board_id: Uuid) -> ApiResult<Automatio
 async fn apply_completion_automation(pool: &PgPool, board_id: Uuid, task: &Task) -> ApiResult<()> {
     let auto = board_automations(pool, board_id).await?;
     let Some(done) = auto.done_column() else { return Ok(()) };
-    if task.parent_id.is_some() && !auto.apply_to_subtasks {
+    // Une issue garde sa propre carte, même sous une autre.
+    if task.parent_id.is_some() && !auto.apply_to_subtasks && crate::github_sync::issue_of(pool, task.id).await?.is_none() {
         return Ok(());
     }
     // La colonne cible doit appartenir au même tableau.
@@ -1249,12 +1253,15 @@ async fn update_task(
 
     if crate::github_sync::issue_of(pool, task_id).await?.is_some() {
         let filled = |d: &Option<String>| d.clone().filter(|s| !s.is_empty());
-        let text = title.as_ref().is_some_and(|t| *t != old.title) || req.description.as_ref().is_some_and(|d| filled(d) != filled(&old.description));
+        let text = req.description.as_ref().is_some_and(|d| filled(d) != filled(&old.description));
         if text || req.is_per_person == Some(true) || matches!(req.repeat, Some(Some(_))) {
             return Err(ApiError::bad_request("github_read_only"));
         }
         if let Some(done) = req.is_completed.filter(|d| *d != old.is_completed) {
             crate::github_sync::push_state(&state, user.id, task_id, done).await?;
+        }
+        if let Some(title) = title.as_ref().filter(|t| **t != old.title) {
+            crate::github_sync::push_title(&state, user.id, task_id, title).await?;
         }
     }
 
@@ -1379,10 +1386,10 @@ async fn move_task(
         return Err(ApiError::bad_request("invalid_position"));
     }
     let old = fetch_task(pool, task_id).await?;
+    if dest.board_id != ctx.board_id && crate::github_sync::has_issue_below(pool, task_id).await? {
+        return Err(ApiError::bad_request("github_linked"));
+    }
     if crate::github_sync::issue_of(pool, task_id).await?.is_some() {
-        if dest.board_id != ctx.board_id {
-            return Err(ApiError::bad_request("github_linked"));
-        }
         let auto = board_automations(pool, dest.board_id).await?;
         let done = auto.done_column().filter(|_| auto.auto_validate_on_move && old.column_id != req.column_id);
         if done == Some(req.column_id) && !old.is_completed {
@@ -1392,9 +1399,10 @@ async fn move_task(
         }
     }
 
-    // Les sous-tâches suivent leur parente.
+    // Les sous-tâches suivent leur parente, sauf les issues, qui ont leur propre carte.
     sqlx::query(
-        "WITH RECURSIVE sub AS (SELECT id FROM tasks WHERE id = $3 UNION ALL SELECT t.id FROM tasks t JOIN sub ON t.parent_id = sub.id)
+        "WITH RECURSIVE sub AS (SELECT id FROM tasks WHERE id = $3 UNION ALL SELECT t.id FROM tasks t JOIN sub ON t.parent_id = sub.id
+                                WHERE NOT EXISTS (SELECT 1 FROM github_issues g WHERE g.task_id = t.id))
          UPDATE tasks SET column_id = $1, position = CASE WHEN id = $3 THEN $2 ELSE position END, updated_at = NOW()
          WHERE id IN (SELECT id FROM sub)",
     )
@@ -1634,6 +1642,69 @@ async fn create_subtask(
     // Du travail en plus : plus personne n'a fini sa part de la parente.
     clear_parent_validation(&state, ctx.workspace_id, &t.task, None).await?;
     Ok(Json(t))
+}
+
+#[derive(Deserialize)]
+pub struct ParentReq {
+    pub parent_id: Option<Uuid>,
+}
+
+async fn set_task_parent(State(state): State<AppState>, user: AuthUser, Path(task_id): Path<Uuid>, Json(req): Json<ParentReq>) -> ApiResult<Response> {
+    let pool = &state.pool;
+    let ctx = crate::access::task_ctx_for(pool, &user, task_id).await?;
+    crate::access::require_perm(pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
+    if let Some(p) = req.parent_id {
+        crate::access::task_ctx_for(pool, &user, p).await?;
+    }
+    set_parent(&state, ctx.workspace_id, ctx.board_id, task_id, req.parent_id, Some(user.id)).await?;
+    emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task_id).await;
+    Ok(followed_by_github(&state, &user, task_id, crate::github_sync::Change::Parent).await)
+}
+
+/// Rattache la tâche à une autre du même tableau, ou la détache. Sans contrôle d'accès : l'appelant l'a fait.
+pub(crate) async fn set_parent(state: &AppState, ws: Uuid, board: Uuid, task: Uuid, parent: Option<Uuid>, actor: Option<Uuid>) -> ApiResult<()> {
+    let mut tx = state.pool.begin().await?;
+    // Deux rattachements croisés formeraient une boucle.
+    sqlx::query("SELECT 1 FROM boards WHERE id = $1 FOR UPDATE").bind(board).execute(&mut *tx).await?;
+    if let Some(p) = parent {
+        let (loops, there, shown): (bool, bool, bool) = sqlx::query_as(
+            "WITH RECURSIVE sub AS (SELECT id FROM tasks_all WHERE id = $1 UNION SELECT t.id FROM tasks_all t JOIN sub ON t.parent_id = sub.id)
+             SELECT EXISTS(SELECT 1 FROM sub WHERE id = $2),
+                    EXISTS(SELECT 1 FROM tasks p JOIN board_columns c ON c.id = p.column_id WHERE p.id = $2 AND c.board_id = $3),
+                    EXISTS(SELECT 1 FROM tasks p JOIN tasks_all t ON t.id = $1 WHERE p.id = $2 AND (p.private_to IS NULL OR p.private_to = t.private_to))",
+        )
+        .bind(task)
+        .bind(p)
+        .bind(board)
+        .fetch_one(&mut *tx)
+        .await?;
+        if loops || !there {
+            return Err(ApiError::bad_request("invalid_parent"));
+        }
+        if !shown {
+            return Err(ApiError::bad_request("personal_parent"));
+        }
+    }
+    let old: Option<Option<String>> = sqlx::query_scalar(
+        "WITH old AS (SELECT parent_id FROM tasks_all WHERE id = $1)
+         UPDATE tasks_all SET parent_id = $2, updated_at = NOW() WHERE id = $1 AND parent_id IS DISTINCT FROM $2
+         RETURNING (SELECT p.title FROM tasks_all p JOIN old ON p.id = old.parent_id)",
+    )
+    .bind(task)
+    .bind(parent)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let Some(old) = old else { return Ok(()) };
+    let title: Option<String> = sqlx::query_scalar("SELECT title FROM tasks WHERE id = $1").bind(parent).fetch_optional(&state.pool).await?;
+    if let Some(a) = actor {
+        log_activity(&state.pool, task, a, "set_parent", Some(serde_json::json!({ "title": old })), Some(serde_json::json!({ "title": title }))).await;
+    }
+    let done: bool = sqlx::query_scalar("SELECT is_completed FROM tasks_all WHERE id = $1").bind(task).fetch_one(&state.pool).await?;
+    if parent.is_some() && !done {
+        clear_parent_validation(state, ws, &fetch_task(&state.pool, task).await?, None).await?;
+    }
+    Ok(())
 }
 
 async fn toggle_task_validation(
@@ -1973,10 +2044,13 @@ async fn restore_task_activity(
     .await?
     .ok_or(ApiError::NotFound)?;
 
-    if crate::github_sync::issue_of(pool, task_id).await?.is_some() {
-        return Err(ApiError::bad_request("github_read_only"));
-    }
     let old = activity.old_value.unwrap_or_default();
+    if crate::github_sync::issue_of(pool, task_id).await?.is_some() {
+        match old["title"].as_str().filter(|_| activity.activity_type == "update_title") {
+            Some(title) => crate::github_sync::push_title(&state, user.id, task_id, title).await?,
+            None => return Err(ApiError::bad_request("github_read_only")),
+        }
+    }
     let current = fetch_task(pool, task_id).await?;
     match activity.activity_type.as_str() {
         "update_title" => {

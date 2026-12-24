@@ -36,6 +36,7 @@ const OPS: &[Op] = &[
     op("put", "/api/boards/tasks/{task_id}", "Tasks", "Update a task (fields left out are unchanged)", Some("TaskUpdate")),
     op("delete", "/api/boards/tasks/{task_id}", "Tasks", "Delete a task", None),
     op("put", "/api/boards/tasks/{task_id}/move", "Tasks", "Move a task to a column and position", Some("TaskMove")),
+    op("put", "/api/boards/tasks/{task_id}/parent", "Tasks", "File a task under another one of the same board (null: take it out)", Some("TaskParent")),
     op("get", "/api/workspaces/{workspace_id}/pages", "Documents", "List documents", None),
     op("post", "/api/workspaces/{workspace_id}/pages", "Documents", "Create a document, optionally from a template", Some("PageCreate")),
     op("get", "/api/workspaces/{workspace_id}/pages/{page_id}", "Documents", "Get a document", None),
@@ -101,6 +102,7 @@ fn schemas() -> Value {
             "priority": { "type": "integer", "minimum": 0, "maximum": 4 }, "is_completed": { "type": "boolean" }
         }), &[]),
         "TaskMove": obj(json!({ "column_id": uuid, "position": { "type": "number" } }), &["column_id", "position"]),
+        "TaskParent": obj(json!({ "parent_id": { "type": ["string", "null"], "format": "uuid" } }), &["parent_id"]),
         "PageCreate": obj(json!({
             "title": { "type": "string" }, "icon": { "type": "string" }, "parent_id": uuid, "content": { "type": "string", "description": "HTML" },
             "personal": { "type": "boolean" },

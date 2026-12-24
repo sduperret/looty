@@ -77,7 +77,7 @@ fun BoardScreen(state: AppState, boardId: String, onBack: () -> Unit, onTask: (S
     val asList = state.boardView == "list"
     val filters = (if (showDone) 1 else 0) + (if (onlyMine) 1 else 0) + labelFilter.size + peopleFilter.size
 
-    fun visible(t: Task) = t.parent_id == null && (showDone || !t.doneFor(me)) && (!onlyMine || me in t.assignees) &&
+    fun visible(t: Task) = t.hasOwnCard && (showDone || !t.doneFor(me)) && (!onlyMine || me in t.assignees) &&
         (labelFilter.isEmpty() || t.labels.any { it.id in labelFilter }) &&
         (peopleFilter.isEmpty() || t.assignees.any { it in peopleFilter } || ("" in peopleFilter && t.assignees.isEmpty())) &&
         (search.isNullOrBlank() || t.title.contains(search!!.trim(), ignoreCase = true))

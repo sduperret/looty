@@ -3,6 +3,7 @@ import type { Board, Task } from '~/types'
 import { useAuth } from './useAuth'
 import { useWorkspace } from './useWorkspace'
 import { useGroups } from './useGroups'
+import { hasOwnCard } from '~/utils/taskTree'
 import { TASK_SORT_KEYS, isMyWontDo, defaultSortDir, sortTasks, type SortDir, type TaskSortKey } from '~/utils/taskSort'
 
 export type DueFilter = 'overdue' | 'today' | 'week' | 'none'
@@ -104,7 +105,7 @@ export function useBoardFilters(board: Ref<Board | null | undefined>) {
       ...b,
       columns: b.columns.map((c) => ({
         ...c,
-        tasks: sortTasks(c.tasks.filter((t) => (showSubtasks.value || !t.parent_id) && matches(t)), sort.value, sortDir.value, names),
+        tasks: sortTasks(c.tasks.filter((t) => (showSubtasks.value || hasOwnCard(t)) && matches(t)), sort.value, sortDir.value, names),
       })),
     }
   })
