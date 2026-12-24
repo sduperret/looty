@@ -1,6 +1,7 @@
 use axum::{
     extract::{Multipart, Path, State},
     http::StatusCode,
+    response::{IntoResponse, Response},
     routing::{delete, get, post, put},
     Json, Router,
 };
@@ -1497,11 +1498,29 @@ async fn move_task(
     Ok(Json(t))
 }
 
+/// 204, ou la raison pour laquelle GitHub n'a pas suivi : le changement, lui, est fait.
+async fn followed_by_github(state: &AppState, user: &AuthUser, task: Uuid, change: crate::github_sync::Change) -> Response {
+    match crate::github_sync::push_change(state, user.id, task, change).await {
+        None => StatusCode::NO_CONTENT.into_response(),
+        Some(code) => Json(serde_json::json!({ "github_error": code })).into_response(),
+    }
+}
+
+/// Historique et notification d'une nouvelle personne assignée.
+pub(crate) async fn assigned(state: &AppState, ws: Uuid, board_id: Uuid, task_id: Uuid, who: Uuid, actor: Option<Uuid>) -> ApiResult<()> {
+    if let Some(a) = actor {
+        log_activity(&state.pool, task_id, a, "add_assignee", None, Some(serde_json::json!({ "user_id": who }))).await;
+    }
+    let title: String = sqlx::query_scalar("SELECT title FROM tasks WHERE id = $1").bind(task_id).fetch_one(&state.pool).await?;
+    crate::notifications::notify(&state.pool, &state.hub, ws, who, actor, "assigned", &format!("task:{task_id}"), serde_json::json!({ "title": title, "board_id": board_id })).await;
+    Ok(())
+}
+
 async fn add_task_label(
     State(state): State<AppState>,
     user: AuthUser,
     Path((task_id, label_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let ctx = crate::access::task_ctx_for(&state.pool, &user, task_id).await?;
     crate::access::require_perm(&state.pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
     let (_, label_board) = crate::access::label_ctx_for(&state.pool, &user, label_id).await?;
@@ -1515,14 +1534,14 @@ async fn add_task_label(
         .await?;
     log_activity(&state.pool, task_id, user.id, "add_label", None, Some(serde_json::json!({ "label_id": label_id }))).await;
     emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task_id).await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(followed_by_github(&state, &user, task_id, crate::github_sync::Change::Label(label_id)).await)
 }
 
 async fn remove_task_label(
     State(state): State<AppState>,
     user: AuthUser,
     Path((task_id, label_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let ctx = crate::access::task_ctx_for(&state.pool, &user, task_id).await?;
     crate::access::require_perm(&state.pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
     sqlx::query("DELETE FROM task_labels WHERE task_id = $1 AND label_id = $2")
@@ -1532,14 +1551,14 @@ async fn remove_task_label(
         .await?;
     log_activity(&state.pool, task_id, user.id, "remove_label", Some(serde_json::json!({ "label_id": label_id })), None).await;
     emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task_id).await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(followed_by_github(&state, &user, task_id, crate::github_sync::Change::Label(label_id)).await)
 }
 
 async fn add_task_assignee(
     State(state): State<AppState>,
     user: AuthUser,
     Path((task_id, target_user_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let ctx = crate::access::task_ctx_for(&state.pool, &user, task_id).await?;
     crate::access::require_perm(&state.pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
     let target = target_user_id.to_string();
@@ -1560,29 +1579,17 @@ async fn add_task_assignee(
         .await?
         .rows_affected();
     if n > 0 {
-        log_activity(&state.pool, task_id, user.id, "add_assignee", None, Some(serde_json::json!({ "user_id": target }))).await;
-        let title: String = sqlx::query_scalar("SELECT title FROM tasks WHERE id = $1").bind(task_id).fetch_one(&state.pool).await?;
-        crate::notifications::notify(
-            &state.pool,
-            &state.hub,
-            ctx.workspace_id,
-            target_user_id,
-            Some(user.id),
-            "assigned",
-            &format!("task:{task_id}"),
-            serde_json::json!({ "title": title, "board_id": ctx.board_id }),
-        )
-        .await;
+        assigned(&state, ctx.workspace_id, ctx.board_id, task_id, target_user_id, Some(user.id)).await?;
     }
     emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task_id).await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(followed_by_github(&state, &user, task_id, crate::github_sync::Change::Assignee(target_user_id)).await)
 }
 
 async fn remove_task_assignee(
     State(state): State<AppState>,
     user: AuthUser,
     Path((task_id, target_user_id)): Path<(Uuid, Uuid)>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let ctx = crate::access::task_ctx_for(&state.pool, &user, task_id).await?;
     crate::access::require_perm(&state.pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
     let target = target_user_id.to_string();
@@ -1593,7 +1600,7 @@ async fn remove_task_assignee(
         .await?;
     log_activity(&state.pool, task_id, user.id, "remove_assignee", Some(serde_json::json!({ "user_id": target })), None).await;
     emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task_id).await;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(followed_by_github(&state, &user, task_id, crate::github_sync::Change::Assignee(target_user_id)).await)
 }
 
 #[derive(Deserialize)]
@@ -2267,6 +2274,8 @@ pub async fn dav_unassign(state: &AppState, task_id: Uuid, user_id: Uuid) -> Api
     let ctx = task_ctx(pool, task_id).await?;
     crate::access::workspace_role(pool, user_id, ctx.workspace_id).await?.ok_or(ApiError::Forbidden)?;
     sqlx::query("DELETE FROM task_assignees WHERE task_id = $1 AND user_id = $2").bind(task_id).bind(user_id.to_string()).execute(pool).await?;
+    let st = state.clone();
+    tokio::spawn(async move { crate::github_sync::push_change(&st, user_id, task_id, crate::github_sync::Change::Assignee(user_id)).await });
     sqlx::query("UPDATE tasks SET updated_at = NOW() WHERE id = $1").bind(task_id).execute(pool).await?;
     let t = load_task_enriched(pool, task_id).await?;
     state.emit(ctx.workspace_id, serde_json::json!({ "type": "TASK_UPDATED", "task": &t })).await;

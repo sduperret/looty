@@ -1,14 +1,16 @@
 import { clone } from '~/utils/clone'
 import { computed, toRaw, type Ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import type { Board, Column, Label, Task, Priority } from '~/types'
+import type { Board, Column, Label, Task, Priority, WorkspaceMember } from '~/types'
 import { togglesOnlyMine } from '~/utils/taskState'
-import { api } from './api'
+import { api, errorMessage } from './api'
 import { boardKey, taskKey, upsertTaskInBoards, removeTaskFromBoards } from './useRealtime'
 import { confirmDialog } from './useConfirm'
+import { GITHUB_CONNECT_ERRORS, connectGithub } from './useGithub'
 import { translate } from './useI18n'
 import { toast } from './useToast'
 import { trashedToast } from './useTrash'
+import { wsKeys } from './useWorkspace'
 
 export function useBoardQuery(boardId: Ref<string | null | undefined>) {
   return useQuery({
@@ -80,6 +82,21 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
     }
   }
 
+  function nameOf(userId: string) {
+    const members = qc.getQueryData<WorkspaceMember[]>(wsKeys.members(board.value?.workspace_id ?? ''))
+    return members?.find((m) => m.user_id === userId)?.name ?? '?'
+  }
+
+  /** Le changement est fait dans Looty ; GitHub, lui, n'a pas suivi. */
+  function warnGithub(r: { github_error?: string } | null | undefined, key: string, name: string) {
+    if (!r?.github_error) return
+    const connect = GITHUB_CONNECT_ERRORS.has(r.github_error)
+    toast(`${translate(key, { name })} ${errorMessage({ code: r.github_error })}`, {
+      duration: 8000,
+      action: connect ? { label: translate('github.connect'), run: () => { connectGithub().catch(() => {}) } } : undefined,
+    })
+  }
+
   // ---- Tâches ----
   async function createTask(columnId: string, data: Omit<Partial<Task>, 'labels' | 'assignees'> & { title: string; labels?: string[]; assignees?: string[]; groups?: string[]; personal?: boolean; at_top?: boolean }) {
     const t = await api<Task>(`/api/boards/columns/${columnId}/tasks`, {
@@ -116,8 +133,9 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
   }
 
   async function createIssue(id: string) {
-    const t = await api<Task>(`/api/boards/tasks/${id}/github-issue`, { method: 'POST' })
+    const { github_unassigned: left, ...t } = await api<Task & { github_unassigned: string[] }>(`/api/boards/tasks/${id}/github-issue`, { method: 'POST' })
     upsertTaskInBoards(qc, t)
+    if (left.length) toast(translate('github.peopleNotSent', { names: left.map(nameOf).join(', ') }), { duration: 8000 })
     qc.invalidateQueries({ queryKey: ['activities', id] })
     return t
   }
@@ -181,15 +199,16 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
   }
 
   async function setLabel(taskId: string, label: Label, on: boolean) {
-    await withRollback(
+    const r = await withRollback(
       () => patch((b) => {
         for (const c of b.columns) for (const t of c.tasks) {
           if (t.id !== taskId) continue
           t.labels = on ? [...t.labels.filter((l) => l.id !== label.id), label] : t.labels.filter((l) => l.id !== label.id)
         }
       }),
-      () => api(`/api/boards/tasks/${taskId}/labels/${label.id}`, { method: on ? 'POST' : 'DELETE' }),
+      () => api<{ github_error?: string } | null>(`/api/boards/tasks/${taskId}/labels/${label.id}`, { method: on ? 'POST' : 'DELETE' }),
     )
+    warnGithub(r, 'github.labelNotSent', label.name)
   }
 
   async function setLabels(taskId: string, labelIds: string[], labels: Label[]) {
@@ -198,20 +217,21 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
     const remove = cur.filter((x) => !labelIds.includes(x))
     await Promise.all([
       ...add.map((id) => setLabel(taskId, labels.find((l) => l.id === id)!, true)),
-      ...remove.map((id) => setLabel(taskId, labels.find((l) => l.id === id) ?? ({ id } as Label), false)),
+      ...remove.map((id) => setLabel(taskId, labels.find((l) => l.id === id) ?? ({ id, name: '' } as Label), false)),
     ])
   }
 
   async function setAssignee(taskId: string, userId: string, on: boolean) {
-    await withRollback(
+    const r = await withRollback(
       () => patch((b) => {
         for (const c of b.columns) for (const t of c.tasks) {
           if (t.id !== taskId) continue
           t.assignees = on ? [...new Set([...t.assignees, userId])] : t.assignees.filter((a) => a !== userId)
         }
       }),
-      () => api(`/api/boards/tasks/${taskId}/assignees/${userId}`, { method: on ? 'POST' : 'DELETE' }),
+      () => api<{ github_error?: string } | null>(`/api/boards/tasks/${taskId}/assignees/${userId}`, { method: on ? 'POST' : 'DELETE' }),
     )
+    warnGithub(r, 'github.personNotSent', nameOf(userId))
   }
 
   async function setAssignees(taskId: string, userIds: string[]) {

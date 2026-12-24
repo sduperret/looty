@@ -6,11 +6,11 @@ description: "Link a Looty board to a GitHub repository: issues become tasks, an
 
 A board can follow a **GitHub repository**: its open issues become tasks, and new ones arrive on their own. Completing a task closes the issue, reopening it reopens the issue, always **in the name of the person who did it**.
 
-| Belongs to GitHub | Belongs to Looty |
-|---|---|
-| Title, description, open or closed | Column, dates, priority, people, comments |
+| Edited on GitHub | Follows in both directions | Stays in Looty |
+|---|---|---|
+| Title, description | Open or closed, repository labels, people assigned | Column, dates, priority, comments |
 
-GitHub labels are carried to the tasks. Labels you add in Looty stay in Looty. Pull requests are not imported.
+Pull requests are not imported.
 
 ## Set up the instance (administrator)
 
@@ -42,9 +42,17 @@ Unlinking a board keeps its tasks, as ordinary ones.
 
 Adding a task to a linked board sends nothing to GitHub. To publish one, open it and choose *Create the issue*, or turn on *GitHub issue* when you create the task. You need the right to edit boards and a connected GitHub account.
 
-The issue gets the title, the description and the labels GitHub already knows. Images and comments stay in Looty. The title and description are then edited on GitHub. If the repository is public, anyone can read the issue.
+The issue gets the title, the description, the repository's labels and the people assigned. Images and comments stay in Looty. The title and description are then edited on GitHub. If the repository is public, anyone can read the issue and see the GitHub accounts of the people assigned.
 
 Subtasks and tasks that are personal, repeated, validated per person or already done cannot become issues.
+
+## Labels and people
+
+All the labels of the repository are offered on the board, with their colour. Add or remove one on a linked task and the issue follows, in your name. A label created in Looty stays in Looty.
+
+Assigning someone works the same way, if that person has **connected their GitHub account** to Looty and has access to the repository. An assignment made on GitHub shows on the task when the account belongs to a member of the workspace. Groups stay in Looty.
+
+If GitHub refuses, or if you have not connected your account, the change stays in Looty and a message says why. Tasks linked before this feature keep their people as they were: only later changes follow.
 
 ## Close and reopen issues (everyone)
 

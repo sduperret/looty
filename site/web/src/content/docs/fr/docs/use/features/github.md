@@ -6,11 +6,11 @@ description: "Reliez un tableau Looty à un dépôt GitHub : les issues devienne
 
 Un tableau peut suivre un **dépôt GitHub** : ses issues ouvertes deviennent des tâches, et les nouvelles arrivent d’elles-mêmes. Terminer une tâche ferme l’issue, la rouvrir rouvre l’issue, toujours **au nom de la personne qui l’a fait**.
 
-| Vient de GitHub | Appartient à Looty |
-|---|---|
-| Titre, description, ouverte ou fermée | Colonne, dates, priorité, personnes, commentaires |
+| Se modifie sur GitHub | Suit dans les deux sens | Reste dans Looty |
+|---|---|---|
+| Titre, description | Ouverte ou fermée, étiquettes du dépôt, personnes assignées | Colonne, dates, priorité, commentaires |
 
-Les étiquettes GitHub sont reprises sur les tâches. Celles que vous ajoutez dans Looty restent dans Looty. Les pull requests ne sont pas importées.
+Les pull requests ne sont pas importées.
 
 ## Configurer l’instance (administrateur)
 
@@ -42,9 +42,17 @@ Délier un tableau garde ses tâches, qui deviennent ordinaires.
 
 Ajouter une tâche à un tableau relié n’envoie rien sur GitHub. Pour en publier une, ouvrez-la et choisissez *Créer l’issue*, ou activez *Issue GitHub* en créant la tâche. Il faut pouvoir modifier les tableaux et avoir connecté son compte GitHub.
 
-L’issue reçoit le titre, la description et les étiquettes que GitHub connaît déjà. Les images et les commentaires restent dans Looty. Le titre et la description se modifient ensuite sur GitHub. Si le dépôt est public, tout le monde peut lire l’issue.
+L’issue reçoit le titre, la description, les étiquettes du dépôt et les personnes assignées. Les images et les commentaires restent dans Looty. Le titre et la description se modifient ensuite sur GitHub. Si le dépôt est public, tout le monde peut lire l’issue et voir le compte GitHub des personnes assignées.
 
 Une sous-tâche, ou une tâche personnelle, répétée, validée par personne ou déjà terminée, ne peut pas devenir une issue.
+
+## Étiquettes et personnes
+
+Toutes les étiquettes du dépôt sont proposées dans le tableau, avec leur couleur. Ajoutez-en ou retirez-en une sur une tâche liée : l’issue suit, à votre nom. Une étiquette créée dans Looty reste dans Looty.
+
+Assigner quelqu’un marche de la même façon, si cette personne a **connecté son compte GitHub** à Looty et a accès au dépôt. Une assignation faite sur GitHub apparaît sur la tâche quand le compte est celui d’un membre de l’espace. Les groupes restent dans Looty.
+
+Si GitHub refuse, ou si vous n’avez pas connecté votre compte, le changement reste dans Looty et un message dit pourquoi. Les tâches liées avant cette fonction gardent leurs personnes telles quelles : seuls les changements suivants sont reportés.
 
 ## Fermer et rouvrir des issues (tout le monde)
 
