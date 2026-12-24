@@ -115,6 +115,13 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
     return t
   }
 
+  async function createIssue(id: string) {
+    const t = await api<Task>(`/api/boards/tasks/${id}/github-issue`, { method: 'POST' })
+    upsertTaskInBoards(qc, t)
+    qc.invalidateQueries({ queryKey: ['activities', id] })
+    return t
+  }
+
   async function moveTask(id: string, columnId: string, position: number) {
     const t = await withRollback(
       () => patch((b) => {
@@ -290,7 +297,7 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
 
   return {
     board, findTask,
-    createTask, updateTask, moveTask, toggleDone, toggleWontDo, deleteTask, setLabel, setLabels, setAssignee, setAssignees, setGroups, createSubtask,
+    createTask, updateTask, createIssue, moveTask, toggleDone, toggleWontDo, deleteTask, setLabel, setLabels, setAssignee, setAssignees, setGroups, createSubtask,
     createColumn, renameColumn, moveColumn, deleteColumn,
     createLabel, updateLabel, deleteLabel, saveAutomations,
   }

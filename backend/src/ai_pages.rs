@@ -17,7 +17,9 @@ use yrs::updates::decoder::Decode;
 use yrs::{Any, Doc, Options, OffsetKind, ReadTxn, StateVector, Text, Transact, Update, Xml};
 
 mod html;
+mod rich_md;
 pub use html::{blocks_to_state, html_to_blocks, state_to_html};
+pub use rich_md::html_to_markdown;
 
 const FRAGMENT: &str = "default";
 

@@ -1,7 +1,7 @@
 ---
 title: "GitHub issues"
 seoTitle: "Follow GitHub issues on a Looty board"
-description: "Link a Looty board to a GitHub repository: issues become tasks, and closing or reopening a task does the same on GitHub, in each member's own name."
+description: "Link a Looty board to a GitHub repository: issues become tasks, and creating, closing and reopening them is done in each member's own name."
 ---
 
 A board can follow a **GitHub repository**: its open issues become tasks, and new ones arrive on their own. Completing a task closes the issue, reopening it reopens the issue, always **in the name of the person who did it**.
@@ -37,6 +37,14 @@ You need write access to the repository on GitHub. An optional label limits the 
 A repository is missing from the list? The app is not installed on it. A fork has its issues disabled by default: enable them in its settings on GitHub.
 
 Unlinking a board keeps its tasks, as ordinary ones.
+
+## Create an issue from a task
+
+Adding a task to a linked board sends nothing to GitHub. To publish one, open it and choose *Create the issue*, or turn on *GitHub issue* when you create the task. You need the right to edit boards and a connected GitHub account.
+
+The issue gets the title, the description and the labels GitHub already knows. Images and comments stay in Looty. The title and description are then edited on GitHub. If the repository is public, anyone can read the issue.
+
+Subtasks and tasks that are personal, repeated, validated per person or already done cannot become issues.
 
 ## Close and reopen issues (everyone)
 

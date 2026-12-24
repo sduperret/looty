@@ -40,6 +40,7 @@ function describe(a: TaskActivity): { icon: any; text: string } {
   const ov = a.old_value ?? {}
   switch (a.activity_type) {
     case 'create': return { icon: Plus, text: t('history.created') }
+    case 'create_issue': return { icon: CircleDot, text: t('history.issueCreated', { number: nv.number ?? '' }) }
     case 'move_column': return { icon: ArrowRight, text: t('history.moved', { from: colName(ov.column_id), to: colName(nv.column_id) }) }
     case 'toggle_validation': return nv.is_completed ? { icon: CircleCheck, text: t('history.completed') } : { icon: CircleDot, text: t('history.reopened') }
     case 'add_assignee': return { icon: UserPlus, text: t('history.assigned', { name: member(nv.user_id)?.name ?? '?' }) }

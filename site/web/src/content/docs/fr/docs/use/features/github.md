@@ -1,7 +1,7 @@
 ---
 title: "Issues GitHub"
 seoTitle: "Suivre les issues GitHub dans un tableau Looty"
-description: "Reliez un tableau Looty à un dépôt GitHub : les issues deviennent des tâches, et terminer ou rouvrir une tâche agit sur GitHub au nom de chacun."
+description: "Reliez un tableau Looty à un dépôt GitHub : les issues deviennent des tâches, créées, fermées et rouvertes au nom de chacun."
 ---
 
 Un tableau peut suivre un **dépôt GitHub** : ses issues ouvertes deviennent des tâches, et les nouvelles arrivent d’elles-mêmes. Terminer une tâche ferme l’issue, la rouvrir rouvre l’issue, toujours **au nom de la personne qui l’a fait**.
@@ -37,6 +37,14 @@ Il faut pouvoir écrire dans le dépôt sur GitHub. Une étiquette facultative l
 Un dépôt manque dans la liste ? L’application n’y est pas installée. Un fork a ses issues désactivées par défaut : activez-les dans ses réglages sur GitHub.
 
 Délier un tableau garde ses tâches, qui deviennent ordinaires.
+
+## Créer une issue depuis une tâche
+
+Ajouter une tâche à un tableau relié n’envoie rien sur GitHub. Pour en publier une, ouvrez-la et choisissez *Créer l’issue*, ou activez *Issue GitHub* en créant la tâche. Il faut pouvoir modifier les tableaux et avoir connecté son compte GitHub.
+
+L’issue reçoit le titre, la description et les étiquettes que GitHub connaît déjà. Les images et les commentaires restent dans Looty. Le titre et la description se modifient ensuite sur GitHub. Si le dépôt est public, tout le monde peut lire l’issue.
+
+Une sous-tâche, ou une tâche personnelle, répétée, validée par personne ou déjà terminée, ne peut pas devenir une issue.
 
 ## Fermer et rouvrir des issues (tout le monde)
 

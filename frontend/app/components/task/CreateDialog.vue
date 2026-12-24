@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useGroups } from '~/composables/useGroups'
-import { Kanban, ChevronRight, CalendarDays, CalendarClock, CalendarRange, Repeat, Tag, UserRound, Users, LockKeyhole, Maximize2, Minimize2 } from 'lucide-vue-next'
+import { Kanban, ChevronRight, CircleDot, CalendarDays, CalendarClock, CalendarRange, Repeat, Tag, UserRound, Users, LockKeyhole, Maximize2, Minimize2 } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useLocalStorage } from '@vueuse/core'
 import type { Board, Priority, TaskRepeat } from '~/types'
@@ -45,15 +45,19 @@ const requireAll = ref(true)
 const createMore = ref(false)
 /** Tâche personnelle : visible de soi seul (d'office dans un tableau personnel). */
 const personal = ref(false)
+const issue = ref(false)
 const saving = ref(false)
 const board = ref<Board | null>(null)
 const titleInput = ref<{ focus: () => void } | null>(null)
 const eventOpen = ref(false)
 const repeatOpen = ref(false)
-const { createTask, createLabel } = useBoardActions(boardId)
+const { createTask, createIssue, createLabel } = useBoardActions(boardId)
 
 const boardItems = computed(() => (boards.data.value ?? []).map((b) => ({ value: b.id, label: b.name })))
 const canBePersonal = computed(() => !!board.value && !board.value.private_to && !workspace.data.value?.personal)
+
+const canIssue = computed(() => !!board.value?.github?.imported && !personal.value && !perPerson.value && !repeat.value)
+const issueHint = computed(() => board.value?.github && `${t('github.alsoIssueHint', { repo: board.value.github.repo })}${board.value.github.private ? '' : ` ${t('github.publicRepo')}`}`)
 
 const REPEATS: TaskRepeat[] = ['daily', 'weekly', 'biweekly', 'monthly', 'yearly']
 const repeatItems = computed(() => [{ value: '', label: t('taskRepeat.none') }, ...REPEATS.map((r) => ({ value: r, label: t(`taskRepeat.${r}`) }))])
@@ -97,6 +101,7 @@ watch(createTaskOpen, (v) => {
   assignees.value = [...(d.assignees ?? [])]
   groupIds.value = []
   personal.value = false
+  issue.value = false
   labelIds.value = [...(d.labels ?? [])]
   startDate.value = null
   dueDate.value = createTaskDefaults.value.dueDate ?? null
@@ -109,7 +114,7 @@ watch(createTaskOpen, (v) => {
   boardId.value = createTaskDefaults.value.boardId ?? fromRoute ?? boards.data.value?.[0]?.id ?? null
   loadBoard(boardId.value)
 }, { immediate: true })
-watch(boardId, (id, prev) => { if (prev !== undefined && id !== prev) loadBoard(id) })
+watch(boardId, (id, prev) => { if (prev !== undefined && id !== prev) { issue.value = false; loadBoard(id) } })
 // Une date retirée : la répétition n'a plus d'appui.
 watch([startDate, dueDate], ([s, d]) => { if (!s && !d) repeat.value = null })
 
@@ -137,7 +142,8 @@ async function submit() {
       require_all_validations: requireAll.value,
       at_top: !!createTaskDefaults.value.atTop,
     })
-    toast.success(t('task.created'), { action: { label: t('common.open'), run: () => navigateTo(links.task(wsId.value, boardId.value!, task.id)) } })
+    const number = issue.value && canIssue.value ? (await createIssue(task.id).catch(() => null))?.github?.number : undefined
+    toast.success(number ? t('github.taskAndIssueCreated', { number }) : t('task.created'), { action: { label: t('common.open'), run: () => navigateTo(links.task(wsId.value, boardId.value!, task.id)) } })
     if (createMore.value) {
       title.value = ''
       description.value = ''
@@ -218,11 +224,13 @@ async function onCreateLabel(name: string, color: string) {
                 <button type="button" class="chip"><CalendarRange :size="14" /> <span class="truncate">{{ linkedEvent.summary || t('calendar.untitled') }}</span></button>
               </TaskEventPicker>
               <button v-if="perPerson" type="button" class="chip on" :aria-pressed="true" @click="perPerson = false"><Users :size="13" /> {{ t('task.perPerson') }}</button>
+              <button v-if="canIssue" type="button" class="chip" :class="{ on: issue }" :aria-pressed="issue" @click="issue = !issue"><CircleDot :size="13" /> {{ t('github.alsoIssue') }}</button>
               <button v-if="canBePersonal" type="button" class="chip" :class="{ on: personal }" :title="t('personalItem.createHint')" :aria-pressed="personal" @click="personal = !personal">
                 <LockKeyhole :size="13" /> {{ t('personalItem.create') }}
               </button>
             </div>
             <div v-else class="ct-props"><span class="skeleton" style="width: 320px; height: 24px" /></div>
+            <p v-if="canIssue && issue" class="ct-note" role="status">{{ issueHint }}</p>
           </template>
         </div>
 
@@ -306,6 +314,14 @@ async function onCreateLabel(name: string, color: string) {
               <span>{{ t('task.requireAll') }}</span>
               <UiSwitch v-model="requireAll" />
             </label>
+            <template v-if="canIssue">
+              <div class="prop-sep" />
+              <label class="prop-switch">
+                <span><CircleDot :size="14" class="faint" /> {{ t('github.alsoIssue') }}</span>
+                <UiSwitch v-model="issue" />
+              </label>
+              <p class="prop-hint">{{ issueHint }}</p>
+            </template>
             <template v-if="canBePersonal">
               <div class="prop-sep" />
               <label class="prop-switch">
@@ -347,6 +363,7 @@ async function onCreateLabel(name: string, color: string) {
 /* Propriétés du formulaire complet : lignes fines, libellé à gauche, valeur à droite. */
 .ct-side { display: flex; flex-direction: column; margin: -4px -4px 0 0; padding: 0 0 8px; border-left: 1px solid var(--border); }
 .ct-props { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--border); }
+.ct-note { margin: 4px 0 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; }
 .chip {
   display: inline-flex;
   align-items: center;

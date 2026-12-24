@@ -36,7 +36,7 @@ export default {
     sortedHint: 'Tasks without a value stay at the bottom. A card dropped in another column follows the sort there.',
   },
   history: {
-    created: 'created the task', moved: 'moved from {from} to {to}', completed: 'completed the task', reopened: 'reopened the task',
+    created: 'created the task', issueCreated: 'created GitHub issue #{number}', moved: 'moved from {from} to {to}', completed: 'completed the task', reopened: 'reopened the task',
     assigned: 'assigned {name}', unassigned: 'unassigned {name}', labelAdded: 'added label {name}', labelRemoved: 'removed label {name}',
     attached: 'attached {name}', renamed: 'renamed to “{title}”', description: 'updated the description',
     priority: 'set priority to {p}', due: 'set the due date to {date}', dueRemoved: 'removed the due date', updated: 'updated the task',

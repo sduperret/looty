@@ -23,6 +23,8 @@ use crate::state::AppState;
 const PER_PAGE: usize = 100;
 const MAX_PAGES: usize = 50;
 const MAX_TITLE: usize = 255;
+const MAX_BODY: usize = 65_536;
+const LOCK_WAIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 15 });
 
 #[derive(Serialize, sqlx::FromRow, Clone)]
 pub struct IssueRef {
@@ -86,6 +88,73 @@ pub(crate) async fn push_state(state: &AppState, user: Uuid, task_id: Uuid, done
     let login = github::login_of(&state.pool, user).await?.map(|a| a.0);
     sqlx::query("UPDATE github_issues SET state = $2, state_by = $3 WHERE task_id = $1").bind(task_id).bind(want).bind(login).execute(&state.pool).await?;
     Ok(())
+}
+
+pub async fn create_issue(State(state): State<AppState>, user: AuthUser, Path(task): Path<Uuid>) -> ApiResult<Json<crate::board::TaskWithEnrichment>> {
+    // À part : un onglet fermé entre-temps laisserait une issue sans lien, importée ensuite en double.
+    tokio::spawn(issue_from_task(state, user, task)).await.unwrap_or_else(|e| {
+        tracing::error!("github: create issue: {e}");
+        Err(ApiError::bad_request("github_error"))
+    })
+}
+
+async fn issue_from_task(state: AppState, user: AuthUser, task: Uuid) -> ApiResult<Json<crate::board::TaskWithEnrichment>> {
+    let pool = &state.pool;
+    let ctx = crate::access::task_ctx_for(pool, &user, task).await?;
+    crate::access::require_perm(pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
+    // Tenu jusqu'à l'enregistrement du lien : sinon, le message de GitHub importerait l'issue une seconde fois.
+    let lock = lock_of(ctx.board_id);
+    let _one = tokio::time::timeout(LOCK_WAIT, lock.lock()).await.map_err(|_| ApiError::bad_request("github_importing"))?;
+    let link = load_link(pool, ctx.board_id).await?.ok_or_else(|| ApiError::bad_request("github_not_linked"))?;
+    if link.synced_until.is_none() {
+        return Err(ApiError::bad_request("github_importing"));
+    }
+    if issue_of(pool, task).await?.is_some() {
+        return Err(ApiError::Conflict("github_has_issue".into()));
+    }
+    let (title, description, ordinary): (String, Option<String>, bool) =
+        sqlx::query_as("SELECT title, description, private_to IS NULL AND parent_id IS NULL AND repeat IS NULL AND NOT is_per_person AND NOT is_completed FROM tasks WHERE id = $1")
+            .bind(task)
+            .fetch_one(pool)
+            .await?;
+    if !ordinary {
+        return Err(ApiError::bad_request("github_task_kind"));
+    }
+    let body = crate::ai_pages::html_to_markdown(description.as_deref().unwrap_or_default());
+    if body.chars().count() > MAX_BODY {
+        return Err(ApiError::bad_request("github_too_long"));
+    }
+    // Seulement les étiquettes déjà vues sur GitHub : il créerait les autres dans le dépôt.
+    let mut labels: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT ON (lower(x)) x FROM github_issues i CROSS JOIN unnest(i.labels) x
+         WHERE i.board_id = $1 AND lower(x) IN (SELECT lower(l.name) FROM task_labels t JOIN labels l ON l.id = t.label_id WHERE t.task_id = $2)",
+    )
+    .bind(ctx.board_id)
+    .bind(task)
+    .fetch_all(pool)
+    .await?;
+    labels.extend(link.label.clone().filter(|w| !labels.iter().any(|l| l.eq_ignore_ascii_case(w))));
+
+    let token = github::user_token(pool, user.id).await?;
+    let req = github::http().post(format!("{}/repos/{}/issues", github::api_base(), link.repo)).bearer_auth(&token).json(&json!({ "title": title, "body": body, "labels": labels }));
+    let (issue, _) = match github::send(req).await {
+        Err(GhError::NotFound) => return Err(GhError::Forbidden.into()),
+        r => as_user(&state, user.id, &token, r).await?,
+    };
+    let (Some(number), Some(url)) = (issue["number"].as_i64(), issue["html_url"].as_str()) else { return Err(GhError::Other(201).into()) };
+    let (_, hash) = title_and_hash(&issue, number);
+    sqlx::query("INSERT INTO github_issues (board_id, number, task_id, url, state, content_hash) VALUES ($1, $2, $3, $4, 'open', $5)")
+        .bind(ctx.board_id)
+        .bind(number)
+        .bind(task)
+        .bind(url)
+        .bind(hash)
+        .execute(pool)
+        .await?;
+    sync_labels(&state, &link, task, &issue, &[], false).await?;
+    crate::board::log_activity(pool, task, user.id, "create_issue", None, Some(json!({ "number": number }))).await;
+    crate::board::emit_task(&state, ctx.workspace_id, "TASK_UPDATED", task).await;
+    Ok(Json(crate::board::load_task_enriched(pool, task).await?))
 }
 
 async fn detach_if_gone(state: &AppState, task_id: Uuid) -> ApiResult<bool> {
@@ -331,7 +400,7 @@ async fn load_link(pool: &PgPool, board: Uuid) -> ApiResult<Option<Link>> {
 }
 
 /// Un passage à la fois par tableau, pour ne jamais créer deux fois la même tâche.
-fn lock_of(board: Uuid) -> Arc<tokio::sync::Mutex<()>> {
+pub(crate) fn lock_of(board: Uuid) -> Arc<tokio::sync::Mutex<()>> {
     static L: OnceLock<DashMap<Uuid, Arc<tokio::sync::Mutex<()>>>> = OnceLock::new();
     L.get_or_init(DashMap::new).entry(board).or_default().clone()
 }
@@ -388,6 +457,19 @@ fn stable_html(html: &str) -> String {
         text.push_str(rest);
     }
     text
+}
+
+/// Remet à la fin les images internes de l'ancienne description : GitHub ne les a pas, et un fichier que plus rien
+/// ne cite devient illisible.
+fn keep_images(new: Option<&str>, old: Option<&str>) -> Option<String> {
+    let mut out = new.unwrap_or_default().to_string();
+    for tag in old.unwrap_or_default().split("<img ").skip(1) {
+        let src = tag.split('>').next().and_then(|t| t.split("src=\"").nth(1)).and_then(|s| s.split('"').next());
+        if let Some(src) = src.filter(|s| s.starts_with("/uploads/") && !out.contains(*s)) {
+            out.push_str(&format!("<img src=\"{src}\">"));
+        }
+    }
+    Some(out).filter(|o| !o.is_empty())
 }
 
 pub(crate) async fn sync_board(state: &AppState, board: Uuid) -> ApiResult<()> {
@@ -464,6 +546,14 @@ fn last_page(link: &str) -> Option<u32> {
     reqwest::Url::parse(url).ok()?.query_pairs().find(|(k, _)| k == "page")?.1.parse().ok()
 }
 
+fn title_and_hash(issue: &Value, number: i64) -> (String, String) {
+    let title: String = issue["title"].as_str().unwrap_or_default().trim().chars().take(MAX_TITLE).collect();
+    let title = if title.is_empty() { format!("#{number}") } else { title };
+    // Sur le texte d'origine : le HTML de GitHub contient des liens d'images signés, différents à chaque lecture.
+    let hash = crate::access::hash_token(&format!("{title}\n{}", issue["body"].as_str().unwrap_or_default()));
+    (title, hash)
+}
+
 async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, actor: Option<Actor>, first: bool) -> ApiResult<()> {
     // L'API des issues renvoie aussi les pull requests.
     if issue.get("pull_request").is_some_and(|p| !p.is_null()) {
@@ -472,12 +562,9 @@ async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, 
     let pool = &state.pool;
     let (Some(number), Some(url)) = (issue["number"].as_i64(), issue["html_url"].as_str()) else { return Ok(()) };
     let closed = issue["state"] == "closed";
-    let title: String = issue["title"].as_str().unwrap_or_default().trim().chars().take(MAX_TITLE).collect();
-    let title = if title.is_empty() { format!("#{number}") } else { title };
+    let (title, hash) = title_and_hash(issue, number);
     let html = crate::board::sanitize_rich_text(&stable_html(issue["body_html"].as_str().unwrap_or_default()));
     let description = Some(html.trim()).filter(|h| !h.is_empty());
-    // Sur le texte d'origine : le HTML de GitHub contient des liens d'images signés, différents à chaque lecture.
-    let hash = crate::access::hash_token(&format!("{title}\n{}", issue["body"].as_str().unwrap_or_default()));
 
     let known: Option<(Option<Uuid>, String, Vec<String>)> =
         sqlx::query_as("SELECT task_id, content_hash, labels FROM github_issues WHERE board_id = $1 AND number = $2").bind(link.board_id).bind(number).fetch_optional(pool).await?;
@@ -500,6 +587,8 @@ async fn apply_issue(state: &AppState, link: &Link, token: &str, issue: &Value, 
         sqlx::query_as("SELECT deleted_at IS NOT NULL, is_completed, title, description FROM tasks_all WHERE id = $1").bind(task_id).fetch_one(pool).await?;
     let mut changed = sync_labels(state, link, task_id, issue, &old_labels, first).await?;
     if hash != old_hash {
+        let description = keep_images(description, old_description.as_deref());
+        let description = description.as_deref();
         sqlx::query("UPDATE tasks_all SET title = $2, description = $3, updated_at = NOW() WHERE id = $1").bind(task_id).bind(&title).bind(description).execute(pool).await?;
         sqlx::query("UPDATE github_issues SET content_hash = $2, url = $3 WHERE task_id = $1").bind(task_id).bind(&hash).bind(url).execute(pool).await?;
         changed |= old_title != title || old_description.as_deref() != description;
