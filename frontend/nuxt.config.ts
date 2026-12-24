@@ -1,6 +1,6 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { fileURLToPath } from 'node:url'
-import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { cpSync } from 'node:fs'
 import { join } from 'node:path'
 const backend = process.env.BACKEND_URL || 'http://backend:8080'
 const collab = process.env.COLLAB_URL || 'http://collaboration:8082'
@@ -13,20 +13,12 @@ const webrDir = fileURLToPath(new URL('./node_modules/webr/dist', import.meta.ur
 
 // Les images de bibliothèques de WebR (*.data.gz) sont déjà compressées et décompressées par WebR : Nitro ajouterait
 // « Content-Encoding: gzip » à cause de l'extension, le navigateur les décompresserait avant WebR (échec). « identity » l'en empêche.
-const publicDir = fileURLToPath(new URL('./.output/public', import.meta.url))
 const webrHeaders = { headers: { 'content-encoding': 'identity' } }
 
 // La précompression de Nitro (compressPublicAssets) ne doit pas toucher WebR ni Pyodide : leurs réponses portent
-// « content-encoding: identity » (voir ci-dessus), une variante .br/.gz y serait servie avec un en-tête faux. On retire
-// donc les variantes générées (celles dont le fichier d'origine existe ; les vrais *.data.gz n'ont pas d'original).
-function dropPrecompressed(dir: string) {
-  if (!existsSync(dir)) return
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name)
-    if (statSync(p).isDirectory()) dropPrecompressed(p)
-    else if (/\.(br|gz)$/.test(name) && existsSync(p.replace(/\.(br|gz)$/, ''))) rmSync(p)
-  }
-}
+// « content-encoding: identity » (voir ci-dessus), une variante .br/.gz y serait servie avec un en-tête faux. En
+// production ils sont donc copiés après elle (hooks) : les compresser pour rien rallongeait beaucoup la construction.
+const uncompressed = [{ dir: pyodideDir, baseURL: '/pyodide', maxAge: 86400 }, { dir: webrDir, baseURL: '/webr', maxAge: 86400 }]
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-10-01',
@@ -91,22 +83,7 @@ export default defineNuxtConfig({
     experimental: { websocket: true },
     // Précompression gzip + brotli des ressources publiques (servies selon Accept-Encoding).
     compressPublicAssets: { gzip: true, brotli: true },
-    rollupConfig: {
-      plugins: [{
-        // Le bundle serveur indexe les ressources publiques à ce moment : la précompression est terminée, on retire
-        // les variantes de WebR et Pyodide avant l'index.
-        name: 'looty-drop-precompressed',
-        load: {
-          order: 'pre',
-          handler(id: string) {
-            if (!id.includes('public-assets-data')) return null
-            for (const d of ['webr', 'pyodide']) dropPrecompressed(join(publicDir, d))
-            return null
-          },
-        },
-      }],
-    },
-    publicAssets: [{ dir: pyodideDir, baseURL: '/pyodide', maxAge: 86400 }, { dir: webrDir, baseURL: '/webr', maxAge: 86400 }],
+    publicAssets: uncompressed,
     devProxy: {
       '/api': { target: `${backend}/api`, ws: true, changeOrigin: true },
       '/uploads': { target: `${backend}/uploads`, changeOrigin: true },
@@ -114,6 +91,21 @@ export default defineNuxtConfig({
       '/dav': { target: `${backend}/dav`, changeOrigin: true },
       '/.well-known/caldav': { target: `${backend}/.well-known/caldav`, changeOrigin: true },
       '/collab': { target: collab, ws: true, changeOrigin: true },
+    },
+  },
+
+  hooks: {
+    'nitro:init'(nitro) {
+      if (isDev) return
+      const all = nitro.options.publicAssets
+      nitro.hooks.hook('rollup:before', () => {
+        nitro.options.publicAssets = all.filter((a) => !uncompressed.some((u) => u.baseURL === a.baseURL))
+      })
+    },
+    // Précompression terminée, index des ressources pas encore construit.
+    'nitro:build:public-assets'(nitro) {
+      nitro.options.publicAssets = [...uncompressed, ...nitro.options.publicAssets]
+      for (const { dir, baseURL } of uncompressed) cpSync(dir, join(nitro.options.output.publicDir, baseURL), { recursive: true, filter: (f) => !f.endsWith('.d.ts') })
     },
   },
 
