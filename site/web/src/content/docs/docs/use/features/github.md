@@ -72,9 +72,9 @@ If GitHub refuses, or if you have not connected your account, the change stays i
 
 ## Comments
 
-The comments of the issue show in the *Activity* of the task, with their author and a *GitHub* link. New ones notify the people assigned to the task, except those written by bots. They are edited and deleted on GitHub.
+The comments of the issue show in the *Activity* of the task, with their author and a *GitHub* link. New ones notify the people assigned to the task and the members mentioned who connected their GitHub account, except those written by bots. They are edited and deleted on GitHub.
 
-Your own comments stay in Looty: *Comment* sends nothing to GitHub. To answer on the issue, write your text and choose *Reply on GitHub*: it is published in your name. Mentions lose their `@` there, and a reply cannot contain an image stored in Looty.
+Your own comments stay in Looty: *Comment* sends nothing to GitHub. To answer on the issue, write your text and choose *Reply on GitHub*: it is published in your name. A member you mention is mentioned on GitHub too if they connected their account; otherwise only their name is sent. A reply cannot contain an image stored in Looty.
 
 After an update or a new link, older comments arrive little by little, without notifying anyone.
 

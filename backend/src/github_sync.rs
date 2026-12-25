@@ -11,7 +11,7 @@ use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{PgConnection, PgPool};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use uuid::Uuid;
@@ -27,6 +27,7 @@ const MAX_LABEL_PAGES: usize = 5;
 const MAX_EVENT_PAGES: usize = 5;
 const SYNC_WAIT: Duration = Duration::from_secs(20);
 const MAX_COMMENTED_ISSUES: i64 = 1000;
+const MAX_FAILED_ISSUES: usize = 20;
 const MAX_ASSIGNEES: i64 = 10;
 const MAX_TITLE: usize = 255;
 const MAX_BODY: usize = 65_536;
@@ -905,11 +906,23 @@ async fn read_waiting_comments(state: &AppState, link: &Link) -> ApiResult<()> {
     .bind(MAX_COMMENTED_ISSUES)
     .fetch_all(&state.pool)
     .await?;
+    let mut failed = 0;
     for number in waiting {
         let lock = lock_of(link.board_id, link.repo_id);
         let _one = lock.lock().await;
         let token = github::repo_token(&state.pool, link.repo_id, &link.repo).await?;
-        read_comments(state, link, &token, number).await?;
+        // Une issue en erreur ne retient pas les suivantes ; un refus général, si.
+        match read_comments(state, link, &token, number).await {
+            Ok(()) => {}
+            Err(ApiError::BadRequest(m)) if matches!(m.as_str(), "github_unreachable" | "github_unauthorized" | "github_rate_limited") => return Err(ApiError::BadRequest(m)),
+            Err(e) => {
+                tracing::warn!("github: comments of {}#{number}: {e:?}", link.repo);
+                failed += 1;
+                if failed == MAX_FAILED_ISSUES {
+                    return Err(e);
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -966,7 +979,9 @@ async fn receive_comment(state: &AppState, link: &Link, task: Uuid, c: &Value, t
         state.emit(link.workspace_id, json!({ "type": kind, "comment": &comment })).await;
     }
     if fresh && tell && c["user"]["type"] != "Bot" {
-        crate::board::tell_comment(state, link.workspace_id, link.board_id, &comment, author, &[]).await?;
+        let logins = crate::ai_pages::mentioned_logins(c["body_html"].as_str().unwrap_or_default());
+        let mentioned: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM github_accounts WHERE lower(login) = ANY($1)").bind(logins).fetch_all(&state.pool).await?;
+        crate::board::tell_comment(state, link.workspace_id, link.board_id, &comment, author, &mentioned).await?;
     }
     Ok(())
 }
@@ -1019,7 +1034,17 @@ async fn send_reply(state: &AppState, user: Uuid, task: Uuid, content: &str, id:
     if content.contains("/uploads/") {
         return Err(ApiError::bad_request("github_comment_files"));
     }
-    let body = crate::ai_pages::html_to_markdown(content);
+    let logins: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT g.user_id, g.login FROM github_accounts g JOIN workspace_members m ON m.user_id = g.user_id::text
+         WHERE g.user_id = ANY($1) AND m.workspace_id = (SELECT b.workspace_id FROM github_issues i JOIN boards b ON b.id = i.board_id WHERE i.task_id = $2)",
+    )
+    .bind(crate::board::extract_mentions(content))
+    .bind(task)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect();
+    let body = crate::ai_pages::markdown_for_github(content, &logins);
     if body.trim().is_empty() {
         return Err(ApiError::bad_request("empty_comment"));
     }
