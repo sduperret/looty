@@ -72,9 +72,9 @@ Si GitHub refuse, ou si vous n’avez pas connecté votre compte, le changement 
 
 ## Commentaires
 
-Les commentaires de l’issue s’affichent dans l’*Activité* de la tâche, avec leur auteur et un lien *GitHub*. Les nouveaux préviennent les personnes assignées à la tâche, sauf ceux des robots. Ils se modifient et se suppriment sur GitHub.
+Les commentaires de l’issue s’affichent dans l’*Activité* de la tâche, avec leur auteur et un lien *GitHub*. Les nouveaux préviennent les personnes assignées à la tâche et les membres mentionnés qui ont connecté leur compte GitHub, sauf ceux des robots. Ils se modifient et se suppriment sur GitHub.
 
-Vos propres commentaires restent dans Looty : *Commenter* n’envoie rien sur GitHub. Pour répondre sur l’issue, écrivez votre texte puis choisissez *Répondre sur GitHub* : il est publié à votre nom. Les mentions y perdent leur `@`, et une réponse ne peut pas contenir d’image stockée dans Looty.
+Vos propres commentaires restent dans Looty : *Commenter* n’envoie rien sur GitHub. Pour répondre sur l’issue, écrivez votre texte puis choisissez *Répondre sur GitHub* : il est publié à votre nom. Un membre que vous mentionnez l’est aussi sur GitHub s’il a connecté son compte ; sinon, seul son nom est envoyé. Une réponse ne peut pas contenir d’image stockée dans Looty.
 
 Après une mise à jour ou une nouvelle liaison, les anciens commentaires arrivent peu à peu, sans prévenir personne.
 
