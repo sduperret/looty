@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MessageSquare, MoreHorizontal, Pencil, Trash2, RotateCcw, ArrowRight, CircleCheck, CircleDot, UserPlus, UserMinus, Tag, Paperclip, Plus, Type, AlignLeft, Signal, CalendarDays, ListTree } from 'lucide-vue-next'
+import { MessageSquare, MoreHorizontal, Pencil, Trash2, RotateCcw, ArrowRight, CircleCheck, CircleDot, UserPlus, UserMinus, Tag, Paperclip, Plus, Type, AlignLeft, Signal, CalendarDays, ListTree, LockKeyhole } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board, BoardGithub, TaskActivity, TaskComment } from '~/types'
 import type { MenuItem } from '~/components/ui/Menu.vue'
@@ -65,18 +65,28 @@ async function restore(a: TaskActivity) {
 
 // --- Composer ---
 const draft = ref('')
-const sending = ref<'looty' | 'github' | null>(null)
+const sending = ref(false)
+/** Où part le message. Revient à l'équipe après chaque envoi et à chaque tâche : une issue peut être publique. */
+const target = ref<'looty' | 'github'>('looty')
+const toGithub = computed(() => !!props.repo && target.value === 'github')
+watch([() => props.taskId, () => !props.repo], () => { target.value = 'looty' })
+const targets = computed(() => [
+  { value: 'looty' as const, label: t('github.toTeam'), icon: LockKeyhole, disabled: sending.value },
+  { value: 'github' as const, label: t('github.toIssue'), icon: CircleDot, disabled: sending.value },
+])
 const composer = ref<{ clear: () => void } | null>(null)
-async function send(github = false) {
+async function send() {
   if (!draft.value.trim() || sending.value) return
-  sending.value = github ? 'github' : 'looty'
+  const github = toGithub.value
+  sending.value = true
   try {
     const c = await api<TaskComment>(`/api/boards/tasks/${props.taskId}/comments`, { method: 'POST', body: { content: draft.value, github } })
     qc.setQueryData<TaskComment[]>(commentsKey.value, (old) => (old && !old.some((x) => x.id === c.id) ? [...old, c] : old))
     draft.value = ''
+    target.value = 'looty'
     composer.value?.clear()
   } catch { /* `api` a déjà affiché l'erreur ; le brouillon reste */ } finally {
-    sending.value = null
+    sending.value = false
   }
 }
 
@@ -155,14 +165,14 @@ function commentMenu(c: TaskComment): MenuItem[] {
 
     <div class="composer">
       <UiAvatar :name="user?.name" :src="user?.avatar_url" :size="24" />
-      <div class="composer-box">
-        <EditorLite ref="composer" v-model="draft" :placeholder="t('comments.placeholder')" submit-on-enter @submit="send()" />
+      <div class="composer-box" :class="{ outside: toGithub }">
+        <UiSegmented v-if="repo" v-model="target" class="composer-to" :options="targets" :aria-label="t('github.sendTo')" />
+        <EditorLite ref="composer" v-model="draft" :placeholder="t(toGithub ? 'github.replyPlaceholder' : 'comments.placeholder')" submit-on-enter @submit="send()" />
+        <p v-if="repo" class="composer-note" role="status">{{ t(!toGithub ? 'github.teamHint' : repo.private ? 'github.replyHint' : 'github.replyHintPublic', { repo: repo.repo }) }}</p>
         <div class="composer-actions">
           <span class="composer-hint"><UiKbd :keys="['mod', 'enter']" /></span>
-          <UiButton v-if="repo" size="xs" :icon="CircleDot" :disabled="!draft.trim() || sending === 'looty'" :loading="sending === 'github'" @click="send(true)">{{ t('github.reply') }}</UiButton>
-          <UiButton size="xs" variant="primary" :disabled="!draft.trim() || sending === 'github'" :loading="sending === 'looty'" @click="send()">{{ t('comments.send') }}</UiButton>
+          <UiButton size="xs" variant="primary" :disabled="!draft.trim()" :loading="sending" @click="send()">{{ t(toGithub ? 'github.publish' : 'comments.send') }}</UiButton>
         </div>
-        <p v-if="repo && draft.trim()" class="composer-note">{{ t(repo.private ? 'github.replyHint' : 'github.replyHintPublic', { repo: repo.repo }) }}</p>
       </div>
     </div>
   </section>
@@ -207,6 +217,9 @@ function commentMenu(c: TaskComment): MenuItem[] {
   border: 1px solid var(--border-strong); transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
 }
 .composer-box:focus-within { border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.composer-box.outside { border-color: var(--orange); }
+.composer-box.outside:focus-within { box-shadow: 0 0 0 3px var(--orange-soft); }
+.composer-to { margin-bottom: 8px; }
 .composer-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .composer-hint { color: var(--text-3); }
 .composer-note { margin: 6px 0 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; }

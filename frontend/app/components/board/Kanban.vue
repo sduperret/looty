@@ -26,9 +26,9 @@ const emit = defineEmits<{
   (e: 'menu', t: Task, ev: MouseEvent): void
   (e: 'move', taskId: string, columnId: string, position: number): void
   (e: 'move-column', columnId: string, position: number): void
-  (e: 'create', columnId: string, title: string, atTop: boolean): void
+  (e: 'create', columnId: string, titles: string[], atTop: boolean, issue: number | null): void
   /** Formulaire complet de création dans cette colonne, avec le titre déjà saisi. */
-  (e: 'expand', columnId: string, title: string, atTop: boolean): void
+  (e: 'expand', columnId: string, title: string, atTop: boolean, issue: number | null): void
   (e: 'create-column', name: string): void
   (e: 'rename-column', id: string, name: string): void
   (e: 'delete-column', col: Column): void
@@ -178,8 +178,10 @@ const sortableOpts = computed(() => ({
             v-if="topAdd[col.id]"
             start-open
             :placeholder="$t('task.titlePlaceholder')"
-            @create="(title) => emit('create', col.id, title, true)"
-            @expand="(title) => emit('expand', col.id, title, true)"
+            :github="fullBoard.github"
+            :done="fullBoard.automations?.on_complete_move_to === col.id"
+            @create="(titles, issue) => emit('create', col.id, titles, true, issue)"
+            @expand="(title, issue) => emit('expand', col.id, title, true, issue)"
             @close="topAdd[col.id] = false"
           />
           <VueDraggable
@@ -207,7 +209,7 @@ const sortableOpts = computed(() => ({
               @menu="(task, ev) => emit('menu', task, ev)"
             />
           </VueDraggable>
-          <BoardQuickAdd v-if="canWrite" :placeholder="$t('task.titlePlaceholder')" @create="(title) => emit('create', col.id, title, false)" @expand="(title) => emit('expand', col.id, title, false)" />
+          <BoardQuickAdd v-if="canWrite" :placeholder="$t('task.titlePlaceholder')" :github="fullBoard.github" :done="fullBoard.automations?.on_complete_move_to === col.id" @create="(titles, issue) => emit('create', col.id, titles, false, issue)" @expand="(title, issue) => emit('expand', col.id, title, false, issue)" />
         </div>
       </section>
 
