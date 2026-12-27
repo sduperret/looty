@@ -270,5 +270,6 @@ async fn delete_identity(State(pool): State<PgPool>, user: AuthUser, Path(provid
         .bind(&provider)
         .execute(&pool)
         .await?;
+    sqlx::query("DELETE FROM user_emails WHERE user_id = $1 AND source = 'oidc' AND provider = $2").bind(user.id).bind(&provider).execute(&pool).await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -57,9 +57,14 @@ fn sanitize_display_name(name: &str) -> String {
 
 /// Enregistre un champ multipart sur disque avec un nom aléatoire.
 pub async fn save_field(field: Field<'_>) -> ApiResult<SavedFile> {
-    let original = sanitize_display_name(field.file_name().unwrap_or("file"));
-    let ext = safe_extension(&original);
+    let name = field.file_name().unwrap_or("file").to_string();
     let data = field.bytes().await.map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    save_bytes(&name, &data).await
+}
+
+pub async fn save_bytes(name: &str, data: &[u8]) -> ApiResult<SavedFile> {
+    let original = sanitize_display_name(name);
+    let ext = safe_extension(&original);
     if data.is_empty() {
         return Err(ApiError::bad_request("empty_file"));
     }
@@ -70,7 +75,7 @@ pub async fn save_field(field: Field<'_>) -> ApiResult<SavedFile> {
     };
     let path = PathBuf::from(UPLOAD_DIR).join(&name);
     let mut f = tokio::fs::File::create(&path).await.map_err(|e| ApiError::Internal(e.to_string()))?;
-    f.write_all(&data).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+    f.write_all(data).await.map_err(|e| ApiError::Internal(e.to_string()))?;
     let mime = mime_guess::from_ext(&ext).first_or_octet_stream().essence_str().to_string();
     Ok(SavedFile {
         path: format!("{UPLOAD_DIR}/{name}"),
