@@ -71,9 +71,18 @@ export default defineNuxtConfig({
         // La page HTML ne doit pas être mise en cache : elle référence les fichiers de la
         // version déployée (eux sont immuables). Sinon un ancien index pointe vers des
         // fichiers supprimés au redéploiement (« error loading dynamically imported module »).
-        '/**': { headers: { 'cache-control': 'no-cache' } },
+        // Interface affichable en cadre par elle-même seulement (vue partagée), pas par un autre site (détournement de clic).
+        '/**': {
+          headers: {
+            'cache-control': 'no-cache',
+            'x-frame-options': 'SAMEORIGIN',
+            'content-security-policy': "frame-ancestors 'self'",
+            'x-content-type-options': 'nosniff',
+            'referrer-policy': 'strict-origin-when-cross-origin',
+          },
+        },
         // Page d'accord d'un client MCP : jamais affichée dans une autre page (clic détourné).
-        '/agreement/**': { headers: { 'x-frame-options': 'DENY' } },
+        '/agreement/**': { headers: { 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } },
         '/_nuxt/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
         '/pyodide/**': { headers: { 'cache-control': 'public, max-age=86400' } },
         '/webr/**': { headers: { 'cache-control': 'public, max-age=86400', ...webrHeaders.headers } },
