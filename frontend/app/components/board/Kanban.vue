@@ -232,6 +232,7 @@ const sortableOpts = computed(() => ({
   overflow-y: hidden;
   padding: 6px 20px 0;
   scroll-snap-type: x proximity;
+  scroll-padding-inline: 20px;
 }
 .kanban-cols, .kanban-sortable { display: flex; gap: 14px; height: 100%; align-items: flex-start; }
 .kanban-cols { width: max-content; padding-right: 16px; }
@@ -290,7 +291,7 @@ const sortableOpts = computed(() => ({
   .col-act { opacity: 1; }
 }
 @media (max-width: 639px) {
-  .kanban { padding: 8px 10px 0; scroll-snap-type: x mandatory; }
+  .kanban { padding: 8px 10px 0; scroll-snap-type: x mandatory; scroll-padding-inline: 10px; }
   .col { width: calc(100vw - 44px); }
 }
 </style>

@@ -91,7 +91,8 @@ watch([panelOpen, root], ([open, el], old) => {
   const was = old?.[1] ? old[0] : null
   if (was === open) return
   const area = el.parentElement
-  motion.reserve(el, open ? Math.min(PANEL_WIDTH, (area?.clientWidth ?? 0) - PANEL_MARGIN) : 0, was !== null)
+  const margin = parseFloat(getComputedStyle(el).paddingLeft)
+  motion.reserve(el, open ? Math.min(PANEL_WIDTH, (area?.clientWidth ?? 0) - PANEL_MARGIN) : margin, was !== null)
 }, { flush: 'post', immediate: true })
 
 watch([groups, root], () => nextTick(() => root.value && motion.stagger(root.value.querySelectorAll('.mt-row'), { y: 4, each: 0.012 })), { once: true })
