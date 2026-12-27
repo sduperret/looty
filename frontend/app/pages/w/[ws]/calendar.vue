@@ -168,7 +168,7 @@ const title = computed(() => {
   if (view.value === 'month') return fmt({ month: 'long', year: 'numeric' }, c)
   if (view.value === 'week') {
     const s = startOfWeek(c), e = addDays(s, 6)
-    return s.getMonth() === e.getMonth() ? `${s.getDate()} – ${fmt({ day: 'numeric', month: 'long', year: 'numeric' }, e)}` : `${fmt({ day: 'numeric', month: 'short' }, s)} – ${fmt({ day: 'numeric', month: 'short', year: 'numeric' }, e)}`
+    return s.getMonth() === e.getMonth() ? `${s.getDate()} – ${fmt({ day: 'numeric', month: 'short', year: 'numeric' }, e)}` : `${fmt({ day: 'numeric', month: 'short' }, s)} – ${fmt({ day: 'numeric', month: 'short', year: 'numeric' }, e)}`
   }
   return fmt({ day: 'numeric', month: 'long', year: 'numeric' }, c)
 })
@@ -309,7 +309,7 @@ useHead({ title: () => t('calendar.title') })
       </label>
       <UiSegmented v-model="view" class="cal-views" :options="viewOptions" />
       <UiMenu v-model:open="viewOpen" :items="viewItems" placement="bottom-end" :width="160">
-        <UiButton size="sm" class="cal-views-menu" :icon-right="ChevronDown">{{ viewOptions.find((o) => o.value === view)?.label }}</UiButton>
+        <UiButton size="sm" class="cal-views-menu ph-keep" :icon-right="ChevronDown">{{ viewOptions.find((o) => o.value === view)?.label }}</UiButton>
       </UiMenu>
       <UiTooltip :text="t('calendar.addTitle')"><UiButton size="sm" variant="ghost" :icon="CalendarPlus" :aria-label="t('calendar.addTitle')" @click="addOpen = true" /></UiTooltip>
       <AppEditToggle area="calendar" />
@@ -486,6 +486,7 @@ useHead({ title: () => t('calendar.title') })
 <style scoped>
 .cal-filter { display: inline-flex; align-items: center; gap: 6px; height: 28px; width: 34px; cursor: text; overflow: hidden; padding: 0 8px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--border); color: var(--text-3); transition: width var(--dur-fast); }
 .cal-filter:focus-within, .cal-filter.on { width: 220px; color: var(--text); box-shadow: inset 0 0 0 1.5px var(--border-focus); }
+.cal-filter svg { flex: none; }
 .cal-filter input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; font: inherit; font-size: var(--fs-sm); color: var(--text); }
 .cal-filter:not(:focus-within):not(.on) input { opacity: 0; }
 .cal-selbar { display: flex; align-items: center; gap: 8px; padding: 6px 16px; background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-sm); font-weight: 500; }

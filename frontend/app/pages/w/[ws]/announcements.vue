@@ -96,7 +96,7 @@ useHead({ title: () => t('announcements.title') })
   <div class="page">
     <AppPageHeader heading :crumbs="[{ label: t('announcements.title'), icon: Megaphone }]">
       <UiCombobox v-if="ann.canManage.value" v-model="filter" v-model:open="filterOpen" :items="filterItems" :width="260" placement="bottom-end">
-        <UiButton variant="ghost" size="sm" :icon="ListFilter" class="ph-keep" :class="{ 'an-filter-on': filter }">{{ filter ? filterItems.find((i) => i.value === filter)?.label : t('audience.filter') }}</UiButton>
+        <UiButton variant="ghost" size="sm" :icon="ListFilter" :title="t('audience.filter')" :class="{ 'an-filter-on ph-keep': filter }">{{ filter ? filterItems.find((i) => i.value === filter)?.label : t('audience.filter') }}</UiButton>
       </UiCombobox>
       <UiTooltip :text="t('announcements.markAllRead')">
         <UiButton variant="ghost" size="sm" :icon="CheckCheck" :disabled="!ann.unread.value" :aria-label="t('announcements.markAllRead')" @click="ann.markAllRead()" />

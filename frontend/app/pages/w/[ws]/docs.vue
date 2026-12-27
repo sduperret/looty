@@ -87,7 +87,7 @@ useHead({ title: () => t('nav.allDocs') })
           <span v-if="p.default_view !== 'slides'" class="d-row-icon">{{ p.icon }}<FileText v-if="!p.icon" :size="15" /></span>
           <span class="d-row-title truncate">{{ p.title || t('docs.untitled') }}</span>
           <span v-if="parentTitle(p.parent_id)" class="d-row-parent truncate">{{ parentTitle(p.parent_id) }}</span>
-          <button class="d-fav" :class="{ on: p.is_favorite }" @click.prevent.stop="toggleFavorite(p)"><Star :size="14" :fill="p.is_favorite ? 'currentColor' : 'none'" /></button>
+          <button class="d-fav" :class="{ on: p.is_favorite }" :aria-label="p.is_favorite ? t('docs.unfavorite') : t('docs.favorite')" @click.prevent.stop="toggleFavorite(p)"><Star :size="14" :fill="p.is_favorite ? 'currentColor' : 'none'" /></button>
           <span class="d-row-meta">
             <UiAvatar v-if="p.updated_by" :name="member(p.updated_by)?.name" :src="member(p.updated_by)?.avatar_url" :size="16" />
             <span class="stime">{{ relativeTime(p.updated_at) }}</span>
@@ -120,7 +120,7 @@ useHead({ title: () => t('nav.allDocs') })
 .d-row-icon { width: 18px; display: grid; place-items: center; color: var(--text-2); flex: none; }
 .d-row-title { font-weight: 500; flex: 1; min-width: 0; }
 .d-row-parent { color: var(--text-2); font-size: var(--fs-sm); max-width: 200px; }
-.d-row-meta { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--fs-sm); flex: none; width: 140px; justify-content: flex-end; }
+.d-row-meta { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--fs-sm); flex: none; width: 176px; justify-content: flex-end; white-space: nowrap; }
 .d-fav { color: var(--text-4); width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-xs); opacity: 0; }
 .d-fav.on { color: var(--yellow); opacity: 1; }
 .d-row:hover .d-fav { opacity: 1; }

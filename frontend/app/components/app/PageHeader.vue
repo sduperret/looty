@@ -103,6 +103,7 @@ a.ph-crumb:hover { background: var(--bg-hover); color: var(--text); }
   .ph-actions :deep(.btn:not(.btn-primary, .ph-keep):has(.btn-icon)) { position: relative; gap: 0; padding: 0 5px; }
   .ph-actions :deep(.seg-btn:has(svg)) { position: relative; gap: 0; }
 }
+@media (max-width: 639px) { .ph-crumbs { min-width: 0; } }
 @media (max-width: 1023px) {
   .ph-menu { display: inline-flex; }
   .ph-expand { display: none; }

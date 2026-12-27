@@ -187,7 +187,7 @@ img {
 .page-read { --page-w: 760px; }
 .page-list { --page-w: 1040px; }
 .page-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
-.input.page-search { width: 280px; }
+.page-bar .input.page-search { width: 280px; }
 @media (max-width: 639px) {
   .page-body { padding: 16px 12px 40px; }
 }

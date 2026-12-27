@@ -141,7 +141,7 @@ async function onDrop(e: DragEvent) {
       @contextmenu.prevent="menuOpen = true"
     >
       <span v-if="isStudy" class="tree-toggle" />
-      <button v-else class="tree-toggle" :class="{ open: expanded, empty: !node.children.length }" @click.prevent.stop="expanded = !expanded">
+      <button v-else class="tree-toggle" :class="{ open: expanded, empty: !node.children.length }" :aria-label="expanded ? $t('task.fold') : $t('task.unfold')" :aria-expanded="expanded" @click.prevent.stop="expanded = !expanded">
         <ChevronRight :size="13" />
       </button>
       <BookCheck v-if="isStudy" :size="15" :stroke-width="1.8" class="tree-icon" />
