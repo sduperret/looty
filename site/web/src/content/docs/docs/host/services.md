@@ -8,6 +8,18 @@ description: "Set up Looty optional services: SMTP email, Web Push and UnifiedPu
 
 Set it up in *Administration > Email* (recommended), or with variables as a fallback: `SMTP_HOST`, `SMTP_FROM` (both required to enable it), `SMTP_PORT`, `SMTP_SECURITY` (`starttls`, `tls`, `none`), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_NAME`. The compose files pass these from `.env`.
 
+## Tasks by email (IMAP)
+
+Members can write to a mailbox reserved for Looty and find a task (see [Mail](/docs/use/features/mail/)). Set it up in *Administration > Email*:
+
+1. Create a mailbox used for nothing else, for example `looty@example.com`. Your provider must deliver "+" addresses (`looty+site@example.com`) to it.
+2. Enter its IMAP details. Looty connects, creates a `Looty-processed` folder and sends itself a test message at a "+" address. Without SMTP, send any email to the address shown.
+3. The feature turns on when that message arrives, usually within a minute.
+
+Looty reads the messages that arrive after the setup and leaves older ones alone. Processed messages move to the `Looty-processed` folder and are deleted after 30 days (15 to 365). Only members are recognised. Anyone else is ignored without a reply, and the last 30 refusals are listed on the same page.
+
+To check who wrote a message, the server looks up DKIM keys and needs outgoing DNS. A mailbox on a private network needs `CALDAV_ALLOW_PRIVATE=true`.
+
 ## Push notifications
 
 - **Web Push** (browsers and iPhone web app) works out of the box: Looty creates its own VAPID key on first use and stores it encrypted. Your instance must be served over HTTPS and be able to reach the push services of the browsers.
