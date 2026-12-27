@@ -114,7 +114,7 @@ async fn fake_issue(State(h): State<Fake>, headers: HeaderMap, Path(n): Path<i64
 }
 
 async fn fake_create(State(h): State<Fake>, headers: HeaderMap, Json(b): Json<Value>) -> Response {
-    if h.lock().unwrap().slow {
+    if std::mem::take(&mut h.lock().unwrap().slow) {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     }
     let mut h = h.lock().unwrap();
@@ -925,9 +925,18 @@ async fn a_closed_tab_or_a_long_import_leaves_no_issue_without_its_task(pool: Pg
     assert!(w.hub.lock().unwrap().created.is_empty());
 
     w.hub.lock().unwrap().slow = true;
-    assert!(tokio::time::timeout(std::time::Duration::from_millis(250), w.api(w.ana, "POST", &url, Value::Null)).await.is_err());
+    let received = async {
+        while w.hub.lock().unwrap().slow {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        _ = w.api(w.ana, "POST", &url, Value::Null) => panic!("answered before the tab was closed"),
+        _ = received => {}
+    }
     sync_board(&w.state, w.board).await.unwrap();
-    assert_eq!((w.hub.lock().unwrap().created.len(), w.count().await), (1, 1));
+    let created = w.hub.lock().unwrap().created.len();
+    assert_eq!((created, w.count().await), (1, 1));
     assert_eq!(w.task(1).await.to_string(), t["id"].as_str().unwrap());
 }
 
