@@ -132,7 +132,7 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
 
       <div v-if="searchOpen" class="tb-search">
         <Search :size="14" class="faint" />
-        <input ref="search" v-model="f.q.value" :placeholder="t('filters.searchTasks')" @keydown.esc="f.q.value = ''; searchOpen = false; ($event.target as HTMLElement).blur()" @blur="!f.q.value && (searchOpen = false)" />
+        <input ref="search" v-model="f.q.value" :placeholder="t(board.github?.length ? 'filters.searchIssues' : 'filters.searchTasks')" @keydown.esc="f.q.value = ''; searchOpen = false; ($event.target as HTMLElement).blur()" @blur="!f.q.value && (searchOpen = false)" />
         <button v-if="f.q.value" @click="f.q.value = ''"><X :size="13" /></button>
       </div>
       <UiTooltip v-else :text="t('common.search')" shortcut="f">

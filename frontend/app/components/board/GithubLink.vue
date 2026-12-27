@@ -49,6 +49,9 @@ const save = () => run(async () => {
   Object.assign(form, { repo: '', label: '' })
 })
 const sync = () => run(async () => { await api(`${base.value}/sync`, { method: 'POST' }); toast.success(t('github.synced')) })
+const newTasks = computed(() => linked.value.find((l) => l.new_tasks))
+const newTasksItems = computed(() => [{ value: null as number | null, label: t('github.newTasksNone') }, ...linked.value.map((l) => ({ value: l.repo_id as number | null, label: t('github.newTasksIn', { repo: l.repo }), hint: t(l.private ? 'github.private' : 'github.public') }))])
+const setNewTasks = (id: number | null) => run(() => api(`${base.value}/new-tasks`, { method: 'PUT', body: { repo_id: id } }))
 async function unlink(l: BoardGithub) {
   if (!(await confirmDialog({ title: t('github.unlinkTitle', { repo: l.repo }), message: t('github.unlinkMessage'), confirmLabel: t('github.unlink'), danger: true }))) return
   await run(() => api(`${base.value}/${l.repo_id}`, { method: 'DELETE' }))
@@ -77,6 +80,13 @@ async function connect() {
           <UiButton size="sm" variant="ghost" :icon="Unplug" :disabled="busy" :aria-label="`${t('github.unlink')} ${l.repo}`" @click="unlink(l)">{{ t('github.unlink') }}</UiButton>
         </li>
       </ul>
+      <div class="field">
+        <label class="field-label">{{ t('github.newTasks') }}</label>
+        <UiCombobox :model-value="newTasks?.repo_id ?? null" :items="newTasksItems" :width="380" @update:model-value="setNewTasks($event as number | null)">
+          <button type="button" class="select" :disabled="busy" :aria-label="t('github.newTasks')"><span class="truncate">{{ newTasks ? t('github.newTasksIn', { repo: newTasks.repo }) : t('github.newTasksNone') }}</span><ChevronDown :size="14" class="select-ic" /></button>
+        </UiCombobox>
+        <p class="text after">{{ t('github.newTasksHint') }}</p>
+      </div>
       <p class="text">{{ t('github.rules') }}</p>
       <div class="actions">
         <UiButton variant="ghost" :icon="Plus" :disabled="busy" @click="adding = true">{{ t('github.addRepo') }}</UiButton>
@@ -123,6 +133,7 @@ async function connect() {
 <style scoped>
 .gh { margin-top: 16px; display: flex; flex-direction: column; gap: 16px; }
 .text { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); line-height: 1.5; }
+.after { margin-top: 8px; }
 .repos { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-card); }
 .linked { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
 .linked + .linked { border-top: 1px solid var(--border); }

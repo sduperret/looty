@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, Plus, ListTree, Repeat } from 'lucide-vue-next'
+import { ChevronRight, CircleDot, Plus, ListTree, Repeat } from 'lucide-vue-next'
 import type { Board, Task } from '~/types'
 import { columnProgress, allTasks } from '~/composables/useBoard'
 import { useWorkspace } from '~/composables/useWorkspace'
@@ -13,9 +13,9 @@ const emit = defineEmits<{
   (e: 'open', t: Task): void
   (e: 'toggle', t: Task, ev: MouseEvent): void
   (e: 'menu', t: Task, ev: MouseEvent): void
-  (e: 'create', columnId: string, title: string, atTop: boolean): void
+  (e: 'create', columnId: string, titles: string[], atTop: boolean, issue: number | null): void
   /** Formulaire complet de création dans cette colonne, avec le titre déjà saisi. */
-  (e: 'expand', columnId: string, title: string, atTop: boolean): void
+  (e: 'expand', columnId: string, title: string, atTop: boolean, issue: number | null): void
 }>()
 const { member } = useWorkspace()
 const { formatDate } = useI18n()
@@ -29,6 +29,7 @@ const subCount = (id: string) => {
   const list = children.value.get(id)
   return list ? `${list.filter((x) => doneFor(x, user.value?.id)).length}/${list.length}` : ''
 }
+const manyRepos = computed(() => (props.fullBoard.github?.length ?? 0) > 1)
 const unfolded = ref<Record<string, boolean>>({})
 
 const dueRel = useDueRel()
@@ -53,7 +54,7 @@ function dueTone(tk: Task) {
       </header>
       <div v-show="!collapsed[col.id]">
         <div v-if="adding === col.id" class="lv-quick">
-          <BoardQuickAdd start-open :placeholder="$t('task.titlePlaceholder')" @create="(title) => emit('create', col.id, title, true)" @expand="(title) => emit('expand', col.id, title, true)" @close="adding = null" />
+          <BoardQuickAdd start-open :placeholder="$t('task.titlePlaceholder')" :github="fullBoard.github" :done="fullBoard.automations?.on_complete_move_to === col.id" @create="(titles, issue) => emit('create', col.id, titles, true, issue)" @expand="(title, issue) => emit('expand', col.id, title, true, issue)" @close="adding = null" />
         </div>
         <template v-for="tk in col.tasks" :key="tk.id">
         <div
@@ -69,6 +70,7 @@ function dueTone(tk: Task) {
           </button>
           <span class="lv-title truncate">{{ tk.title }}<span v-if="tk.parent_id && parents.get(tk.parent_id)" class="lv-parent"> · {{ parents.get(tk.parent_id) }}</span></span>
           <button v-if="children.get(tk.id)" type="button" class="lv-sub" :aria-expanded="!!unfolded[tk.id]" :aria-label="$t('task.showSubtasksOf', { count: subCount(tk.id) })" @click.stop="unfolded[tk.id] = !unfolded[tk.id]"><ListTree :size="12" aria-hidden="true" />{{ subCount(tk.id) }}<ChevronRight :size="12" class="lv-sub-chev" aria-hidden="true" /></button>
+          <span v-if="tk.github" class="lv-issue" :title="`${tk.github.repo}#${tk.github.number}`"><CircleDot :size="12" aria-hidden="true" /><span v-if="manyRepos" class="truncate">{{ tk.github.repo.split('/').pop() }}</span>#{{ tk.github.number }}</span>
           <span class="lv-labels">
             <span v-for="l in tk.labels.slice(0, 3)" :key="l.id" class="lv-label" :style="{ '--label': l.color }"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>
           </span>
@@ -133,6 +135,8 @@ function dueTone(tk: Task) {
 .lv-sub-chev { transition: transform var(--dur-fast) var(--ease); }
 .lv-sub[aria-expanded='true'] .lv-sub-chev { transform: rotate(90deg); }
 .lv-subs { padding: 4px 8px 4px 58px; border-bottom: 1px solid var(--border); }
+.lv-issue { display: inline-flex; align-items: center; flex: none; max-width: 150px; color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.lv-issue svg { flex: none; margin-right: 4px; }
 .lv-labels { display: flex; gap: 4px; flex: none; width: 120px; overflow: hidden; }
 .lv-label {
   display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: var(--r-full);
@@ -148,7 +152,7 @@ function dueTone(tk: Task) {
 .lv-assignees > * + * { margin-left: -5px; }
 .lv-empty { padding: 10px 12px; color: var(--text-4); font-size: var(--fs-sm); }
 @media (max-width: 639px) {
-  .lv-labels { display: none; }
+  .lv-labels, .lv-issue svg, .lv-issue .truncate { display: none; }
   .lv-sub { height: 32px; }
   .lv-subs { padding-left: 24px; }
   .lv-row { padding: 0 12px; height: 46px; }

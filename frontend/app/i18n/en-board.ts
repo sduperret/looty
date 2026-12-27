@@ -17,7 +17,7 @@ export default {
     edited: 'edited', deleteTitle: 'Delete this comment?', empty: 'No comments yet. Write the first one below.',
   },
   filters: {
-    clear: 'Clear all', searchTasks: 'Search tasks…', completed: 'Completed tasks', doneShow: 'Show', doneHide: 'Hide', doneMine: 'Hide mine',
+    clear: 'Clear all', searchTasks: 'Search tasks…', searchIssues: 'Title or #number…', completed: 'Completed tasks', doneShow: 'Show', doneHide: 'Hide', doneMine: 'Hide mine',
     showSubtasks: 'Show sub-tasks as cards', showing: '{shown} of {total}', wontDoHint: 'Only the tasks you marked "I won\'t do this".', unassigned: 'Unassigned',
     due: { overdue: 'Overdue', today: 'Today', week: 'This week', none: 'No due date' },
   },

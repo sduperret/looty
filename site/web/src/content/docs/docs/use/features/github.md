@@ -44,11 +44,17 @@ Unlinking a repository keeps its tasks, as ordinary ones, and does not affect th
 
 ## Create an issue from a task
 
-Adding a task to a linked board sends nothing to GitHub. To publish one, open it and choose *Create the issue*, or turn on *GitHub issue* when you create the task. You need the right to edit boards and a connected GitHub account.
+Adding a task to a linked board sends nothing to GitHub. To publish one, open it and choose *Create the issue*, or turn on *Issue in …* when you create the task, also when adding it from a column. You need the right to edit boards and a connected GitHub account.
+
+If most tasks of the board should become issues, a workspace administrator can choose a repository in the board settings, *GitHub* tab, *New tasks*. The issue is then ticked in advance for people whose GitHub account is connected, and each of them can untick it. It never is for a personal or repeated task, nor in the column of closed issues. With the issue ticked, only <kbd>Enter</kbd> creates the task: leaving the field publishes nothing. When you paste several lines, Looty asks before creating several issues.
 
 The issue gets the title, the description, the repository's labels and the people assigned. Images and comments stay in Looty. The description is then edited on GitHub. If the repository is public, anyone can read the issue and see the GitHub accounts of the people assigned.
 
 Tasks that are personal, repeated, validated per person or already done cannot become issues.
+
+## Find an issue and start a branch
+
+The search of the board accepts an issue number: `142`, `#142` or `site#142`. At the top of a linked task, a banner leads to the issue. Its *Branch* button, or the <kbd>B</kbd> key, copies a branch name such as `142-mobile-menu-open`.
 
 ## Rename an issue
 
@@ -58,7 +64,7 @@ Change the title of the task: the issue is renamed in your name. If GitHub refus
 
 The sub-issues of GitHub are filed under their parent on the board, at any depth. They keep their own card and their own column, with the name of the parent above the title.
 
-Change the *Parent task* of a linked task and the issue follows on GitHub, in your name. Sub-tasks added in Looty stay there, unless you turn on *GitHub issue* next to the new title or choose *Create the issue* later. The new issue is then filed under the one of the parent task.
+Change the *Parent task* of a linked task and the issue follows on GitHub, in your name. Sub-tasks added in Looty stay there, unless you turn on *Issue in …* next to the new title or choose *Create the issue* later. The new issue is then filed under the one of the parent task.
 
 A parent issue that is not on the board is shown as a link. Moving or deleting a task leaves the issues filed under it where they are.
 
@@ -74,7 +80,7 @@ If GitHub refuses, or if you have not connected your account, the change stays i
 
 The comments of the issue show in the *Activity* of the task, with their author and a *GitHub* link. New ones notify the people assigned to the task and the members mentioned who connected their GitHub account, except those written by bots. They are edited and deleted on GitHub.
 
-Your own comments stay in Looty: *Comment* sends nothing to GitHub. To answer on the issue, write your text and choose *Reply on GitHub*: it is published in your name. A member you mention is mentioned on GitHub too if they connected their account; otherwise only their name is sent. A reply cannot contain an image stored in Looty.
+Your own comments stay in Looty as long as *Team* is selected above the text. To answer on the issue, choose *GitHub issue*, then *Publish on GitHub*: the message is published in your name. The choice goes back to *Team* after each message. A member you mention is mentioned on GitHub too if they connected their account; otherwise only their name is sent. A reply cannot contain an image stored in Looty.
 
 After an update or a new link, older comments arrive little by little, without notifying anyone.
 

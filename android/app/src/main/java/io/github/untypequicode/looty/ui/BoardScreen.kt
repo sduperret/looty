@@ -80,7 +80,7 @@ fun BoardScreen(state: AppState, boardId: String, onBack: () -> Unit, onTask: (S
     fun visible(t: Task) = t.hasOwnCard && (showDone || !t.doneFor(me)) && (!onlyMine || me in t.assignees) &&
         (labelFilter.isEmpty() || t.labels.any { it.id in labelFilter }) &&
         (peopleFilter.isEmpty() || t.assignees.any { it in peopleFilter } || ("" in peopleFilter && t.assignees.isEmpty())) &&
-        (search.isNullOrBlank() || t.title.contains(search!!.trim(), ignoreCase = true))
+        (search.isNullOrBlank() || t.title.contains(search!!.trim(), ignoreCase = true) || t.github?.matches(search!!) == true)
 
     Scaffold(
         topBar = {
@@ -252,8 +252,9 @@ private fun TaskRow(state: AppState, board: BoardFull, t: Task, onClick: () -> U
                 Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     textDecoration = if (done) TextDecoration.LineThrough else null, color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
             }
-            if (t.labels.isNotEmpty() || due != null || subtasks.isNotEmpty() || t.private_to != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (t.labels.isNotEmpty() || due != null || subtasks.isNotEmpty() || t.private_to != null || t.github != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (t.private_to != null) Icon(Icons.Outlined.Lock, stringResource(R.string.personal_badge), Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                t.github?.let { Text("#${it.number}", style = monoStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (due != null) {
                     val overdue = !done && due.isBefore(LocalDate.now())
                     Text(dayLabel(due), style = monoStyle(), color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -359,9 +360,10 @@ fun TaskCard(state: AppState, board: BoardFull, t: Task, onClick: () -> Unit, on
                 Text(t.title, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     color = if (done) colors.onSurfaceVariant else colors.onSurface, textDecoration = if (done) TextDecoration.LineThrough else null, modifier = Modifier.weight(1f))
             }
-            val hasMeta = t.priority != 0 || t.labels.isNotEmpty() || due != null || subtasks.isNotEmpty() || t.private_to != null || t.assignees.isNotEmpty()
+            val hasMeta = t.priority != 0 || t.labels.isNotEmpty() || due != null || subtasks.isNotEmpty() || t.private_to != null || t.assignees.isNotEmpty() || t.github != null
             if (hasMeta) Row(verticalAlignment = Alignment.CenterVertically) {
                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    t.github?.let { Text("#${it.number}", style = monoStyle(MaterialTheme.typography.labelMedium), color = colors.onSurfaceVariant) }
                     if (t.priority != 0) PriorityIcon(t.priority)
                     t.labels.take(3).forEach { l -> LabelPill(l) }
                     if (due != null) {

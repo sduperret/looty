@@ -20,6 +20,8 @@ export interface CreateTaskDefaults {
   atTop?: boolean
   /** Ouvre le formulaire complet (ex. depuis l'ajout rapide d'une colonne). */
   full?: boolean
+  /** Dépôt de l'issue choisi dans l'ajout rapide ; absent : ce que propose le tableau. */
+  issue?: number | null
 }
 const createTaskOpen = ref(false)
 const createTaskDefaults = ref<CreateTaskDefaults>({})
