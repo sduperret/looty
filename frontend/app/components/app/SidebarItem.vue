@@ -2,7 +2,7 @@
 import type { Component } from 'vue'
 const NuxtLink = resolveComponent('NuxtLink')
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   to?: string
   icon?: Component
   emoji?: string | null
@@ -11,7 +11,10 @@ const props = defineProps<{
   active?: boolean
   depth?: number
   exact?: boolean
-}>()
+}>(), {
+  // Sans défaut explicite, Vue donne `false` à un booléen absent : l’adresse ne serait jamais comparée.
+  active: undefined,
+})
 const route = useRoute()
 const isActive = computed(() => {
   if (props.active !== undefined) return props.active
