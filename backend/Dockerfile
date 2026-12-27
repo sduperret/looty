@@ -27,12 +27,15 @@ WORKDIR /app
 ARG WITH_LATEX=1
 RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 ca-certificates \
  && if [ "$WITH_LATEX" = "1" ]; then apt-get install -y --no-install-recommends \
-      latexmk texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended \
+      texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended \
       texlive-lang-french texlive-lang-english texlive-xetex texlive-luatex texlive-bibtex-extra texlive-science texlive-pictures biber lmodern \
       xz-utils texlive-font-utils ghostscript; fi \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /app/target/release/backend /app/backend
 # `docker compose exec backend looty doctor` : diagnostic de l'installation.
 RUN ln -s /app/backend /usr/local/bin/looty
+# Les outils TeX traitent des fichiers de membres : le serveur les lance sous cet utilisateur, sans accès à ses secrets (src/latex.rs).
+RUN useradd --system --uid 10002 --user-group --no-create-home --shell /usr/sbin/nologin latex
+ENV LATEX_UID=10002
 EXPOSE 8080
 CMD ["/app/backend"]

@@ -1,12 +1,14 @@
 //! Compilation LaTeX sur le serveur.
 //!
 //! Les fichiers du projet sont écrits dans un dossier temporaire puis compilés :
-//! `latexmk` s'il est installé, sinon le moteur choisi (pdflatex, xelatex, lualatex)
-//! lancé autant de fois que nécessaire, avec bibtex/biber pour la bibliographie.
+//! le moteur choisi (pdflatex, xelatex, lualatex) lancé autant de fois que nécessaire, avec
+//! bibtex/biber et makeindex (latex_plan.rs, qui dit aussi pourquoi `latexmk` n'est pas utilisé).
 //!
-//! Sécurité : jamais de shell-escape ; lecture et écriture limitées au dossier du projet
-//! (`openin_any=p`, `openout_any=p`) ; une minute au plus par passe ; deux compilations
-//! simultanées au plus. Moteurs cherchés dans `LATEX_BIN_DIR` puis dans le PATH.
+//! Sécurité : le contenu d'un projet n'est pas de confiance. Jamais de shell-escape ; lecture et écriture
+//! limitées au dossier du projet (`openin_any=p`, `openout_any=p`) ; aucun secret du serveur dans
+//! l'environnement ; dans l'image Docker, un utilisateur sans droits (`LATEX_UID`) ; une minute au plus par
+//! passe, trois en tout ; deux compilations simultanées au plus. Moteurs cherchés dans `LATEX_BIN_DIR` puis
+//! dans le PATH.
 
 use axum::{
     body::Body,
@@ -26,11 +28,130 @@ use uuid::Uuid;
 
 use crate::access::AuthUser;
 use crate::error::{ApiError, ApiResult};
+use crate::latex_plan::{file_arg, keep_env, read_regular, read_text, Plan};
 use crate::projects::{all_files, file_bytes, project_for, Need};
 use crate::state::AppState;
 
 static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
 const PASS_TIMEOUT: Duration = Duration::from_secs(60);
+const TOTAL_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// Dossier jetable d'une compilation, supprimé à la fin (même si la requête est abandonnée).
+struct Job(PathBuf);
+
+impl Job {
+    fn new() -> std::io::Result<Job> {
+        let job = Job(std::env::temp_dir().join(format!("looty-tex-{}", Uuid::new_v4())));
+        std::fs::create_dir_all(job.src())?;
+        std::fs::create_dir_all(job.texmf_var())?;
+        Ok(job)
+    }
+
+    /// Copie du projet.
+    fn src(&self) -> PathBuf {
+        self.0.join("src")
+    }
+
+    /// Dossier personnel des outils. Séparé du projet : TeX Live y lit des réglages (fmtutil.cnf, mktex.cnf) qui
+    /// peuvent lancer des commandes, un projet ne doit pas pouvoir les fournir.
+    fn home(&self) -> PathBuf {
+        self.0.join("home")
+    }
+
+    fn texmf_var(&self) -> PathBuf {
+        self.home().join(".texmf-var")
+    }
+
+    /// Commande d'un outil dans le dossier du projet, sans les secrets du serveur.
+    fn command(&self, program: &FsPath) -> tokio::process::Command {
+        let mut cmd = tokio::process::Command::new(program);
+        cmd.current_dir(self.src())
+            .env_clear()
+            .envs(std::env::vars_os().filter(|(k, _)| k.to_str().is_some_and(keep_env)))
+            .env("openin_any", "p")
+            .env("openout_any", "p")
+            .env("shell_escape", "f")
+            .env("HOME", self.home())
+            // Paquets LaTeX de l'instance (latex_packages.rs) : lus en plus du TeX Live de l'image.
+            .env("TEXMFHOME", crate::latex_packages::texmf_home())
+            .env("TEXMFVAR", self.texmf_var())
+            .env("TEXMFCONFIG", self.home().join(".texmf-config"))
+            .env("max_print_line", "1000")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        if let Some(uid) = unprivileged_uid() {
+            cmd.uid(uid).gid(uid);
+        }
+        cmd
+    }
+
+    /// Fichiers prêts : cartes de polices de l'instance, puis dossier donné à l'utilisateur sans droits.
+    #[cfg(unix)]
+    fn hand_over(&self) -> std::io::Result<()> {
+        use std::os::unix::fs::{lchown, symlink};
+        let maps = crate::latex_packages::texmf_var().join("fonts").join("map");
+        if maps.is_dir() {
+            std::fs::create_dir_all(self.texmf_var().join("fonts"))?;
+            symlink(maps, self.texmf_var().join("fonts").join("map"))?;
+        }
+        let Some(uid) = unprivileged_uid() else { return Ok(()) };
+        close_files()?;
+        let mut todo = vec![self.0.clone()];
+        while let Some(path) = todo.pop() {
+            lchown(&path, Some(uid), Some(uid))?;
+            if std::fs::symlink_metadata(&path)?.is_dir() {
+                for e in std::fs::read_dir(&path)? {
+                    todo.push(e?.path());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(not(unix))]
+    fn hand_over(&self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Un document LuaLaTeX peut lire tout ce que son utilisateur peut lire (`openin_any` ne vaut pas pour `io.open`) : les
+/// fichiers envoyés et les sauvegardes sont fermés aux autres utilisateurs. Le dossier des fichiers garde le droit de
+/// traverser, sans lister (noms aléatoires), car les paquets LaTeX de l'instance sont dedans.
+#[cfg(unix)]
+fn close_files() -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let others = |dir: &FsPath, rights: u32| -> std::io::Result<()> {
+        let Ok(mode) = std::fs::metadata(dir).map(|m| m.permissions().mode() & 0o7777) else { return Ok(()) };
+        let wanted = mode & !0o007 | rights;
+        if wanted == mode { Ok(()) } else { std::fs::set_permissions(dir, std::fs::Permissions::from_mode(wanted)) }
+    };
+    let uploads = FsPath::new(crate::upload::UPLOAD_DIR);
+    if let Ok(entries) = std::fs::read_dir(uploads) {
+        for e in entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+            others(&e.path(), if e.file_name() == "latex" { 0o005 } else { 0 })?;
+        }
+    }
+    others(uploads, 0o001)?;
+    others(&crate::backup::backup_dir(), 0)
+}
+
+/// Utilisateur des outils TeX (`LATEX_UID`, défini par l'image Docker), quand le serveur tourne en root.
+#[cfg(unix)]
+fn unprivileged_uid() -> Option<u32> {
+    if unsafe { libc::geteuid() } != 0 {
+        return None;
+    }
+    std::env::var("LATEX_UID").ok()?.trim().parse().ok().filter(|uid| *uid != 0)
+}
 
 pub(crate) fn output_path(project: Uuid) -> PathBuf {
     PathBuf::from(crate::upload::UPLOAD_DIR).join("projects").join(project.to_string()).join("output.pdf")
@@ -100,38 +221,12 @@ pub(crate) fn parse_log(log: &str) -> Vec<Issue> {
     out
 }
 
-async fn run(dir: &FsPath, program: &FsPath, args: &[&str]) -> ApiResult<(bool, String)> {
-    let mut cmd = tokio::process::Command::new(program);
-    cmd.args(args)
-        .current_dir(dir)
-        .env("openin_any", "p")
-        .env("openout_any", "p")
-        .env("shell_escape", "f")
-        .env("HOME", dir)
-        // Paquets LaTeX de l'instance (latex_packages.rs) : lus en plus du TeX Live de l'image.
-        .env("TEXMFHOME", crate::latex_packages::texmf_home())
-        .env("TEXMFVAR", texmf_var(dir))
-        .env("max_print_line", "1000")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    let child = cmd.spawn().map_err(|e| ApiError::Internal(format!("latex spawn: {e}")))?;
-    match tokio::time::timeout(PASS_TIMEOUT, child.wait_with_output()).await {
+async fn run(job: &Job, program: &FsPath, args: &[String], left: Duration) -> ApiResult<(bool, String)> {
+    let child = job.command(program).args(args).spawn().map_err(|e| ApiError::Internal(format!("latex spawn: {e}")))?;
+    match tokio::time::timeout(PASS_TIMEOUT.min(left), child.wait_with_output()).await {
         Ok(Ok(o)) => Ok((o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))),
         Ok(Err(e)) => Err(ApiError::Internal(format!("latex: {e}"))),
         Err(_) => Err(ApiError::bad_request("latex_timeout")),
-    }
-}
-
-/// `TEXMFVAR` d'une passe : celui de l'instance quand l'ajout d'un paquet de polices y a régénéré les cartes de
-/// polices, sinon un dossier jetable dans le dossier de travail.
-fn texmf_var(dir: &FsPath) -> PathBuf {
-    let shared = crate::latex_packages::texmf_var();
-    if shared.join("fonts").join("map").is_dir() {
-        shared
-    } else {
-        dir.join(".texmf-var")
     }
 }
 
@@ -162,8 +257,8 @@ pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     let started = Instant::now();
 
     // Dossier de travail : copie du projet.
-    let dir = std::env::temp_dir().join(format!("looty-tex-{}", Uuid::new_v4()));
-    tokio::fs::create_dir_all(&dir).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+    let job = Job::new().map_err(|e| ApiError::Internal(e.to_string()))?;
+    let dir = job.src();
     let result = async {
         let files = all_files(&state, id).await?;
         if !files.iter().any(|f| f.path == main && !f.is_dir) {
@@ -186,73 +281,42 @@ pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Pa
         }
         // Images EPS : pdfLaTeX les convertit par le shell escape, coupé ici. Looty les convertit avant (epstopdf, Ghostscript
         // en mode sûr) sous le nom que cherche le paquet epstopdf (`logo-eps-converted-to.pdf`), sauf si le projet l'a déjà.
-        convert_eps(&dir, &files).await;
-        let stem = main.trim_end_matches(".tex").to_string();
+        job.hand_over().map_err(|e| ApiError::Internal(format!("latex: {e}")))?;
+        convert_eps(&job, &files).await;
         // Compilation depuis la racine du projet (chemins relatifs à la racine, comme Overleaf).
-        let main_dir = dir.clone();
-        let main_file = main.clone();
-        let base = FsPath::new(&stem).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(stem.clone());
-        let mut log = String::new();
-        let flags = ["-interaction=nonstopmode", "-file-line-error", "-no-shell-escape", "-halt-on-error"];
-        if let Some(latexmk) = find("latexmk") {
-            let mode = match engine {
-                "xelatex" => "-xelatex",
-                "lualatex" => "-lualatex",
-                _ => "-pdf",
+        let mut plan = Plan::new(&dir, &main);
+        let (mut ok, mut log) = (true, String::new());
+        while let Some(step) = plan.next(ok) {
+            let bin = match step.tool.program() {
+                None => Some(engine_bin.clone()),
+                Some(tool) => find(tool),
             };
-            let mut args = vec![mode];
-            args.extend_from_slice(&flags);
-            args.push(&main_file);
-            let (_, out) = run(&main_dir, &latexmk, &args).await?;
-            log.push_str(&out);
-        } else {
-            let mut args: Vec<&str> = flags.to_vec();
-            args.push(&main_file);
-            let (mut ok, out) = run(&main_dir, &engine_bin, &args).await?;
-            log.push_str(&out);
-            // Bibliographie : biber (biblatex) ou bibtex, puis deux passes.
-            let aux = tokio::fs::read_to_string(main_dir.join(format!("{base}.aux"))).await.unwrap_or_default();
-            let bcf = main_dir.join(format!("{base}.bcf"));
-            let mut extra: u32 = 0;
-            if ok && bcf.exists() {
-                if let Some(biber) = find("biber") {
-                    let (_, out) = run(&main_dir, &biber, &[&base]).await?;
-                    log.push_str(&out);
-                    extra = 2;
-                }
-            } else if ok && aux.contains("\\bibdata") {
-                if let Some(bibtex) = find("bibtex") {
-                    let (_, out) = run(&main_dir, &bibtex, &[&base]).await?;
-                    log.push_str(&out);
-                    extra = 2;
-                }
-            }
-            let mut passes = 0;
-            while ok && passes < 3 && (extra > 0 || log_needs_rerun(&main_dir, &base).await) {
-                let (o, out) = run(&main_dir, &engine_bin, &args).await?;
-                ok = o;
+            let Some(bin) = bin else { continue };
+            let left = TOTAL_TIMEOUT.saturating_sub(started.elapsed());
+            let (success, out) = run(&job, &bin, &step.args, left).await?;
+            if step.tool.program().is_none() {
+                ok = success;
                 log = out;
-                extra = extra.saturating_sub(1);
-                passes += 1;
             }
         }
         // Le journal complet du dernier passage fait foi.
-        let full_log = tokio::fs::read_to_string(main_dir.join(format!("{base}.log"))).await.unwrap_or(log);
-        let pdf = main_dir.join(format!("{base}.pdf"));
-        let produced = tokio::fs::metadata(&pdf).await.is_ok_and(|m| m.len() > 0);
+        let base = plan.base();
+        let full_log = read_text(&dir.join(format!("{base}.log"))).unwrap_or(log);
+        let pdf = read_regular(&dir.join(format!("{base}.pdf"))).filter(|p| !p.is_empty());
+        let produced = pdf.is_some();
         let issues = parse_log(&full_log);
         let ok = produced && !issues.iter().any(|i| i.level == "error");
-        if produced {
+        if let Some(pdf) = pdf {
             let out = output_path(id);
             if let Some(parent) = out.parent() {
                 tokio::fs::create_dir_all(parent).await.map_err(|e| ApiError::Internal(e.to_string()))?;
             }
-            tokio::fs::copy(&pdf, &out).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+            tokio::fs::write(&out, pdf).await.map_err(|e| ApiError::Internal(e.to_string()))?;
         }
         Ok::<_, ApiError>((ok, produced, full_log, issues))
     }
     .await;
-    let _ = tokio::fs::remove_dir_all(&dir).await;
+    drop(job);
     let (ok, produced, log, issues) = result?;
     sqlx::query("UPDATE projects SET last_build_at = NOW(), last_build_ok = $2 WHERE id = $1").bind(id).bind(ok).execute(&state.pool).await?;
     let missing = if ok { Vec::new() } else { crate::latex_packages::missing(&state, &log).await };
@@ -281,7 +345,7 @@ pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Pa
 }
 
 /// PDF des images `.eps` du projet (50 au plus, 30 s chacune), à côté de l'original.
-async fn convert_eps(dir: &FsPath, files: &[crate::projects::FileRow]) {
+async fn convert_eps(job: &Job, files: &[crate::projects::FileRow]) {
     let Some(epstopdf) = find("epstopdf") else { return };
     let eps = files.iter().filter(|f| !f.is_dir && f.path.to_ascii_lowercase().ends_with(".eps")).take(50);
     for f in eps {
@@ -290,16 +354,8 @@ async fn convert_eps(dir: &FsPath, files: &[crate::projects::FileRow]) {
         if files.iter().any(|g| g.path == out) {
             continue;
         }
-        let mut cmd = tokio::process::Command::new(&epstopdf);
-        cmd.arg("--safer")
-            .arg(format!("--outfile={out}"))
-            .arg(&f.path)
-            .current_dir(dir)
-            .env("HOME", dir)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
+        let mut cmd = job.command(&epstopdf);
+        cmd.arg("--safer").arg(format!("--outfile={out}")).arg(file_arg(&f.path)).stdout(std::process::Stdio::null());
         let Ok(child) = cmd.spawn() else { return };
         match tokio::time::timeout(Duration::from_secs(30), child.wait_with_output()).await {
             Ok(Ok(o)) if !o.status.success() => tracing::info!("epstopdf {}: {}", f.path, String::from_utf8_lossy(&o.stderr)),
@@ -307,11 +363,6 @@ async fn convert_eps(dir: &FsPath, files: &[crate::projects::FileRow]) {
             _ => {}
         }
     }
-}
-
-async fn log_needs_rerun(dir: &FsPath, base: &str) -> bool {
-    let log = tokio::fs::read_to_string(dir.join(format!("{base}.log"))).await.unwrap_or_default();
-    log.contains("Rerun to get") || log.contains("Label(s) may have changed") || log.contains("Please rerun") || log.contains("Rerun LaTeX")
 }
 
 pub async fn output_pdf(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Response> {
@@ -337,6 +388,12 @@ pub async fn output_pdf(State(state): State<AppState>, user: AuthUser, Path(id):
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_three_copies_of_the_plan_are_the_same() {
+        let plan = include_str!("latex_plan.rs");
+        assert!(plan == include_str!("../../bridge/src/latex_plan.rs") && plan == include_str!("../../desktop/src-tauri/src/latex_plan.rs"));
+    }
 
     #[test]
     fn log_issues() {

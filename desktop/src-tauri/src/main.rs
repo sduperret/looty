@@ -3,6 +3,7 @@
 
 mod config;
 mod latex;
+mod latex_plan;
 mod offline;
 mod present;
 mod proxy;

@@ -45,6 +45,8 @@ mod tunnel;
 mod tunnel_latex;
 mod tunnel_relay;
 mod latex;
+mod net_guard;
+mod latex_plan;
 mod latex_packages;
 mod drive;
 mod extract;
@@ -311,7 +313,7 @@ fn app(state: state::AppState) -> Router {
                 }),
         );
 
-    Router::new()
+    let router = Router::new()
         .route("/uploads/{name}", get(upload::serve_upload))
         .merge(projects::public_routes())
         .route("/metrics", get(status::metrics))
@@ -337,7 +339,15 @@ fn app(state: state::AppState) -> Router {
         .layer(SetResponseHeaderLayer::if_not_present(
             header::X_FRAME_OPTIONS,
             HeaderValue::from_static("DENY"),
-        ))
+        ));
+    if !slide_secure {
+        return router;
+    }
+    // Reçu par le navigateur sur /api, valable pour tout le domaine : même effet derrière Caddy, Traefik ou un autre proxy.
+    router.layer(SetResponseHeaderLayer::if_not_present(
+        header::STRICT_TRANSPORT_SECURITY,
+        HeaderValue::from_static("max-age=15552000"),
+    ))
 }
 
 /// Crée le fournisseur OIDC par défaut à partir des variables d'environnement si aucun n'existe.
