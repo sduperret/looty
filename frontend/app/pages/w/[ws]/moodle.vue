@@ -273,7 +273,7 @@ useHead({ title: () => t('moodle.title') })
     <AppPageHeader :crumbs="[{ label: conn?.site_name || t('moodle.title'), icon: GraduationCap }]">
       <template v-if="connected">
         <UiTooltip :text="t('moodle.refresh')"><UiButton size="sm" variant="ghost" :icon="RefreshCw" :aria-label="t('moodle.refresh')" @click="refreshAll" /></UiTooltip>
-        <UiButton size="sm" :icon="ExternalLink" @click="openSite()">{{ t('moodle.open') }}</UiButton>
+        <UiButton size="sm" :icon="ExternalLink" :title="t('moodle.open')" @click="openSite()">{{ t('moodle.open') }}</UiButton>
         <UiMenu v-model:open="moreOpen" :items="moreItems" placement="bottom-end">
           <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('common.more')" />
         </UiMenu>

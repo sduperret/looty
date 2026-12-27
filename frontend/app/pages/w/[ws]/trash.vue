@@ -49,7 +49,7 @@ useHead({ title: () => t('trash.title') })
   <div class="page">
     <AppPageHeader :crumbs="[{ label: t('trash.title'), icon: Trash2 }]">
       <UiSegmented v-model="tab" :options="[{ value: 'tasks', label: `${t('trash.tasks')}${data?.tasks.length ? ` · ${data.tasks.length}` : ''}` }, { value: 'pages', label: `${t('trash.pages')}${data?.pages.length ? ` · ${data.pages.length}` : ''}` }, { value: 'study', label: `${t('trash.study')}${data?.studies?.length ? ` · ${data.studies.length}` : ''}` }]" />
-      <UiButton v-if="isAdmin && count" size="sm" variant="ghost" :icon="X" @click="emptyTrash">{{ t('trash.empty') }}</UiButton>
+      <UiButton v-if="isAdmin && count" size="sm" variant="ghost" :icon="X" :title="t('trash.empty')" @click="emptyTrash">{{ t('trash.empty') }}</UiButton>
     </AppPageHeader>
     <div class="tr">
       <div class="tr-inner">

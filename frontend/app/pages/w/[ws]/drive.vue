@@ -221,9 +221,9 @@ useHead({ title: () => t('drive.title') })
         <button v-if="search" :aria-label="t('common.clear')" @click="search = ''"><X :size="13" /></button>
       </div>
       <template v-if="data?.can_upload">
-        <UiButton size="sm" variant="ghost" :icon="FolderPlus" @click="newFolder">{{ t('drive.newFolder') }}</UiButton>
+        <UiButton size="sm" variant="ghost" :icon="FolderPlus" :title="t('drive.newFolder')" @click="newFolder">{{ t('drive.newFolder') }}</UiButton>
         <UiCombobox :model-value="String(days)" v-model:open="daysOpen" :items="dayChoices.map((d) => ({ value: String(d), label: dayLabel(d) }))" :width="180" @update:model-value="(v) => (days = Number(v))">
-          <UiButton size="sm" variant="ghost" :icon="Timer" :title="t('drive.keepFor')">{{ dayLabel(days) }}</UiButton>
+          <UiButton size="sm" variant="ghost" :icon="Timer" class="ph-keep" :title="t('drive.keepFor')">{{ dayLabel(days) }}</UiButton>
         </UiCombobox>
         <UiTooltip :text="t('drive.newTextTip')"><UiButton size="sm" variant="ghost" :icon="ClipboardPaste" @click="openText()">{{ t('drive.newText') }}</UiButton></UiTooltip>
         <UiButton size="sm" variant="primary" :icon="Upload" @click="fileInput?.click()">{{ t('drive.upload') }}</UiButton>

@@ -63,10 +63,11 @@ const wsId = useWorkspaceId()
   flex: none;
   min-width: 0;
   background: var(--bg);
+  container: page-header / inline-size;
 }
 .ph-menu { display: none; margin-left: -6px; }
 .ph-personal { gap: 5px; color: var(--accent-text, var(--accent)); font-weight: 500; flex: none; }
-.ph-crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; overflow: hidden; }
+.ph-crumbs { display: flex; align-items: center; gap: 4px; min-width: 96px; flex: 1; overflow: hidden; }
 .ph-crumb {
   display: flex;
   align-items: center;
@@ -79,13 +80,23 @@ const wsId = useWorkspaceId()
   font-weight: 500;
   white-space: nowrap;
 }
-.ph-crumb:not(.last) { flex-shrink: 1; max-width: 220px; }
+.ph-crumb:not(.last) { flex-shrink: 4; max-width: 220px; }
 a.ph-crumb:hover { background: var(--bg-hover); color: var(--text); }
 .ph-crumb.last { color: var(--text); flex-shrink: 1; font-family: var(--font-display); font-size: 15px; font-weight: 600; }
 .ph-sep { color: var(--text-4); flex: none; }
 .ph-icon { color: var(--text-3); flex: none; }
 .ph-emoji { flex: none; }
 .ph-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+/* En-tête étroit (petite fenêtre, écran partagé) : les commandes secondaires se réduisent à leur icône, le titre et
+   l’action principale restent lisibles. `ph-keep` : le texte est une valeur, pas un nom. */
+@container page-header (max-width: 1080px) {
+  .ph-actions :deep(.btn:not(.btn-primary, .ph-keep):has(.btn-icon) .btn-label),
+  .ph-actions :deep(.seg-btn:has(svg) span) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .ph-actions :deep(.btn:not(.btn-primary, .ph-keep):has(.btn-icon)) { position: relative; gap: 0; padding: 0 5px; }
+  .ph-actions :deep(.seg-btn:has(svg)) { position: relative; gap: 0; }
+}
 @media (max-width: 1023px) {
   .ph-menu { display: inline-flex; }
   .ph-expand { display: none; }
