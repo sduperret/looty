@@ -36,4 +36,10 @@ class TaskRulesTest {
         // « Je ne ferai pas » puis un appui : validée.
         assertTrue(sub(ok = listOf("a"), wont = listOf("a")).toggled(emptyList(), "a").doneFor("a"))
     }
+
+    @Test fun anIssueIsFoundByItsNumber() {
+        val issue = TaskIssue(142, "", "Acme/site")
+        listOf("142", "#142", "#14", "site#142").forEach { assertTrue(it, issue.matches(it)) }
+        listOf("42", "#1420", "api#142", "site", "#", "").forEach { assertFalse(it, issue.matches(it)) }
+    }
 }

@@ -78,10 +78,12 @@ pub struct BoardLink {
     pub last_error: Option<String>,
     /// Étiquettes du dépôt : les autres labels du tableau ne sont pas envoyés.
     pub labels: Vec<String>,
+    /// Une issue y est proposée pour chaque nouvelle tâche ; un dépôt au plus par tableau.
+    pub new_tasks: bool,
 }
 
 pub(crate) async fn board_links(pool: &PgPool, board_id: Uuid) -> ApiResult<Vec<BoardLink>> {
-    Ok(sqlx::query_as("SELECT repo_id, repo, private, label, open_column_id, synced_until IS NOT NULL AS imported, last_sync_at, last_error, COALESCE(labels, '{}') AS labels FROM github_boards WHERE board_id = $1 ORDER BY created_at, repo")
+    Ok(sqlx::query_as("SELECT repo_id, repo, private, label, open_column_id, synced_until IS NOT NULL AS imported, last_sync_at, last_error, COALESCE(labels, '{}') AS labels, new_tasks FROM github_boards WHERE board_id = $1 ORDER BY created_at, repo")
         .bind(board_id)
         .fetch_all(pool)
         .await?)
@@ -470,7 +472,7 @@ async fn detach_if_gone(state: &AppState, task_id: Uuid) -> ApiResult<bool> {
 }
 
 pub fn board_routes() -> Router<AppState> {
-    Router::new().route("/", get(status).put(link)).route("/{repo_id}", axum::routing::delete(unlink)).route("/sync", post(sync_now))
+    Router::new().route("/", get(status).put(link)).route("/{repo_id}", axum::routing::delete(unlink)).route("/sync", post(sync_now)).route("/new-tasks", axum::routing::put(set_new_tasks))
 }
 
 pub fn user_routes() -> Router<AppState> {
@@ -680,6 +682,26 @@ async fn unlink(State(state): State<AppState>, user: AuthUser, Path((board, repo
     sqlx::query("DELETE FROM github_boards WHERE board_id = $1 AND repo_id = $2").bind(board).bind(repo).execute(&state.pool).await?;
     announce(&state, ws, board).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct NewTasksReq {
+    repo_id: Option<i64>,
+}
+
+async fn set_new_tasks(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>, Json(p): Json<NewTasksReq>) -> ApiResult<Json<Vec<BoardLink>>> {
+    let ws = require_board_admin(&state, &user, board).await?;
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("UPDATE github_boards SET new_tasks = FALSE WHERE board_id = $1 AND new_tasks").bind(board).execute(&mut *tx).await?;
+    if let Some(repo) = p.repo_id {
+        let n = sqlx::query("UPDATE github_boards SET new_tasks = TRUE WHERE board_id = $1 AND repo_id = $2").bind(board).bind(repo).execute(&mut *tx).await?.rows_affected();
+        if n == 0 {
+            return Err(ApiError::bad_request("github_not_linked"));
+        }
+    }
+    tx.commit().await?;
+    announce(&state, ws, board).await;
+    Ok(Json(board_links(&state.pool, board).await?))
 }
 
 async fn sync_now(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>) -> ApiResult<Json<Vec<BoardLink>>> {

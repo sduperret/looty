@@ -44,11 +44,17 @@ Délier un dépôt garde ses tâches, qui deviennent ordinaires, et ne touche pa
 
 ## Créer une issue depuis une tâche
 
-Ajouter une tâche à un tableau relié n’envoie rien sur GitHub. Pour en publier une, ouvrez-la et choisissez *Créer l’issue*, ou activez *Issue GitHub* en créant la tâche. Il faut pouvoir modifier les tableaux et avoir connecté son compte GitHub.
+Ajouter une tâche à un tableau relié n’envoie rien sur GitHub. Pour en publier une, ouvrez-la et choisissez *Créer l’issue*, ou activez *Issue dans …* en créant la tâche, y compris depuis une colonne. Il faut pouvoir modifier les tableaux et avoir connecté son compte GitHub.
+
+Si la plupart des tâches du tableau doivent devenir des issues, un administrateur de l’espace peut choisir un dépôt dans les paramètres du tableau, onglet *GitHub*, *Nouvelles tâches*. L’issue est alors cochée d’avance pour les personnes dont le compte GitHub est connecté, et chacune peut la décocher. Elle ne l’est jamais pour une tâche personnelle ou répétée, ni dans la colonne des issues fermées. Quand l’issue est cochée, seule la touche <kbd>Entrée</kbd> crée la tâche : quitter le champ ne publie rien. Si vous collez plusieurs lignes, Looty demande confirmation avant de créer plusieurs issues.
 
 L’issue reçoit le titre, la description, les étiquettes du dépôt et les personnes assignées. Les images et les commentaires restent dans Looty. La description se modifie ensuite sur GitHub. Si le dépôt est public, tout le monde peut lire l’issue et voir le compte GitHub des personnes assignées.
 
 Une tâche personnelle, répétée, validée par personne ou déjà terminée ne peut pas devenir une issue.
+
+## Retrouver une issue et commencer une branche
+
+La recherche du tableau accepte un numéro d’issue : `142`, `#142` ou `site#142`. En haut d’une tâche liée, un encart mène à l’issue. Son bouton *Branche*, ou la touche <kbd>B</kbd>, copie un nom de branche comme `142-menu-mobile-ouvert`.
 
 ## Renommer une issue
 
@@ -58,7 +64,7 @@ Changez le titre de la tâche : l’issue est renommée à votre nom. Si GitHub 
 
 Les sous-issues de GitHub se rangent sous leur parente dans le tableau, à tous les niveaux. Elles gardent leur propre carte et leur propre colonne, avec le nom de la parente au-dessus du titre.
 
-Changez la *Tâche parente* d’une tâche liée : l’issue suit sur GitHub, à votre nom. Les sous-tâches ajoutées dans Looty y restent, sauf si vous activez *Issue GitHub* à côté du nouveau titre ou choisissez *Créer l’issue* plus tard. La nouvelle issue se range alors sous celle de la tâche parente.
+Changez la *Tâche parente* d’une tâche liée : l’issue suit sur GitHub, à votre nom. Les sous-tâches ajoutées dans Looty y restent, sauf si vous activez *Issue dans …* à côté du nouveau titre ou choisissez *Créer l’issue* plus tard. La nouvelle issue se range alors sous celle de la tâche parente.
 
 Une issue parente absente du tableau est indiquée par un lien. Déplacer ou supprimer une tâche laisse en place les issues rangées dessous.
 
@@ -74,7 +80,7 @@ Si GitHub refuse, ou si vous n’avez pas connecté votre compte, le changement 
 
 Les commentaires de l’issue s’affichent dans l’*Activité* de la tâche, avec leur auteur et un lien *GitHub*. Les nouveaux préviennent les personnes assignées à la tâche et les membres mentionnés qui ont connecté leur compte GitHub, sauf ceux des robots. Ils se modifient et se suppriment sur GitHub.
 
-Vos propres commentaires restent dans Looty : *Commenter* n’envoie rien sur GitHub. Pour répondre sur l’issue, écrivez votre texte puis choisissez *Répondre sur GitHub* : il est publié à votre nom. Un membre que vous mentionnez l’est aussi sur GitHub s’il a connecté son compte ; sinon, seul son nom est envoyé. Une réponse ne peut pas contenir d’image stockée dans Looty.
+Vos propres commentaires restent dans Looty tant que *Équipe* est choisi au-dessus du texte. Pour répondre sur l’issue, choisissez *Issue GitHub* puis *Publier sur GitHub* : le message est publié à votre nom. Le choix revient à *Équipe* après chaque envoi. Un membre que vous mentionnez l’est aussi sur GitHub s’il a connecté son compte ; sinon, seul son nom est envoyé. Une réponse ne peut pas contenir d’image stockée dans Looty.
 
 Après une mise à jour ou une nouvelle liaison, les anciens commentaires arrivent peu à peu, sans prévenir personne.
 

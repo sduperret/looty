@@ -4,6 +4,7 @@ import { useAuth } from './useAuth'
 import { useWorkspace } from './useWorkspace'
 import { useGroups } from './useGroups'
 import { hasOwnCard } from '~/utils/taskTree'
+import { matchesIssue } from '~/utils/githubIssue'
 import { TASK_SORT_KEYS, isMyWontDo, defaultSortDir, sortTasks, type SortDir, type TaskSortKey } from '~/utils/taskSort'
 
 export type DueFilter = 'overdue' | 'today' | 'week' | 'none'
@@ -71,7 +72,7 @@ export function useBoardFilters(board: Ref<Board | null | undefined>) {
     if (!showDone.value && t.is_completed) return false
     if (doneMode.value === 'mine' && user.value && t.validations.includes(user.value.id)) return false
     if (wontDo.value && !isMyWontDo(t, user.value?.id)) return false
-    if (q.value && !t.title.toLowerCase().includes(q.value.toLowerCase())) return false
+    if (q.value && !t.title.toLowerCase().includes(q.value.toLowerCase()) && !matchesIssue(t, q.value)) return false
     if (assignees.value.length) {
       const wantNone = assignees.value.includes('none')
       const hit = t.assignees.some((a) => assignees.value.includes(a)) || (wantNone && !t.assignees.length)

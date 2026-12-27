@@ -179,7 +179,14 @@ import kotlinx.serialization.json.JsonObject
 
 // --- Tableaux et tâches (G2) ---
 @Serializable data class Label(val id: String, val name: String, val color: String = "#5e6ad2")
-@Serializable data class TaskIssue(val number: Long, val url: String, val repo: String)
+@Serializable data class TaskIssue(val number: Long, val url: String, val repo: String) {
+    /** « #142 », « 142 » ou « site#142 », comme dans la recherche du web. */
+    fun matches(query: String): Boolean {
+        val q = query.trim().lowercase()
+        if (Regex("#?\\d+").matches(q)) return "$number".startsWith(q.removePrefix("#"))
+        return Regex(".*#\\d+").matches(q) && "$repo#$number".lowercase().endsWith(q)
+    }
+}
 @Serializable data class Task(
     val id: String,
     val column_id: String,
