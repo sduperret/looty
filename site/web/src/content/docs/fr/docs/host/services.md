@@ -8,6 +8,18 @@ description: "Configurer les services facultatifs de Looty : e-mails SMTP, notif
 
 À configurer dans *Administration > E-mail* (recommandé), ou par variables en repli : `SMTP_HOST`, `SMTP_FROM` (les deux pour l’activer), `SMTP_PORT`, `SMTP_SECURITY` (`starttls`, `tls`, `none`), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_NAME`. Les fichiers compose les transmettent depuis `.env`.
 
+## Tâches par mail (IMAP)
+
+Les membres peuvent écrire à une boîte réservée à Looty et retrouver une tâche (voir [Mail](/fr/docs/use/features/mail/)). Configurez-la dans *Administration > E-mail* :
+
+1. Créez une boîte qui ne sert qu’à cela, par exemple `looty@example.com`. Votre fournisseur doit y livrer les adresses en « + » (`looty+site@example.com`).
+2. Saisissez ses informations IMAP. Looty se connecte, crée un dossier `Looty-processed` et s’envoie un message d’essai à une adresse en « + ». Sans SMTP, envoyez vous-même un mail à l’adresse affichée.
+3. La fonction s’active quand ce message arrive, en général en moins d’une minute.
+
+Looty lit les messages arrivés après la configuration et ne touche pas aux plus anciens. Les messages traités vont dans le dossier `Looty-processed` et sont supprimés après 30 jours (15 à 365). Seuls les membres sont reconnus. Les autres expéditeurs sont ignorés sans réponse, et les 30 derniers refus sont listés sur la même page.
+
+Pour vérifier l’auteur d’un message, le serveur consulte les clés DKIM : il lui faut un accès DNS sortant. Une boîte sur un réseau privé demande `CALDAV_ALLOW_PRIVATE=true`.
+
 ## Notifications push
 
 - **Web Push** (navigateurs et web app iPhone) fonctionne sans réglage : Looty crée sa propre clé VAPID au premier besoin et la stocke chiffrée. L’instance doit être servie en HTTPS et pouvoir joindre les services push des navigateurs.
