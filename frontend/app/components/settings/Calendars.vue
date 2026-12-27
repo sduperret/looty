@@ -165,7 +165,7 @@ const host = (u: string) => { try { return new URL(u).host } catch { return u } 
         <div v-else-if="a.last_sync_at" class="acc-ok"><Check :size="12" /> {{ t('settings.caldav.lastSync', { time: relativeTime(a.last_sync_at) }) }}</div>
       </div>
       <UiButton size="sm" :icon="RefreshCw" :loading="syncing[a.id]" :disabled="!a.enabled" @click="syncNow(a)">{{ t('settings.caldav.syncNow') }}</UiButton>
-      <UiMenu v-model:open="menus[a.id]" :items="items(a)" placement="bottom-end"><UiButton size="sm" variant="ghost" :icon="MoreHorizontal" /></UiMenu>
+      <UiMenu v-model:open="menus[a.id]" :items="items(a)" placement="bottom-end"><UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('common.more')" /></UiMenu>
     </div>
     <div v-if="!isLoading && !accounts?.length" class="empty">
       <CalendarSync :size="22" />

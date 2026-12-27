@@ -294,7 +294,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
         :options="[{ value: 'board', icon: Columns3, label: t('board.views.board'), title: t('board.views.board') }, { value: 'list', icon: List, label: t('board.views.list'), title: t('board.views.list') }, { value: 'timeline', icon: GanttChart, label: t('board.views.timeline'), title: t('board.views.timeline') }, { value: 'calendar', icon: CalendarRange, label: t('planning.boardCalendar'), title: t('planning.boardCalendar') }]"
       />
       <UiMenu v-model:open="boardMenuOpen" :items="boardMenu" placement="bottom-end">
-        <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" />
+        <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('common.more')" />
       </UiMenu>
       <AppEditToggle area="boards" />
       <UiButton v-if="canWrite" size="sm" variant="primary" :icon="Plus" class="new-btn" @click="openCreateTask({ boardId })">{{ t('task.new') }}</UiButton>

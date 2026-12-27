@@ -5,6 +5,7 @@ const props = withDefaults(defineProps<{ text?: string; shortcut?: string | stri
   placement: 'bottom',
   delay: 450,
 })
+provide('tooltip-text', computed(() => props.text))
 const reference = ref<HTMLElement | null>(null)
 const floating = ref<HTMLElement | null>(null)
 const show = ref(false)

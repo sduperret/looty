@@ -146,7 +146,7 @@ async function run() {
             <div class="truncate">{{ files.map((f) => f.name).join(', ') }}</div>
             <small>{{ formatLabel }} · {{ foundLabel }}</small>
           </div>
-          <UiButton v-if="!busy" size="sm" variant="ghost" :icon="X" @click="files = []; plan = null" />
+          <UiButton v-if="!busy" size="sm" variant="ghost" :icon="X" :aria-label="t('common.clear')" @click="files = []; plan = null" />
         </div>
 
         <template v-if="parent && !plan.trello">

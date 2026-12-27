@@ -65,7 +65,7 @@ async function save() {
     <SettingsRow :label="t('settings.instance.favicon')" :hint="t('settings.instance.faviconHint')">
       <img v-if="form.favicon_url" :src="form.favicon_url" class="fav" alt="" />
       <UiButton size="sm" :icon="Upload" :loading="uploading" @click="fileInput?.click()">{{ t('common.upload') }}</UiButton>
-      <UiButton v-if="form.favicon_url" size="sm" variant="ghost" :icon="Trash2" @click="form.favicon_url = null" />
+      <UiButton v-if="form.favicon_url" size="sm" variant="ghost" :icon="Trash2" :aria-label="t('common.remove')" @click="form.favicon_url = null" />
       <input ref="fileInput" type="file" accept="image/png,image/x-icon,image/svg+xml,image/webp" hidden @change="onFile" />
     </SettingsRow>
   </SettingsSection>

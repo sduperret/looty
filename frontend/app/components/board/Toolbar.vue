@@ -143,7 +143,7 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
         <span v-for="c in chips" :key="c.key" class="tb-chip">
           <span v-if="c.color" class="dot" :style="{ background: c.color }" />
           {{ c.label }}
-          <button @click="c.remove()"><X :size="12" /></button>
+          <button :aria-label="t('common.remove')" @click="c.remove()"><X :size="12" /></button>
         </span>
         <button v-if="chips.length > 1" class="tb-clear" @click="f.clear()">{{ t('filters.clear') }}</button>
       </div>

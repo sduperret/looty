@@ -39,7 +39,7 @@ async function save() {
     <SettingsRow :label="t('settings.profile.avatar')" :hint="t('settings.profile.avatarHint')">
       <UiAvatar :name="name" :src="avatar" :size="48" />
       <UiButton size="sm" :icon="Upload" :loading="uploading" @click="fileInput?.click()">{{ t('common.upload') }}</UiButton>
-      <UiButton v-if="avatar" size="sm" variant="ghost" :icon="Trash2" @click="avatar = null" />
+      <UiButton v-if="avatar" size="sm" variant="ghost" :icon="Trash2" :aria-label="t('common.remove')" @click="avatar = null" />
       <input ref="fileInput" type="file" accept="image/*" hidden @change="onFile" />
     </SettingsRow>
     <SettingsRow :label="t('settings.profile.name')">

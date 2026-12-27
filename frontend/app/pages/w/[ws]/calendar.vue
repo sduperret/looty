@@ -330,7 +330,7 @@ useHead({ title: () => t('calendar.title') })
               </button>
               <CalendarColorPicker v-if="canWrite" :color="c.color" @pick="(col) => col && patchLooty(c, { color: col })" />
               <UiMenu v-if="canWrite" :open="lootyMenuOpen[c.id]" :items="lootyMenu(c)" placement="bottom-end" @update:open="(o: boolean) => (lootyMenuOpen[c.id] = o)">
-                <UiButton size="xs" variant="ghost" :icon="MoreHorizontal" class="cs-more" />
+                <UiButton size="xs" variant="ghost" :icon="MoreHorizontal" class="cs-more" :aria-label="t('common.more')" />
               </UiMenu>
             </div>
             <button v-if="canWrite" class="cs-new" @click="newLootyCalendar"><Plus :size="12" /> {{ t('planning.newCalendar') }}</button>
@@ -343,7 +343,7 @@ useHead({ title: () => t('calendar.title') })
             <AlertTriangle v-if="c.last_error" :size="13" class="cs-err" :title="c.last_error" />
             <CalendarColorPicker v-if="c.can_manage" :color="c.color" @pick="(col) => setCalColor(c, col)" />
             <UiMenu v-if="c.can_manage" :open="menuFor === c.id" :items="calMenu(c)" placement="bottom-end" @update:open="(o: boolean) => (menuFor = o ? c.id : null)">
-              <UiButton size="xs" variant="ghost" :icon="MoreHorizontal" class="cs-more" />
+              <UiButton size="xs" variant="ghost" :icon="MoreHorizontal" class="cs-more" :aria-label="t('common.more')" />
             </UiMenu>
           </div>
           <p v-if="!grp.list.length && grp.key !== 'shared'" class="cs-empty">{{ t(`calendar.empty.${grp.key}`) }}</p>

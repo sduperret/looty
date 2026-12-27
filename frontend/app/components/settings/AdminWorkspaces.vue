@@ -36,7 +36,7 @@ async function remove(w: AdminWs) {
           <td class="num tabular">{{ w.boards_count }}</td>
           <td class="num tabular">{{ w.pages_count }}</td>
           <td class="muted date">{{ formatDate(w.created_at) }}</td>
-          <td class="act"><UiButton size="sm" variant="ghost" :icon="Trash2" @click="remove(w)" /></td>
+          <td class="act"><UiButton size="sm" variant="ghost" :icon="Trash2" :aria-label="t('common.delete')" @click="remove(w)" /></td>
         </tr>
       </tbody>
     </table>
