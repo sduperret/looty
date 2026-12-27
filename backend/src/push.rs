@@ -97,12 +97,15 @@ struct SubscribeReq {
     device: Option<String>,
 }
 
+/// Tests uniquement : autorise un service push local (http / réseau privé).
+fn allow_private() -> bool {
+    std::env::var("PUSH_ALLOW_PRIVATE").as_deref() == Ok("true")
+}
+
 /// Le point de terminaison doit être en https et sur une adresse publique.
 async fn check_endpoint(raw: &str) -> ApiResult<()> {
     let url = reqwest::Url::parse(raw).map_err(|_| ApiError::bad_request("push_invalid_endpoint"))?;
-    // Tests uniquement : autorise un service push local (http / réseau privé).
-    let insecure = std::env::var("PUSH_ALLOW_PRIVATE").as_deref() == Ok("true");
-    if insecure && matches!(url.scheme(), "http" | "https") && raw.len() <= 2000 {
+    if allow_private() && matches!(url.scheme(), "http" | "https") && raw.len() <= 2000 {
         return Ok(());
     }
     if url.scheme() != "https" || raw.len() > 2000 || !url.username().is_empty() {
@@ -216,7 +219,7 @@ pub async fn send_to_user(state: &AppState, user_id: Uuid, payload: &serde_json:
 fn http_client() -> &'static reqwest::Client {
     static C: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     C.get_or_init(|| {
-        reqwest::Client::builder()
+        crate::net_guard::client_builder(allow_private)
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(15))
             .build()
