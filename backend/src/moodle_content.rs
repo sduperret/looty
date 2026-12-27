@@ -188,7 +188,7 @@ fn http_same_host() -> &'static reqwest::Client {
             let same = attempt.previous().first().is_some_and(|first| first.scheme() == attempt.url().scheme() && first.host_str() == attempt.url().host_str() && first.port_or_known_default() == attempt.url().port_or_known_default());
             if attempt.previous().len() >= 3 || !same { attempt.stop() } else { attempt.follow() }
         });
-        reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).redirect(policy).user_agent("Looty (MoodleMobile compatible)").build().expect("client http")
+        crate::net_guard::client_builder(crate::caldav::allow_private).timeout(std::time::Duration::from_secs(30)).redirect(policy).user_agent("Looty (MoodleMobile compatible)").build().expect("client http")
     })
 }
 

@@ -9,8 +9,23 @@ description: "Sécuriser une instance Looty : secrets forts, LOOTY_DEV_LOGIN à 
 - **`LOOTY_DEMO`** sert uniquement à une démo publique, dans sa propre pile (`docker-compose.demo.yml`).
 - **Exposition** : seul le proxy doit écouter sur les ports 80 et 443. PostgreSQL et les trois services restent sur le réseau Docker interne : ne publiez pas leurs ports.
 - **Réseaux privés** : laissez `CALDAV_ALLOW_PRIVATE`, `JUPYTER_ALLOW_PRIVATE` et `AI_ALLOW_PRIVATE` à `false` sauf besoin ; ils permettent aux utilisateurs de faire contacter à votre serveur des machines de votre réseau.
-- **Connexion** : limitez qui peut créer un compte chez votre fournisseur d’identité. Avec Google, limitez l’écran de consentement.
+- **Connexion** : limitez qui peut créer un compte chez votre fournisseur d’identité. Avec Google, limitez l’écran de consentement. Par défaut, Looty accepte toute personne que votre fournisseur accepte : désactivez les inscriptions dans Administration > Instance une fois l’équipe arrivée. La page *Diagnostic* vous avertit tant qu’elles sont ouvertes.
 - **Mises à jour** : appliquez-les régulièrement, après une sauvegarde.
+
+## Avant d’ouvrir l’instance sur internet
+
+1. `BASE_URL` commence par `https://`. Les cookies de session ne passent alors qu’en HTTPS, et Looty demande aux navigateurs de ne rien utiliser d’autre pour ce domaine (HSTS, 180 jours).
+2. `DB_PASSWORD` et `LOOTY_SECRET_KEY` sont définis, aléatoires, et gardés aussi hors du serveur. L’installateur les génère.
+3. Votre fournisseur d’identité n’accepte que votre équipe, avec une double authentification ou des passkeys. Connectez-vous en premier : **le premier compte est l’administrateur de l’instance**.
+4. Les inscriptions sont désactivées une fois tout le monde arrivé. Un lien d’invitation ne crée pas de compte : réactivez-les le temps d’accueillir une nouvelle personne.
+5. Le proxy définit lui-même `X-Forwarded-For` : les limites de tentatives de connexion en dépendent. Le fichier Caddy fourni le fait.
+6. `docker compose ps` ne montre de ports publiés que pour le proxy (et coturn si vous l’utilisez).
+7. `docker compose exec backend looty doctor` ne signale aucune erreur.
+8. Une sauvegarde est copiée sur une autre machine, et vous avez essayé une fois de la restaurer.
+
+## Projets LaTeX
+
+Un document LaTeX est un programme. Sur le serveur, Looty lance directement le moteur TeX (jamais `latexmk` : un `latexmkrc` présent dans un projet est ignoré), sans shell escape, sans les réglages ni les secrets du serveur dans son environnement et, dans l’image Docker, sous un utilisateur sans droits (`LATEX_UID`). Pour cela, la première compilation ferme `backend/uploads` et `backend/backups` aux autres utilisateurs de la machine : un script de sauvegarde qui les copie doit tourner en root. Si votre équipe n’utilise pas LaTeX, une image construite sans lui (`--build-arg WITH_LATEX=0`) règle la question.
 
 ## Fichiers envoyés
 

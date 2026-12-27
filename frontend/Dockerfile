@@ -12,4 +12,5 @@ WORKDIR /app
 COPY --from=builder /app/.output /app/.output
 ENV NODE_OPTIONS=--max-old-space-size=256
 EXPOSE 3000
+USER node
 CMD ["node", ".output/server/index.mjs"]

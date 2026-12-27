@@ -20,6 +20,7 @@ fn key() -> &'static [u8; 32] {
         }
         let path = std::path::Path::new(crate::upload::UPLOAD_DIR).join(".secret.key");
         if let Ok(bytes) = std::fs::read(&path) {
+            crate::storage::restrict(&path);
             if bytes.len() == 32 {
                 let mut k = [0u8; 32];
                 k.copy_from_slice(&bytes);
@@ -30,6 +31,7 @@ fn key() -> &'static [u8; 32] {
         let k: [u8; 32] = rand::random();
         let _ = std::fs::create_dir_all(crate::upload::UPLOAD_DIR);
         if std::fs::write(&path, k).is_ok() {
+            crate::storage::restrict(&path);
             tracing::warn!("LOOTY_SECRET_KEY not set: generated an encryption key in {}. Keep this file (or set LOOTY_SECRET_KEY) or stored calendar passwords become unreadable.", path.display());
         }
         k
