@@ -16,6 +16,16 @@ _Avoid_: serveur connecté, compte
 L'instance publique `demo.looty.untypequicode.fr`, remplie de données fictives et remise à zéro régulièrement, où l'on entre sans compte en choisissant un personnage. Chaque visiteur a sa propre copie de l'espace « Looty Démo » ; les fonctions qui chargent le serveur ou sortent vers l'extérieur y sont marquées « Indisponible dans la démo ». Ce n'est pas un hébergement : rien n'y est conservé.
 _Avoid_: bac à sable, essai, instance de test
 
+## Versions
+
+**Contributeur**:
+Personne, autre que le mainteneur, dont du code est parti dans une version. Elle est citée par son pseudo GitHub dans les notes de cette version, pour chaque plateforme que son travail touche. Une personne dont l’idée ou le signalement a mené à un changement est *remerciée*, à part. Les robots et les assistants IA ne sont ni l’un ni l’autre.
+_Avoid_: auteur, collaborateur (droit d’accès sur GitHub), membre
+
+**Feuille de route**:
+Page du site qui montre ce qui est à venir, sans date, puis les versions déjà sorties et leurs *contributeurs*.
+_Avoid_: changelog, planning
+
 ## Distribution Nix
 
 **Cache binaire**:
@@ -53,7 +63,7 @@ _Avoid_: privé, élément privé, brouillon
 
 **Invité**:
 Personne du même compte d'instance, extérieure à l'espace, à qui un membre autorisé a donné accès à une page précise (lecture ou modification), avec ou sans ses sous-pages. Elle ne voit de l'espace que ces pages (ni parents, ni voisines, ni tableaux, ni membres hors de ses pages) et les retrouve dans « Partagé avec moi ». Ce n'est pas un membre : elle n'a pas de rôle et ne compte pas dans l'espace.
-_Avoid_: externe, visiteur (la personne sans compte qui ouvre un lien public)
+_Avoid_: externe, visiteur (la personne qui ouvre un lien public ou un portail)
 
 **Partage de page**:
 Droit donné à une personne sur une page : un niveau (lecture, commentaire, modification, gestion — la gestion permet de changer les partages de la page) ou un refus explicite (membre ou personne extérieure), sous-pages comprises ou page seule, avec en option la création de sous-pages. Le droit le plus proche dans l'arborescence l'emporte. Une seule règle de résolution (`access.rs`) sert toutes les routes. Un groupe d’instance peut aussi recevoir le partage (chaque membre du groupe a le droit, et le perd en sortant). Voir ADR 0022.
@@ -61,6 +71,36 @@ _Avoid_: permission (réservée aux droits des rôles), autorisation
 
 **Partagé avec moi**:
 Liste des pages auxquelles une personne a accès sans être membre de leur espace : les pages qu'on lui a partagées directement et leurs sous-pages accessibles.
+
+## Portails
+
+**Portail** (*Portal* en anglais):
+Mini-site composé dans un espace pour être montré à des personnes choisies : une structure, des *pages propres* et des *documents reliés*. C'est un élément de l'arbre de l'espace, comme une page. Ses visiteurs n'en voient que la *version publiée*.
+_Avoid_: site (type de projet HTML), partage (droit sur une page), lien public (une seule page, lue en direct)
+
+**Page propre**:
+Page écrite pour un *portail* et rangée sous lui dans l'arbre de l'espace. Pour le reste, c'est une page comme les autres.
+_Avoid_: page dédiée, page du site
+
+**Document relié**:
+Élément de l'espace (page, projet, présentation, entraînement) montré dans un *portail* sans être déplacé ni dupliqué. Sa place et son titre dans le portail sont indépendants de l'espace.
+_Avoid_: raccourci, copie, document partagé
+
+**Version publiée**:
+État d'un *portail* figé au moment du clic sur « Publier », le seul que les visiteurs voient. Modifier l'espace ne la change pas ; seul le retrait d'un document s'y applique aussitôt. Les dernières versions sont conservées pour pouvoir revenir en arrière. Voir ADR 0028.
+_Avoid_: instantané, brouillon, révision (réservé à l'historique d'une page)
+
+**Aperçu de publication**:
+Écran montré avant de publier un *portail* : ce qui a changé, ce qui sera exposé et ce qui sera laissé de côté. On peut y exclure un document, qui garde alors sa version en ligne.
+_Avoid_: brouillon, prévisualisation
+
+**Fichier du portail**:
+Fichier proposé en téléchargement dans un *portail*, envoyé directement ou copié depuis le Drive. Il n'expire pas et disparaît avec le portail.
+_Avoid_: fichier du Drive, pièce jointe
+
+**Visiteur**:
+Personne qui consulte la *version publiée* d'un *portail* ou un *lien public*, avec ou sans compte. Elle ne voit rien d'autre de l'espace. À ne pas confondre avec un *invité*, qui a reçu un accès à une page de l'espace.
+_Avoid_: invité, lecteur, membre
 
 ## Recherche
 
@@ -304,6 +344,22 @@ Liste, affichée à la fin d'un import depuis Notion, Obsidian, Trello ou Outlin
 **Jeton d'accès**:
 Clé personnelle (`looty_…`) qui permet à un script, n8n ou un bot d'agir au nom d'une personne par l'API, sans jamais avoir plus de droits qu'elle. Elle peut être en lecture seule, limitée à certains espaces, et expirer. Distinct du mot de passe d'application (CalDAV) et du lien d'abonnement à un calendrier.
 _Avoid_: clé d'API, token (seul)
+
+**Client MCP**:
+Outil d'IA extérieur à Looty (Claude, un éditeur de code…) qu'une personne relie à une instance pour qu'il lise ses espaces et y agisse en son nom. À ne pas confondre avec l'*Assistant*, qui vit dans Looty, ni avec une *Connexion IA*, par laquelle Looty appelle un modèle.
+_Avoid_: agent (réservé au tunnel PC), connecteur, intégration IA
+
+**Jeton MCP**:
+Clé personnelle donnée à un seul *client MCP*, qui porte son nom. Il lit seulement les espaces choisis à sa création, sans les *éléments personnels* sauf choix contraire, et n'écrit que pendant un *accord d'écriture*. Il n'ouvre pas l'API, et un *jeton d'accès* ne permet pas de relier un client MCP.
+_Avoid_: clé MCP, clé d'API, jeton d'accès
+
+**Accord d'écriture**:
+Permission temporaire et révocable qu'une personne donne à un *client MCP*, à sa demande, d'écrire dans un espace. Il ne dépasse jamais les droits de la personne, ne permet aucune suppression et ne rend rien visible hors de Looty. À ne pas confondre avec l'*Autorisation d'écriture*, donnée à une conversation de l'Assistant pour une page. Voir ADR 0027.
+_Avoid_: autorisation d'écriture, permission, consentement
+
+**Accord de publication**:
+Accord distinct de l'*accord d'écriture*, exigé pour qu'un *client MCP* rende un contenu visible hors de Looty, par exemple en ajoutant du texte à une page qui a un *lien public* ou en publiant un *portail*. Il montre exactement ce qui va être publié et ne vaut qu'une fois.
+_Avoid_: validation, accord d'écriture
 
 **Webhook**:
 Adresse qui reçoit, pour un espace, un message signé (HMAC) à chaque événement choisi (tâche créée, modifiée ou terminée ; document modifié ; événement créé ; annonce publiée). Géré par les administrateurs de l'espace ; les éléments personnels n'y sont jamais envoyés. Chaque livraison est journalisée et réessayée en cas d'échec.
