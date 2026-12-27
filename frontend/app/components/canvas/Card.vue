@@ -63,9 +63,9 @@ const failed = computed(() => [task, page, board, event, project].some((q) => q.
 /** Texte brut d'un HTML (extrait d'un document). */
 const excerpt = computed(() => {
   const html = page.data.value?.content ?? ''
-  const div = document.createElement('div')
-  div.innerHTML = html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
-  return (div.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 220)
+  // Document inerte : dans la page, une image piégée du contenu exécuterait son `onerror` sans même être affichée.
+  const { body } = new DOMParser().parseFromString(html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ''), 'text/html')
+  return (body.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 220)
 })
 const boardName = (bid?: string) => boards.data.value?.find((b) => b.id === bid)?.name ?? ''
 const columnName = computed(() => taskBoard.data.value?.columns.find((c) => c.id === task.data.value?.task.column_id)?.name)
