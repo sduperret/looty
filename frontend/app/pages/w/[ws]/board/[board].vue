@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Kanban, Columns3, List, GanttChart, Settings2, MoreHorizontal, Link2, Trash2, Pencil, Plus, SearchX, ExternalLink, CircleCheck, Signal, UserRound, Tag, CalendarDays, ArrowRightLeft, CalendarRange, FileSpreadsheet, ListTree } from 'lucide-vue-next'
+import { Kanban, Columns3, List, GanttChart, Settings2, MoreHorizontal, Link2, Trash2, Pencil, Plus, SearchX, ExternalLink, CircleCheck, Mail, Signal, UserRound, Tag, CalendarDays, ArrowRightLeft, CalendarRange, FileSpreadsheet, ListTree } from 'lucide-vue-next'
 import type { Task, Priority } from '~/types'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { useBoardQuery, useBoardActions, allTasks, positionBetween } from '~/composables/useBoard'
@@ -9,6 +9,7 @@ import { useAccess } from '~/composables/useAccess'
 import { useWorkspace, links } from '~/composables/useWorkspace'
 import { useAppHandoff } from '~/composables/useAppHandoff'
 import { useBoards } from '~/composables/useBoards'
+import { useBoardMail } from '~/composables/useMailIntake'
 import { useAuth } from '~/composables/useAuth'
 import { useUi } from '~/composables/useUi'
 import { useShortcuts } from '~/composables/useShortcuts'
@@ -24,7 +25,7 @@ const { t, locale } = useI18n()
 const { wsId, isAdmin, members } = useWorkspace()
 const { openInAppItems } = useAppHandoff()
 // Droits du rôle et mode d'édition personnel (tableaux).
-const { can } = useAccess(wsId)
+const { can, allows } = useAccess(wsId)
 const canWrite = computed(() => can.value.editTasks)
 const canValidate = computed(() => can.value.validate)
 const canManage = computed(() => can.value.manageBoards)
@@ -76,9 +77,11 @@ async function commitRename() {
 
 const settingsOpen = ref(route.query.gh === 'settings')
 const settingsTab = settingsOpen.value ? 'github' as const : undefined
+const { data: boardMail } = useBoardMail(boardId)
 const boardMenuOpen = ref(false)
 const boardMenu = computed<MenuItem[]>(() => [
   { label: t('common.copyLink'), icon: Link2, onSelect: () => { navigator.clipboard.writeText(location.href.split('?')[0]!); toast.success(t('common.linkCopied')) } },
+  ...(boardMail.value?.enabled && allows('boards', 'edit') ? [{ label: t('mailIntake.copyAddress'), icon: Mail, onSelect: () => { navigator.clipboard.writeText(boardMail.value!.address); toast.success(t('mailIntake.addressCopied')) } }] : []),
   ...openInAppItems(links.board(wsId.value, boardId.value)),
   { label: t('board.exportCsv'), icon: FileSpreadsheet, onSelect: () => { window.location.href = `/api/boards/${boardId.value}/export.csv?lang=${locale.value}` } },
   ...(canManage.value ? [

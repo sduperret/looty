@@ -65,9 +65,10 @@ async function test() {
     <SettingsRow :label="t('settings.mail.delay')" :hint="t('settings.mail.delayHint')"><UiInput v-model.number="form.delay_minutes" type="number" min="0" max="1440" style="width: 110px" /></SettingsRow>
   </SettingsSection>
   <div class="actions"><UiButton variant="primary" :loading="saving" @click="save">{{ t('common.save') }}</UiButton></div>
+  <SettingsAdminMailIntake />
 </template>
 
 <style scoped>
 .info { display: flex; align-items: center; gap: 8px; padding: 10px 16px; color: var(--text-2); font-size: var(--fs-sm); border-bottom: 1px solid var(--border); background: var(--accent-soft); }
-.actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+.actions { display: flex; justify-content: flex-end; margin: 14px 0 20px; }
 </style>

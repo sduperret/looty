@@ -12,7 +12,7 @@ import { useAppHandoff } from '~/composables/useAppHandoff'
 import { api, errorMessage } from '~/composables/api'
 import { useI18n } from '~/composables/useI18n'
 import { useBreakpoint } from '~/composables/useBreakpoint'
-import { useWorkspace } from '~/composables/useWorkspace'
+import { useUi } from '~/composables/useUi'
 import { confirmDialog, promptDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
 import {
@@ -386,24 +386,20 @@ const readMoreOpen = ref(false)
 
 // Actions rapides sous l'en-tête : archiver (dossier d'archives du compte) et créer une tâche à partir du message.
 const archiveFolder = computed(() => folders.value.find((f) => f.role === 'archive' && f.selectable) ?? null)
-const { boards, wsId } = useWorkspace()
-const taskOpen = ref(false)
-async function createTask(boardId: string) {
+const { openCreateTask } = useUi()
+const drafting = ref(false)
+/** Ouvre « Nouvelle tâche » remplie d'après le message : rien n'est créé avant validation. */
+async function createTask() {
   const m = message.value
-  if (!m) return
+  const a = account.value
+  if (!m || !a || drafting.value) return
+  drafting.value = true
   try {
-    const board = await api<{ name: string; columns: { id: string; position: number }[] }>(`/api/boards/${boardId}`)
-    const col = [...board.columns].sort((a, b) => a.position - b.position)[0]
-    if (!col) return
-    await api(`/api/boards/columns/${col.id}/tasks`, { method: 'POST', body: { title: m.subject || current.value?.subject || t('mail.noSubject') } })
-    qc.invalidateQueries({ queryKey: ['board', boardId] })
-    qc.invalidateQueries({ queryKey: ['ws', wsId.value, 'my-tasks'] })
-    toast.success(t('mail.taskCreated', { board: board.name }))
-  } catch (e) { toast.error(errorMessage(e)) }
+    const d = await api<{ title: string; description: string; removed: string[]; attachments: { index: number; name: string; size: number }[] }>(`/api/mail/accounts/${a.id}/folder/task-draft?${new URLSearchParams({ name: m.folder, uid: String(m.uid) })}`)
+    if (selected.value !== m.uid) return
+    openCreateTask({ title: d.title || t('mail.noSubject'), html: d.description, mail: { account: a.id, folder: m.folder, uid: m.uid, attachments: d.attachments, removed: d.removed } })
+  } catch { /* `api` a déjà affiché l'erreur */ } finally { drafting.value = false }
 }
-const taskItems = computed<MenuItem[]>(() => (boards.data.value ?? []).length
-  ? (boards.data.value ?? []).map((b) => ({ label: b.name, onSelect: () => createTask(b.id) }))
-  : [{ label: t('mail.taskNoBoard'), disabled: true, onSelect: () => {} }])
 function openWebmail(a: MailAccount | null) { if (a?.webmail_url) window.open(a.webmail_url, '_blank', 'noopener') }
 
 // --- Raccourcis clavier ---
@@ -584,9 +580,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
           </header>
           <div class="r-acts" role="toolbar" :aria-label="t('mail.actions')">
             <UiButton v-if="isMobile" size="sm" variant="ghost" :icon="ArrowLeft" :aria-label="t('common.close')" @click="selected = null" />
-            <UiMenu v-model:open="taskOpen" :items="taskItems" placement="bottom-start">
-              <UiButton size="sm" variant="primary" :icon="CirclePlus" :disabled="!message">{{ t('mail.createTask') }}</UiButton>
-            </UiMenu>
+            <UiButton size="sm" variant="primary" :icon="CirclePlus" :disabled="!message" :loading="drafting" @click="createTask">{{ t('mail.createTask') }}</UiButton>
             <UiTooltip :text="t('mail.reply')" shortcut="R"><UiButton size="sm" variant="ghost" :icon="Reply" :disabled="!message" @click="reply(false)">{{ t('mail.reply') }}</UiButton></UiTooltip>
             <UiButton v-if="archiveFolder && current && folderName !== archiveFolder.name" size="sm" variant="ghost" :icon="Archive" @click="moveTo([current], archiveFolder.name)">{{ t('mail.archiveAction') }}</UiButton>
             <span class="l-spacer" />

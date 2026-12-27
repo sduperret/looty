@@ -4,6 +4,7 @@ import type { Board, Label } from '~/types'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { saveAsTemplate } from '~/composables/useTemplates'
 import { useBoardActions, LABEL_COLORS } from '~/composables/useBoard'
+import { useBoardMail } from '~/composables/useMailIntake'
 import { useI18n } from '~/composables/useI18n'
 import { toast } from '~/composables/useToast'
 
@@ -18,7 +19,9 @@ const { saveAutomations, createLabel, updateLabel, deleteLabel } = useBoardActio
 
 const canLinkGithub = computed(() => isAdmin.value && !props.board.private_to)
 
-const tab = ref<'automations' | 'labels' | 'github'>(props.initialTab ?? 'automations')
+const { data: mail } = useBoardMail(boardId)
+
+const tab = ref<'automations' | 'labels' | 'github' | 'mail'>(props.initialTab ?? 'automations')
 const doneColumn = ref<string>('')
 const autoValidate = ref(false)
 const applySub = ref(false)
@@ -57,7 +60,7 @@ const colorOpen = ref<Record<string, boolean>>({})
 
 <template>
   <UiDialog v-model:open="open" :title="t('board.settings')" :width="560">
-    <UiSegmented v-model="tab" size="md" :options="[{ value: 'automations', label: t('board.automations') }, { value: 'labels', label: t('task.labels') }, ...(canLinkGithub ? [{ value: 'github' as const, label: t('github.title') }] : [])]" />
+    <UiSegmented v-model="tab" size="md" :options="[{ value: 'automations', label: t('board.automations') }, { value: 'labels', label: t('task.labels') }, ...(mail?.enabled ? [{ value: 'mail' as const, label: t('mailIntake.tab') }] : []), ...(canLinkGithub ? [{ value: 'github' as const, label: t('github.title') }] : [])]" />
 
     <div v-if="tab === 'automations'" class="pane">
       <div class="field">
@@ -91,6 +94,8 @@ const colorOpen = ref<Record<string, boolean>>({})
     </div>
 
     <BoardGithubLink v-else-if="tab === 'github'" :board="board" />
+
+    <BoardMailAddress v-else-if="tab === 'mail'" :board="board" />
 
     <div v-else class="pane">
       <div class="lbl-list">
