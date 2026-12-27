@@ -284,6 +284,7 @@ fun notificationText(n: Notification): String {
         "due_soon" -> stringResource(R.string.n_due_soon)
         "completed" -> stringResource(R.string.n_completed, who)
         "mail" -> stringResource(R.string.n_mail)
+        "mail_confirm" -> stringResource(R.string.n_mail_confirm)
         "announcement" -> stringResource(R.string.n_announcement, who)
         "app_update" -> stringResource(R.string.update_available_title)
         else -> stringResource(R.string.n_other)

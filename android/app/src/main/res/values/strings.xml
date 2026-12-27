@@ -72,6 +72,7 @@
     <string name="n_due_soon">Due soon</string>
     <string name="n_completed">%1$s completed a task</string>
     <string name="n_mail">New email</string>
+    <string name="n_mail_confirm">Emails are waiting for your confirmation</string>
     <string name="n_other">New activity</string>
     <!-- Appels -->
     <string name="call_channel">Calls</string>
@@ -548,6 +549,21 @@
     <string name="err_mail_invalid_folder">Invalid folder name.</string>
     <string name="err_mail_folder_failed">The mail server refused this folder change.</string>
     <string name="err_mail_move_failed">The message couldn’t be moved.</string>
+    <string name="mail_create_task">Create task</string>
+    <string name="mail_task_column">Column</string>
+    <string name="mail_task_files">Attachments to copy to the task</string>
+    <string name="mail_task_files_failed">Task created, but some attachments couldn’t be copied.</string>
+    <string name="mail_task_no_images">Images in the text were not kept.</string>
+    <string name="mail_task_cut">The text was too long and has been cut.</string>
+    <plurals name="mail_to_confirm">
+        <item quantity="one">%1$d email to confirm</item>
+        <item quantity="other">%1$d emails to confirm</item>
+    </plurals>
+    <string name="mail_confirm_hint">Sent with your address, but Looty couldn’t make sure they come from you. Without an answer, they leave this list after 14 days.</string>
+    <string name="mail_confirm_create_n">Create tasks (%1$d)</string>
+    <string name="mail_confirm_ignore">Ignore</string>
+    <string name="mail_confirm_failed">Some emails couldn’t become tasks: they stay in the list.</string>
+    <string name="mail_confirm_default_board">default board</string>
     <!-- N3 : documents -->
     <string name="open">Open</string>
     <string name="recent">Recent</string>
@@ -870,6 +886,7 @@
     <string name="ev_task_due">Due date reminders</string>
     <string name="ev_task_completed">My tasks completed by someone else</string>
     <string name="ev_mail_received">New email</string>
+    <string name="ev_mail_confirm">Emails to confirm</string>
     <string name="ev_moodle_received">New Moodle message</string>
     <string name="linked_accounts">Sign-in accounts</string>
     <string name="linked_accounts_hint">The providers you can sign in with.</string>
