@@ -40,11 +40,35 @@ pub(crate) fn allow_private() -> bool {
 
 pub(crate) fn is_private(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(v) => v.is_private() || v.is_loopback() || v.is_link_local() || v.is_unspecified() || v.is_broadcast()
-            || v.octets()[0] == 100 && (v.octets()[1] & 0xC0) == 64 // CGNAT
-            || v.octets()[0] == 169 && v.octets()[1] == 254,
-        IpAddr::V6(v) => v.is_loopback() || v.is_unspecified() || (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80
-            || v.to_ipv4_mapped().map(|m| is_private(IpAddr::V4(m))).unwrap_or(false),
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            v.is_private() || v.is_loopback() || v.is_link_local() || v.is_multicast()
+                || o[0] == 0 || o[0] >= 240 // « ce réseau », réservé et diffusion
+                || o[0] == 100 && (o[1] & 0xC0) == 64 // CGNAT
+                || o[0] == 192 && o[1] == 0 && o[2] == 0
+                || o[0] == 198 && (o[1] & 0xFE) == 18 // bancs d'essai
+        }
+        IpAddr::V6(v) => {
+            let s = v.segments();
+            let embedded = |a: u16, b: u16| is_private(IpAddr::V4(std::net::Ipv4Addr::from((a as u32) << 16 | b as u32)));
+            v.is_loopback() || v.is_unspecified() || v.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
+                // Adresse IPv4 dans une IPv6 : ::a.b.c.d, ::ffff:a.b.c.d, NAT64 (64:ff9b::/96) et 6to4 (2002::/16).
+                || s[..5] == [0; 5] && (s[5] == 0 || s[5] == 0xffff) && embedded(s[6], s[7])
+                || s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && embedded(s[6], s[7])
+                || s[0] == 0x2002 && embedded(s[1], s[2])
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn internal_addresses_are_recognised() {
+    for ko in ["10.1.2.3", "127.0.0.1", "169.254.169.254", "172.17.0.1", "192.168.1.1", "100.64.0.1", "0.0.0.0", "0.1.2.3", "224.0.0.1", "255.255.255.255", "198.18.0.1",
+        "::1", "::", "fd00::1", "fe80::1", "ff02::1", "::ffff:127.0.0.1", "::127.0.0.1", "64:ff9b::a00:1", "2002:7f00:1::"] {
+        assert!(is_private(ko.parse().unwrap()), "{ko}");
+    }
+    for ok in ["8.8.8.8", "1.1.1.1", "192.0.2.1", "100.128.0.1", "2001:4860:4860::8888", "::ffff:8.8.8.8", "64:ff9b::808:808"] {
+        assert!(!is_private(ok.parse().unwrap()), "{ok}");
     }
 }
 
@@ -77,7 +101,7 @@ pub(crate) async fn check_url(raw: &str) -> ApiResult<Url> {
 fn http() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
-        reqwest::Client::builder()
+        crate::net_guard::client_builder(allow_private)
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(8))

@@ -104,7 +104,7 @@ struct Common {
 
 fn client() -> Result<reqwest::Client, String> {
     // Pas de redirection : une redirection pourrait mener vers une adresse interne.
-    reqwest::Client::builder()
+    crate::net_guard::client_builder(crate::ai::allow_private)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(15))
         .timeout(std::time::Duration::from_secs(300))
