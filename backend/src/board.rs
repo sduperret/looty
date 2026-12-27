@@ -656,7 +656,7 @@ pub struct CreateBoardReq {
     pub template_id: Option<String>,
 }
 
-async fn create_board(
+pub(crate) async fn create_board(
     State(state): State<AppState>,
     user: AuthUser,
     Path(workspace_id): Path<Uuid>,
@@ -1965,40 +1965,51 @@ async fn get_task_attachments(
     ))
 }
 
+pub(crate) async fn require_task_edit(pool: &PgPool, user: &AuthUser, task_id: Uuid) -> ApiResult<crate::access::TaskCtx> {
+    let ctx = crate::access::task_ctx_for(pool, user, task_id).await?;
+    crate::access::require_perm(pool, user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
+    Ok(ctx)
+}
+
+/// Rattache à la tâche un fichier déjà enregistré.
+pub(crate) async fn attach_saved(state: &AppState, user: &AuthUser, task_id: Uuid, saved: crate::upload::SavedFile) -> ApiResult<TaskAttachment> {
+    let pool = &state.pool;
+    let ctx = require_task_edit(pool, user, task_id).await?;
+    crate::file_access::register(pool, saved.name(), user.id, "task", crate::file_access::Binding { workspace_id: Some(ctx.workspace_id), page_id: None, task_id: Some(task_id) }).await?;
+    let att: TaskAttachment = sqlx::query_as(
+        "INSERT INTO task_attachments (task_id, uploaded_by, filename, file_path, mime_type, size_bytes)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, task_id, uploaded_by, filename, file_path, mime_type, size_bytes, created_at",
+    )
+    .bind(task_id)
+    .bind(user.id)
+    .bind(&saved.original_name)
+    .bind(&saved.path)
+    .bind(&saved.mime)
+    .bind(saved.size as i64)
+    .fetch_one(pool)
+    .await?;
+    log_activity(pool, task_id, user.id, "upload_attachment", None, Some(serde_json::json!({ "filename": att.filename }))).await;
+    state
+        .emit(ctx.workspace_id, serde_json::json!({ "type": "TASK_ATTACHMENTS_UPDATED", "task_id": task_id }))
+        .await;
+    Ok(att)
+}
+
 async fn upload_attachment(
     State(state): State<AppState>,
     user: AuthUser,
     Path(task_id): Path<Uuid>,
     mut multipart: Multipart,
 ) -> ApiResult<Json<TaskAttachment>> {
-    let pool = &state.pool;
-    let ctx = crate::access::task_ctx_for(pool, &user, task_id).await?;
-    crate::access::require_perm(pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
+    require_task_edit(&state.pool, &user, task_id).await?;
 
     while let Some(field) = multipart.next_field().await.map_err(|e| ApiError::BadRequest(e.to_string()))? {
         if field.name() != Some("file") {
             continue;
         }
         let saved = crate::upload::save_field(field).await?;
-        crate::file_access::register(pool, saved.name(), user.id, "task", crate::file_access::Binding { workspace_id: Some(ctx.workspace_id), page_id: None, task_id: Some(task_id) }).await?;
-        let att: TaskAttachment = sqlx::query_as(
-            "INSERT INTO task_attachments (task_id, uploaded_by, filename, file_path, mime_type, size_bytes)
-             VALUES ($1, $2, $3, $4, $5, $6)
-             RETURNING id, task_id, uploaded_by, filename, file_path, mime_type, size_bytes, created_at",
-        )
-        .bind(task_id)
-        .bind(user.id)
-        .bind(&saved.original_name)
-        .bind(&saved.path)
-        .bind(&saved.mime)
-        .bind(saved.size as i64)
-        .fetch_one(pool)
-        .await?;
-        log_activity(pool, task_id, user.id, "upload_attachment", None, Some(serde_json::json!({ "filename": att.filename }))).await;
-        state
-            .emit(ctx.workspace_id, serde_json::json!({ "type": "TASK_ATTACHMENTS_UPDATED", "task_id": task_id }))
-            .await;
-        return Ok(Json(att));
+        return Ok(Json(attach_saved(&state, &user, task_id, saved).await?));
     }
     Err(ApiError::bad_request("no_file"))
 }

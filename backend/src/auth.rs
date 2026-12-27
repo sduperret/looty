@@ -376,6 +376,7 @@ async fn callback_handler(
 
     match resolve_user(&state, &provider_key, &subject, &email, email_verified, &name, picture).await {
         Ok(user_id) => {
+            crate::mail_intake::remember_oidc_email(&state.pool, user_id, &provider_key, &email, email_verified).await;
             // Rotation de l'identifiant de session (anti fixation) puis connexion.
             let redirect: String = session
                 .remove("post_login_redirect")
