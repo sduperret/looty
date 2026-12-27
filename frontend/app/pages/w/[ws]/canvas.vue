@@ -47,12 +47,11 @@ useHead({ title: () => t('canvas.section') })
 
 <template>
   <div class="cl">
-    <AppPageHeader :crumbs="[{ label: t('canvas.section'), icon: PenTool }]">
-      <div class="cl-search"><Search :size="14" /><input v-model="search" :placeholder="t('canvas.search')" :aria-label="t('canvas.search')" /></div>
+    <AppPageHeader heading :crumbs="[{ label: t('canvas.section'), icon: PenTool }]">
       <UiButton v-if="canCreate" size="sm" variant="primary" :icon="Plus" :loading="creating" @click="create">{{ t('canvas.new') }}</UiButton>
     </AppPageHeader>
-    <div class="cl-body">
-      <h1 class="page-title">{{ t('canvas.section') }}</h1>
+    <div class="page-body page-list">
+      <div class="page-bar"><UiInput v-model="search" :icon="Search" size="sm" class="page-search" :placeholder="t('canvas.search')" :aria-label="t('canvas.search')" /></div>
       <p class="cl-hint">{{ t('canvas.sectionHint') }}</p>
       <div v-if="isLoading" class="cl-grid"><div v-for="i in 6" :key="i" class="skeleton" style="height: 220px" /></div>
       <UiEmpty v-else-if="!shown.length" :icon="PenTool" :title="t('canvas.empty')" :description="t('canvas.emptyHint')">
@@ -77,13 +76,7 @@ useHead({ title: () => t('canvas.section') })
 
 <style scoped>
 .cl { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.cl-body { flex: 1; overflow-y: auto; padding: 24px 24px 48px; }
-.page-title { margin: 0 0 6px; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
 .cl-hint { margin: 0 0 20px; color: var(--text-2); font-size: var(--fs-md); }
-.cl-search { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border-radius: var(--r-md); background: var(--bg-input); border: 1px solid var(--border); color: var(--text-2); }
-.cl-search input { border: 0; background: transparent; color: var(--text); width: 180px; font-size: var(--fs-sm); }
-.cl-search input:focus { outline: none; }
-.cl-search:focus-within { border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--accent-soft); }
 .cl-card:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .cl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
 .cl-card { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--bg-card); border: 1px solid var(--border); box-shadow: var(--shadow-card); overflow: hidden; color: var(--text); text-decoration: none; transition: border-color var(--dur-fast), background var(--dur-fast); min-width: 0; }
@@ -96,5 +89,4 @@ useHead({ title: () => t('canvas.section') })
 .cl-meta { font-family: var(--font-mono); font-size: 12px; color: var(--text-2); }
 .cl-new { align-items: center; justify-content: center; flex-direction: row; gap: 8px; min-height: 220px; background: transparent; box-shadow: none; border: 1.5px dashed var(--border-strong); color: var(--text-2); }
 .cl-new:hover { color: var(--text); background: var(--bg-hover); }
-@media (max-width: 639px) { .cl-body { padding: 16px 12px; } .page-title { font-size: 26px; } .cl-search input { width: 110px; } }
 </style>

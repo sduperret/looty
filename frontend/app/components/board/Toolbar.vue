@@ -16,7 +16,7 @@ const filterOpen = ref(false)
 const displayOpen = ref(false)
 const sortOpen = ref(false)
 const tab = ref<'assignee' | 'label' | 'priority' | 'due' | 'wontdo'>('assignee')
-const search = ref<HTMLInputElement | null>(null)
+const search = ref<{ focus: () => void } | null>(null)
 const searchOpen = ref(!!f.q.value)
 
 function toggle(list: { value: string[] }, v: string) {
@@ -130,11 +130,12 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
         </div>
       </UiPopover>
 
-      <div v-if="searchOpen" class="tb-search">
-        <Search :size="14" class="faint" />
-        <input ref="search" v-model="f.q.value" :placeholder="t(board.github?.length ? 'filters.searchIssues' : 'filters.searchTasks')" @keydown.esc="f.q.value = ''; searchOpen = false; ($event.target as HTMLElement).blur()" @blur="!f.q.value && (searchOpen = false)" />
-        <button v-if="f.q.value" @click="f.q.value = ''"><X :size="13" /></button>
-      </div>
+      <UiInput
+        v-if="searchOpen" ref="search" v-model="f.q.value" :icon="Search" size="sm" class="tb-search" :placeholder="t(board.github?.length ? 'filters.searchIssues' : 'filters.searchTasks')" :aria-label="t(board.github?.length ? 'filters.searchIssues' : 'filters.searchTasks')"
+        @keydown.esc="f.q.value = ''; searchOpen = false; ($event.target as HTMLElement).blur()" @blur="!f.q.value && (searchOpen = false)"
+      >
+        <template v-if="f.q.value" #right><button class="tb-search-clear" :aria-label="t('common.clear')" @click="f.q.value = ''"><X :size="13" /></button></template>
+      </UiInput>
       <UiTooltip v-else :text="t('common.search')" shortcut="f">
         <UiButton size="sm" variant="ghost" :icon="Search" @click="openSearch" />
       </UiTooltip>
@@ -171,12 +172,8 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
   margin-left: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
   background: var(--accent); color: var(--text-on-accent); font-size: 10px; display: inline-grid; place-items: center;
 }
-.tb-search {
-  display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; width: 220px;
-  border-radius: var(--r-sm); background: var(--bg-input); box-shadow: 0 0 0 1px var(--border-strong);
-}
-.tb-search input { flex: 1; border: none; outline: none; background: transparent; min-width: 0; font-size: var(--fs-sm); }
-.tb-search button { color: var(--text-3); display: grid; }
+.input.tb-search { width: 220px; }
+.tb-search-clear { color: var(--text-3); display: grid; }
 .tb-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .tb-chip {
   display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 5px 0 9px;
@@ -210,7 +207,7 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
   .fm { flex-direction: column; }
   .fm-tabs { width: auto; flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); }
   .fm-tab { flex: none; }
-  .tb-search { width: 100%; order: 10; }
+  .input.tb-search { width: 100%; order: 10; }
   .tb-count { display: none; }
 }
 </style>

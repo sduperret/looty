@@ -72,7 +72,7 @@ useHead({ title: () => set.value?.title || t('study.title') })
         <UiButton variant="ghost" size="sm" :icon="MoreHorizontal" :aria-label="t('common.more')" />
       </UiMenu>
     </AppPageHeader>
-    <div class="sd">
+    <div class="page-body page-read sd">
       <div v-if="isLoading" class="sd-skel" role="status" :aria-label="t('common.loading')"><div class="skeleton" style="height: 36px; width: 55%" /><div class="skeleton" style="height: 240px" /></div>
       <UiEmpty v-else-if="isError || !set" :icon="Lock" :title="t('study.notFound')" />
       <template v-else>
@@ -108,9 +108,9 @@ useHead({ title: () => set.value?.title || t('study.title') })
 </template>
 
 <style scoped>
-.sd { flex: 1; overflow-y: auto; width: 100%; max-width: 760px; margin: 0 auto; padding: 24px 24px 80px; display: flex; flex-direction: column; gap: 16px; }
+.sd { display: flex; flex-direction: column; gap: 16px; }
 .sd-skel, .sd-stats { display: flex; flex-direction: column; gap: 16px; }
-.sd-title { margin: 0; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
+.sd-title { margin: 0; font-family: var(--font-display); font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; color: var(--text); }
 .sd-note { display: flex; align-items: center; gap: 6px; margin: 0; }
 .sd-panel { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-card); overflow: hidden; margin: 0; padding: 0; list-style: none; }
 .sd-stat, .sd-hist li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--border); }
@@ -118,5 +118,5 @@ useHead({ title: () => set.value?.title || t('study.title') })
 .sd-stat span, .sd-hist li span { color: var(--text-2); }
 .sd-stat b, .sd-hist li b { font-family: var(--font-mono); font-weight: 500; }
 .sd-empty { margin: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-card); color: var(--text-3); }
-@media (max-width: 639px) { .sd { padding: 18px 14px 56px; } .sd-title { font-size: 26px; } }
+@media (max-width: 639px) { .sd-title { font-size: 22px; } }
 </style>

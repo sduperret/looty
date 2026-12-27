@@ -18,12 +18,11 @@ useHead({ title: () => t('releases.whatsNew') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('releases.whatsNew'), icon: Sparkles }]">
+    <AppPageHeader heading :crumbs="[{ label: t('releases.whatsNew'), icon: Sparkles }]">
       <UiSegmented v-model="filter" :options="[{ value: 'all', label: t('releases.all') }, { value: 'web', label: t('releases.platform.web') }, { value: 'desktop', label: t('releases.platform.desktop') }, { value: 'android', label: t('releases.platform.android') }]" />
     </AppPageHeader>
-    <div class="wp">
+    <div class="page-body page-read">
       <div class="wp-inner">
-        <h1 class="page-title">{{ t('releases.whatsNew') }}</h1>
         <div v-if="data" class="wp-versions">
           <div class="wv"><Globe :size="15" /><span>{{ t('releases.platform.web') }}</span><b>{{ data.server_version }}</b></div>
           <div v-for="p in (['desktop', 'android'] as const)" :key="p" class="wv">
@@ -56,9 +55,7 @@ useHead({ title: () => t('releases.whatsNew') })
 </template>
 
 <style scoped>
-.wp { flex: 1; overflow-y: auto; padding: 24px 24px 48px; }
-.wp-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
-.page-title { margin: 0; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
+.wp-inner { display: flex; flex-direction: column; gap: 16px; }
 .wp-versions { display: flex; flex-direction: column; padding: 4px 0; border-radius: var(--r-md); background: var(--bg-card); border: 1px solid var(--border); box-shadow: var(--shadow-card); }
 .wv { display: flex; align-items: center; gap: 8px; padding: 10px 16px; font-size: var(--fs-md); color: var(--text-2); }
 .wv + .wv { border-top: 1px solid var(--border); }

@@ -94,7 +94,7 @@ useHead({ title: () => t('announcements.title') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('announcements.title'), icon: Megaphone }]">
+    <AppPageHeader heading :crumbs="[{ label: t('announcements.title'), icon: Megaphone }]">
       <UiCombobox v-if="ann.canManage.value" v-model="filter" v-model:open="filterOpen" :items="filterItems" :width="260" placement="bottom-end">
         <UiButton variant="ghost" size="sm" :icon="ListFilter" class="ph-keep" :class="{ 'an-filter-on': filter }">{{ filter ? filterItems.find((i) => i.value === filter)?.label : t('audience.filter') }}</UiButton>
       </UiCombobox>
@@ -104,8 +104,7 @@ useHead({ title: () => t('announcements.title') })
       <UiButton v-if="ann.canManage.value" variant="primary" size="sm" :icon="Plus" @click="edit(null)">{{ t('announcements.new') }}</UiButton>
     </AppPageHeader>
 
-    <div class="an-list">
-      <h1 class="page-title">{{ t('announcements.title') }}</h1>
+    <div class="page-body page-read an-list">
       <div v-if="ann.query.isLoading.value"><div v-for="i in 3" :key="i" class="skeleton" style="height: 96px; margin: 10px 0" /></div>
       <UiEmpty v-else-if="!shown.length" :icon="Megaphone" :title="t('announcements.empty')" :description="ann.canManage.value ? t('announcements.emptyManage') : t('announcements.emptyHint')" />
       <article v-for="a in shown" :key="a.id" class="an" :class="{ unread: !a.read && !a.expired && a.for_me, expired: a.expired, pinned: a.pinned }">
@@ -187,8 +186,7 @@ useHead({ title: () => t('announcements.title') })
 </template>
 
 <style scoped>
-.an-list { width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 24px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
-.page-title { margin: 0; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
+.an-list { display: flex; flex-direction: column; gap: 16px; }
 .an { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-card); box-shadow: var(--shadow-card); padding: 14px 16px; }
 .an.unread { border-color: var(--accent); }
 .an.expired { opacity: .8; }

@@ -214,12 +214,7 @@ useHead({ title: () => t('drive.title') })
 
 <template>
   <div class="dv" @dragover.prevent="dragging = !!data?.can_upload" @dragleave.self="dragging = false" @drop.prevent="onDrop">
-    <AppPageHeader :crumbs="[{ label: t('drive.title'), icon: HardDrive }]">
-      <div class="dv-search">
-        <Search :size="14" />
-        <input v-model="search" :placeholder="t('drive.search')" />
-        <button v-if="search" :aria-label="t('common.clear')" @click="search = ''"><X :size="13" /></button>
-      </div>
+    <AppPageHeader heading :crumbs="[{ label: t('drive.title'), icon: HardDrive }]">
       <template v-if="data?.can_upload">
         <UiButton size="sm" variant="ghost" :icon="FolderPlus" :title="t('drive.newFolder')" @click="newFolder">{{ t('drive.newFolder') }}</UiButton>
         <UiCombobox :model-value="String(days)" v-model:open="daysOpen" :items="dayChoices.map((d) => ({ value: String(d), label: dayLabel(d) }))" :width="180" @update:model-value="(v) => (days = Number(v))">
@@ -233,8 +228,12 @@ useHead({ title: () => t('drive.title') })
     <input ref="fileInput" type="file" multiple hidden @change="send(($event.target as HTMLInputElement).files ?? [])" />
     <input ref="folderInput" type="file" multiple hidden webkitdirectory @change="send(($event.target as HTMLInputElement).files ?? [])" />
 
-    <div class="dv-body">
-      <h1 class="page-title">{{ t('drive.title') }}</h1>
+    <div class="page-body page-list">
+      <div class="page-bar">
+        <UiInput v-model="search" :icon="Search" size="sm" class="page-search" :placeholder="t('drive.search')" :aria-label="t('drive.search')">
+          <template v-if="search" #right><button class="dv-clear" :aria-label="t('common.clear')" @click="search = ''"><X :size="13" /></button></template>
+        </UiInput>
+      </div>
       <div class="dv-top">
         <nav class="dv-crumbs" :aria-label="t('drive.title')">
           <button :class="{ on: !folder }" @click="go('')"><HardDrive :size="14" /> {{ t('drive.root') }}</button>
@@ -302,11 +301,7 @@ useHead({ title: () => t('drive.title') })
 <style scoped>
 .dv { display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative; }
 .dv-kw-hint { margin-top: 10px; color: var(--text-2); font-size: var(--fs-sm); }
-.dv-search { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border-radius: var(--r-md); background: var(--bg-input); border: 1px solid var(--border); color: var(--text-2); width: 220px; }
-.dv-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); }
-.dv-search button { display: grid; place-items: center; color: var(--text-2); }
-.dv-body { flex: 1; overflow-y: auto; padding: 24px 24px 48px; }
-.page-title { margin: 0 0 12px; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
+.dv-clear { display: grid; place-items: center; color: var(--text-2); }
 .spanel { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-card); overflow: hidden; }
 .dv-panel { overflow-x: auto; }
 .dv-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -344,5 +339,5 @@ useHead({ title: () => t('drive.title') })
 .dv-empty-actions { display: flex; gap: 8px; }
 .faint { color: var(--text-2); }
 .dv-drop { position: absolute; inset: 8px; z-index: 30; border: 2px dashed var(--accent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 8%, var(--bg) 80%); display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 500; color: var(--accent-text); pointer-events: none; }
-@media (max-width: 767px) { .dv-body { padding: 16px 12px; } .page-title { font-size: 26px; } .hide-sm { display: none; } .dv-search { width: 140px; } }
+@media (max-width: 767px) { .hide-sm { display: none; } }
 </style>

@@ -15,7 +15,12 @@ export interface Crumb {
   emoji?: string | null
 }
 
-defineProps<{ crumbs?: Crumb[]; title?: string }>()
+defineProps<{
+  crumbs?: Crumb[]
+  title?: string
+  /** Le dernier élément est le titre (h1) de la page : à mettre quand le contenu n’en a pas. */
+  heading?: boolean
+}>()
 const { sidebarOpen, sidebarCollapsed } = useUi()
 // Volet secondaire de l'écran partagé : pas de barre latérale à ouvrir.
 const pane = isPane
@@ -39,7 +44,7 @@ const wsId = useWorkspaceId()
       </template>
       <template v-for="(c, i) in crumbs ?? []" :key="i">
         <ChevronRight v-if="i > 0" :size="13" class="ph-sep" />
-        <component :is="c.to ? NuxtLink : 'span'" :to="c.to" class="ph-crumb" :class="{ last: i === (crumbs?.length ?? 0) - 1 }">
+        <component :is="c.to ? NuxtLink : heading && i === (crumbs?.length ?? 0) - 1 ? 'h1' : 'span'" :to="c.to" class="ph-crumb" :class="{ last: i === (crumbs?.length ?? 0) - 1 }">
           <span v-if="c.emoji" class="ph-emoji">{{ c.emoji }}</span>
           <component :is="c.icon" v-else-if="c.icon" :size="14" class="ph-icon" />
           <span class="truncate">{{ c.label }}</span>
@@ -73,6 +78,7 @@ const wsId = useWorkspaceId()
   align-items: center;
   gap: 6px;
   min-width: 0;
+  margin: 0;
   height: 26px;
   padding: 0 6px;
   border-radius: var(--r-sm);

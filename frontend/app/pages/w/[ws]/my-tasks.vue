@@ -101,7 +101,7 @@ useHead({ title: () => t('nav.myTasks') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('nav.myTasks'), icon: CircleUserRound }]">
+    <AppPageHeader heading :crumbs="[{ label: t('nav.myTasks'), icon: CircleUserRound }]">
       <UiSegmented v-model="scope" :options="[{ value: 'mine', label: t('myTasks.mine') }, { value: 'all', label: t('myTasks.allPending') }]" />
       <UiSegmented v-model="groupBy" :options="[{ value: 'due', label: t('myTasks.byDue') }, { value: 'board', label: t('myTasks.byBoard') }]" />
     </AppPageHeader>

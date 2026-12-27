@@ -47,13 +47,12 @@ useHead({ title: () => t('trash.title') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('trash.title'), icon: Trash2 }]">
+    <AppPageHeader heading :crumbs="[{ label: t('trash.title'), icon: Trash2 }]">
       <UiSegmented v-model="tab" :options="[{ value: 'tasks', label: `${t('trash.tasks')}${data?.tasks.length ? ` · ${data.tasks.length}` : ''}` }, { value: 'pages', label: `${t('trash.pages')}${data?.pages.length ? ` · ${data.pages.length}` : ''}` }, { value: 'study', label: `${t('trash.study')}${data?.studies?.length ? ` · ${data.studies.length}` : ''}` }]" />
       <UiButton v-if="isAdmin && count" size="sm" variant="ghost" :icon="X" :title="t('trash.empty')" @click="emptyTrash">{{ t('trash.empty') }}</UiButton>
     </AppPageHeader>
-    <div class="tr">
+    <div class="page-body page-read">
       <div class="tr-inner">
-        <h1 class="page-title">{{ t('trash.title') }}</h1>
         <p v-if="data" class="tr-hint">
           {{ data.retention_days ? t('trash.hint', { days: data.retention_days }) : t('trash.disabled') }}
           <NuxtLink v-if="isAdmin" :to="`/w/${wsId}/settings/workspace`">{{ t('trash.change') }}</NuxtLink>
@@ -110,11 +109,8 @@ useHead({ title: () => t('trash.title') })
 </template>
 
 <style scoped>
-.tr { flex: 1; overflow-y: auto; padding: 24px 24px 48px; }
-.tr-inner { max-width: 860px; margin: 0 auto; }
-.page-title { margin: 0; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
 .spanel { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-card); overflow: hidden; }
-.tr-hint { color: var(--text-2); font-size: var(--fs-md); margin: 6px 0 16px; }
+.tr-hint { color: var(--text-2); font-size: var(--fs-md); margin: 0 0 16px; }
 .tr-hint a { color: var(--accent-text, var(--accent)); margin-left: 4px; }
 .tr-row { display: flex; align-items: center; gap: 10px; padding: 10px 16px; }
 .tr-row + .tr-row { border-top: 1px solid var(--border); }

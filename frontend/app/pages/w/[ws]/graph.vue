@@ -100,7 +100,7 @@ useHead({ title: () => t('graph.title') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('graph.title'), icon: Waypoints }]">
+    <AppPageHeader heading :crumbs="[{ label: t('graph.title'), icon: Waypoints }]">
       <UiInput v-model="search" :icon="Search" size="sm" class="gr-search" :placeholder="t('graph.search')" />
       <UiPopover :width="260" placement="bottom-end">
         <template #trigger><UiButton size="sm" variant="ghost" :icon="SlidersHorizontal" :title="t('graph.filters')">{{ t('graph.filters') }}</UiButton></template>

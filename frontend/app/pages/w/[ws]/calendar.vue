@@ -295,7 +295,7 @@ useHead({ title: () => t('calendar.title') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('calendar.title'), icon: CalendarDays }]">
+    <AppPageHeader heading :crumbs="[{ label: t('calendar.title'), icon: CalendarDays }]">
       <UiButton size="sm" variant="ghost" :icon="PanelLeft" :aria-label="t('calendar.calendars')" @click="sideOpen = !sideOpen" />
       <UiButton size="sm" @click="cursor = startOfDay(new Date())">{{ t('calendar.today') }}</UiButton>
       <UiButton size="sm" variant="ghost" :icon="ChevronLeft" :aria-label="t('calendar.previous')" @click="move(-1)" />

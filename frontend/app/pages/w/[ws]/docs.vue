@@ -45,7 +45,7 @@ useHead({ title: () => t('nav.allDocs') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('nav.allDocs'), icon: FileText }]">
+    <AppPageHeader heading :crumbs="[{ label: t('nav.allDocs'), icon: FileText }]">
       <UiSegmented v-model="view" :options="[{ value: 'list', icon: List, title: t('docs.listView') }, { value: 'grid', icon: LayoutGrid, title: t('docs.gridView') }]" />
       <UiTooltip v-if="canWrite" :text="t('transfer.importTitle')"><UiButton size="sm" variant="ghost" :icon="Upload" :aria-label="t('transfer.importTitle')" @click="importOpen = true" /></UiTooltip>
       <UiTooltip :text="t('transfer.exportWorkspace')"><UiButton size="sm" variant="ghost" :icon="Download" :aria-label="t('transfer.exportWorkspace')" @click="exportOpen = true" /></UiTooltip>
@@ -54,10 +54,9 @@ useHead({ title: () => t('nav.allDocs') })
     <DocImportDialog v-model:open="importOpen" />
     <DocExportDialog v-model:open="exportOpen" />
   
-    <div ref="root" class="docs">
-      <h1 class="page-title">{{ t('nav.allDocs') }}</h1>
-      <div class="docs-bar">
-        <UiInput v-model="q" :icon="Search" size="sm" :placeholder="t('docs.filter')" class="docs-search" />
+    <div ref="root" class="page-body page-list">
+      <div class="page-bar">
+        <UiInput v-model="q" :icon="Search" size="sm" :placeholder="t('docs.filter')" :aria-label="t('docs.filter')" class="page-search" />
         <UiButton v-if="canPersonal" size="sm" variant="ghost" :icon="LockKeyhole" :class="{ 'docs-personal-on': onlyPersonal }" :aria-pressed="onlyPersonal" :title="t('personalItem.filterHint')" @click="onlyPersonal = !onlyPersonal">{{ t('personalItem.filter') }}</UiButton>
         <UiSegmented
           v-model="sort"
@@ -100,13 +99,8 @@ useHead({ title: () => t('nav.allDocs') })
 </template>
 
 <style scoped>
-.docs { flex: 1; overflow-y: auto; padding: 24px 24px 48px; }
-.docs > * { max-width: 1040px; margin-left: auto; margin-right: auto; }
-.page-title { margin-top: 0; margin-bottom: 16px; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
 .spanel { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-card); overflow: hidden; }
 .stime { font-family: var(--font-mono); }
-.docs-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-.docs-search { max-width: 280px; }
 .docs-personal-on { background: var(--bg-active); color: var(--text); }
 .d-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
 .d-card {
@@ -131,8 +125,6 @@ useHead({ title: () => t('nav.allDocs') })
 .d-fav.on { color: var(--yellow); opacity: 1; }
 .d-row:hover .d-fav { opacity: 1; }
 @media (max-width: 639px) {
-  .docs { padding: 16px 12px 32px; }
-  .page-title { font-size: 26px; }
   .d-row { padding: 0 12px; }
   .d-row-parent { display: none; }
   .d-row-meta { width: auto; }
