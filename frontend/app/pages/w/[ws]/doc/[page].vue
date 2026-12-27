@@ -547,7 +547,7 @@ useHead({ title: () => live.value ? `${live.value.icon ? `${live.value.icon} ` :
 .child-icon { font-size: 18px; }
 .child-body { display: flex; flex-direction: column; min-width: 0; }
 .child-title { font-weight: 500; }
-.child-meta { font-size: var(--fs-xs); color: var(--text-3); }
+.child-meta { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); }
 .child-grid :deep(.popover-ref) { display: flex; }
 .child-grid :deep(.popover-ref) > .child { width: 100%; }
 .child.new { color: var(--text-3); box-shadow: inset 0 0 0 1px var(--border-strong); background: transparent; justify-content: center; }

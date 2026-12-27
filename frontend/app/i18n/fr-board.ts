@@ -7,7 +7,7 @@ export default {
     doneColumnHint: 'Les tâches terminées y sont déplacées automatiquement, et retournent à leur colonne si on les rouvre.',
     noDoneColumn: 'Aucune', autoValidate: 'Valider en déplaçant', autoValidateHint: 'Déposer une tâche dans la colonne « Terminé » la marque comme terminée.',
     applySubtasks: 'Appliquer aux sous-tâches', applySubtasksHint: 'Les sous-tâches terminées suivent aussi la règle de déplacement.',
-    markAsDone: 'Colonne « Terminé »', newLabel: 'Nouveau label…', noLabels: 'Aucun label sur ce tableau', labelColor: 'Couleur du label',
+    markAsDone: 'Colonne « Terminé »', newLabel: 'Nouvelle étiquette…', noLabels: 'Aucune étiquette sur ce tableau', labelColor: 'Couleur de l’étiquette',
     emptyColumn: 'Aucune tâche', quickAddHint: 'pour créer · Échap pour fermer',
     notFound: 'Tableau introuvable', notFoundHint: 'Il a peut-être été supprimé ou vous n’y avez pas accès.',
     views: { board: 'Tableau', list: 'Liste', timeline: 'Chronologie' },
@@ -25,7 +25,7 @@ export default {
     label: 'Trier', by: 'Tri : {key}', direction: 'Ordre',
     keys: {
       manual: 'Ordre manuel', due: 'Échéance', start: 'Date de début', created: 'Date de création', updated: 'Dernière modification',
-      priority: 'Priorité', title: 'Titre', status: 'Statut', assignee: 'Personne assignée', label: 'Label', group: 'Groupe', wontdo: 'Je ne ferai pas (les miennes)',
+      priority: 'Priorité', title: 'Titre', status: 'Statut', assignee: 'Personne assignée', label: 'Étiquette', group: 'Groupe', wontdo: 'Je ne ferai pas (les miennes)',
     },
     dir: {
       date: { asc: 'Plus tôt d’abord', desc: 'Plus tard d’abord' }, text: { asc: 'A → Z', desc: 'Z → A' },
@@ -37,7 +37,7 @@ export default {
   },
   history: {
     created: 'a créé la tâche', fromMail: 'a créé cette tâche par mail.', issueCreated: 'a créé l’issue GitHub #{number}', moved: 'a déplacé de {from} vers {to}', completed: 'a terminé la tâche', reopened: 'a rouvert la tâche',
-    assigned: 'a assigné {name}', unassigned: 'a retiré {name}', labelAdded: 'a ajouté le label {name}', labelRemoved: 'a retiré le label {name}',
+    assigned: 'a assigné {name}', unassigned: 'a retiré {name}', labelAdded: 'a ajouté l’étiquette {name}', labelRemoved: 'a retiré l’étiquette {name}',
     attached: 'a joint {name}', renamed: 'a renommé en « {title} »', description: 'a modifié la description',
     parentSet: 'a rangé la tâche sous « {title} »', parentRemoved: 'a sorti la tâche de sa tâche parente',
     priority: 'a changé la priorité : {p}', due: 'a fixé l’échéance au {date}', dueRemoved: 'a retiré l’échéance', updated: 'a modifié la tâche',

@@ -193,7 +193,7 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
         <div class="sgrid">
           <div class="scol">
             <section class="spanel home-panel home-today" data-reveal>
-              <header class="spanel-h"><Sun :size="15" /><h2>{{ t('home.today') }}</h2><NuxtLink :to="links.calendar(wsId)" class="smore">{{ t('home.seeCalendar') }} <ArrowRight :size="13" /></NuxtLink></header>
+              <header class="spanel-h"><Sun :size="15" /><h2>{{ t('home.upcoming') }}</h2><NuxtLink :to="links.calendar(wsId)" class="smore">{{ t('home.seeCalendar') }} <ArrowRight :size="13" /></NuxtLink></header>
               <NuxtLink v-for="e in nextEvents" :key="e.id" :to="e.event_id ? `${links.calendar(wsId)}?event=${e.event_id}` : links.calendar(wsId)" class="srow">
                 <span class="stime">{{ evTime(e) }}</span>
                 <span class="sdot" :style="{ background: evColor(e.calendar_id) }" />
@@ -205,7 +205,7 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
                 <span class="stitle truncate">{{ tk.title }}</span>
                 <span class="smeta">{{ t('home.lateSince', { date: formatDate(tk.due_date!) }) }}</span>
               </NuxtLink>
-              <p v-if="!nextEvents.length && !overdueTasks.length" class="sempty">{{ t('home.nothingToday') }}</p>
+              <p v-if="!nextEvents.length && !overdueTasks.length" class="sempty">{{ t('home.noEvents') }}</p>
             </section>
             <section class="spanel home-panel" data-reveal>
               <header class="spanel-h"><CheckCircle2 :size="15" /><h2>{{ t('nav.myTasks') }}</h2><NuxtLink :to="links.myTasks(wsId)" class="smore">{{ t('home.seeAll') }} <ArrowRight :size="13" /></NuxtLink></header>
@@ -224,7 +224,7 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
               <NuxtLink v-for="p in docList.slice(0, 5)" :key="p.id" :to="links.doc(wsId, p.id)" class="srow">
                 <span class="sicon">{{ p.icon || '' }}<FileText v-if="!p.icon" :size="15" /></span>
                 <span class="stitle truncate">{{ p.title || t('docs.untitled') }}</span>
-                <span class="smeta">{{ relativeTime(docTab === 'viewed' ? p.last_viewed_at : p.updated_at) }}</span>
+                <span class="smeta when">{{ relativeTime(docTab === 'viewed' ? p.last_viewed_at : p.updated_at) }}</span>
               </NuxtLink>
               <p v-if="!docList.length" class="sempty">{{ t('home.noDocs') }}</p>
             </section>
@@ -233,7 +233,7 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
               <NuxtLink v-for="a in (overview?.activity ?? []).slice(0, 5)" :key="a.id" :to="links.task(wsId, a.board_id, a.task_id)" class="srow">
                 <UiAvatar :name="a.user_name" :src="member(a.user_id)?.avatar_url" :size="22" />
                 <span class="stitle truncate"><b>{{ signedVia(a.user_name ?? '', a.via) }}</b> {{ activityText(a) }} {{ a.task_title }}</span>
-                <span class="smeta">{{ relativeTime(a.created_at) }}</span>
+                <span class="smeta when">{{ relativeTime(a.created_at) }}</span>
               </NuxtLink>
               <p v-if="!overview?.activity.length" class="sempty">{{ t('home.noActivity') }}</p>
             </section>
@@ -347,7 +347,7 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
                 <span class="truncate doc-title">{{ p.title || t('docs.untitled') }}</span>
                 <span class="doc-meta">
                   <UiAvatar v-if="docTab === 'updated' && p.updated_by" :name="member(p.updated_by)?.name" :src="member(p.updated_by)?.avatar_url" :size="16" />
-                  {{ relativeTime(docTab === 'viewed' ? p.last_viewed_at : p.updated_at) }}
+                  <span class="when">{{ relativeTime(docTab === 'viewed' ? p.last_viewed_at : p.updated_at) }}</span>
                 </span>
               </NuxtLink>
             </div>
@@ -371,7 +371,7 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
                 <Pin v-if="a.pinned" :size="13" class="ann-pin" /><Megaphone v-else :size="13" class="ann-pin" />
                 <span class="task-title truncate">{{ a.title }}</span>
                 <span v-if="a.poll && !a.poll.closed" class="ann-poll">{{ a.poll.my_votes.length ? t('polls.voted') : t('polls.toVote') }}</span>
-                <span class="task-due">{{ relativeTime(a.created_at) }}</span>
+                <span class="task-due when">{{ relativeTime(a.created_at) }}</span>
               </NuxtLink>
             </div>
           </AppGridPanel>
@@ -383,7 +383,7 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
               <NuxtLink v-for="n in unreadNotifs" :key="n.id" :to="links.inbox(wsId)" class="task-row">
                 <UiAvatar :name="n.actor_name ?? undefined" :size="18" />
                 <span class="task-title truncate">{{ notifText(n) }}</span>
-                <span class="task-due">{{ relativeTime(n.created_at) }}</span>
+                <span class="task-due when">{{ relativeTime(n.created_at) }}</span>
               </NuxtLink>
             </div>
           </AppGridPanel>
@@ -468,7 +468,7 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
                   <NuxtLink :to="links.task(wsId, a.board_id, a.task_id)" class="feed-link">{{ a.task_title }}</NuxtLink>
                   <span class="faint"> · {{ a.board_name }}</span>
                 </span>
-                <time class="feed-time">{{ relativeTime(a.created_at) }}</time>
+                <time class="feed-time when">{{ relativeTime(a.created_at) }}</time>
               </li>
             </ol>
           </AppGridPanel>
@@ -589,6 +589,7 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
 .feed-text strong { color: var(--text); font-weight: 500; }
 .feed-link { color: var(--text); font-weight: 500; }
 .feed-link:hover { text-decoration: underline; }
+.when { font-family: var(--font-mono); }
 .feed-time { color: var(--text-3); font-size: var(--fs-sm); flex: none; }
 
 @media (max-width: 1023px) {

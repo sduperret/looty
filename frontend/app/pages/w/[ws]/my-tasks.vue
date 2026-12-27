@@ -154,7 +154,7 @@ useHead({ title: () => t('nav.myTasks') })
 
 <style scoped>
 .mt-labels { display: inline-flex; gap: 4px; flex: none; width: 120px; overflow: hidden; order: 3; }
-.mt-label { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: var(--r-sm); border: 0; background: color-mix(in srgb, var(--label, var(--text-3)) 16%, transparent); font-size: var(--fs-xs); font-weight: 500; color: var(--text); white-space: nowrap; }
+.mt-label { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: var(--r-full); border: 1px solid var(--border); font-size: 11.5px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
 .mt-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 @media (max-width: 767px) { .mt-labels, .mt-h-labels { display: none; } }
 .mt-area { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
