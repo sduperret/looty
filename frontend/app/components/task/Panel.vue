@@ -285,7 +285,7 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
       <UiTooltip :text="t('shortcuts.prevTask')" shortcut="k"><UiButton size="sm" variant="ghost" :icon="ChevronUp" :disabled="!prevId" @click="prevId && emit('navigate', prevId)" /></UiTooltip>
       <UiTooltip :text="t('shortcuts.nextTask')" shortcut="j"><UiButton size="sm" variant="ghost" :icon="ChevronDown" :disabled="!nextId" @click="nextId && emit('navigate', nextId)" /></UiTooltip>
       <UiTooltip :text="t('common.copyLink')"><UiButton size="sm" variant="ghost" :icon="Link2" @click="copyLink" /></UiTooltip>
-      <UiMenu v-model:open="menuOpen" :items="menu" placement="bottom-end"><UiButton size="sm" variant="ghost" :icon="MoreHorizontal" /></UiMenu>
+      <UiMenu v-model:open="menuOpen" :items="menu" placement="bottom-end"><UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('common.more')" /></UiMenu>
       <UiTooltip :text="t('common.close')" shortcut="esc"><UiButton size="sm" variant="ghost" :icon="X" @click="close" /></UiTooltip>
     </header>
 

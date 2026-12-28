@@ -276,7 +276,7 @@ async function onRootDrop(e: DragEvent) {
             >
               <template #actions>
                 <UiMenu v-model:open="boardMenuOpen[b.id]" :items="boardMenu(b)">
-                  <button class="sb-act"><MoreHorizontal :size="14" /></button>
+                  <button class="sb-act" :aria-label="t('common.more')"><MoreHorizontal :size="14" /></button>
                 </UiMenu>
               </template>
             </AppSidebarItem>

@@ -67,7 +67,7 @@ export default {
   errorPage: { notFoundTitle: 'Page not found', notFoundText: 'This page doesn’t exist or has moved.', title: 'Something went wrong', text: 'An unexpected error stopped this page. Try again from the home page.' },
   public: { notFound: 'Page not found', notFoundHint: 'This link doesn’t exist or is no longer shared.' },
   home: {
-    today: 'Today', recentDocs: 'Recent documents', seeCalendar: 'Calendar', seeAll: 'See all', lateSince: 'Overdue since {date}', nothingToday: 'Nothing planned today',
+    recentDocs: 'Recent documents', seeCalendar: 'Calendar', seeAll: 'See all', lateSince: 'Overdue since {date}',
     goodMorning: 'Good morning, {name}', goodAfternoon: 'Good afternoon, {name}', goodEvening: 'Good evening, {name}', goodNight: 'Good night, {name}',
     stats: { assigned: 'Assigned to me', overdue: 'Overdue', dueWeek: 'Due this week', completedWeek: 'Completed this week' },
     myTasks: 'My upcoming tasks', noTasks: 'Nothing to do right now 🎉', recentlyViewed: 'Recently viewed',

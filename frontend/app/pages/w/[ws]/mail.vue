@@ -407,7 +407,7 @@ async function createTask() {
 function openWebmail(a: MailAccount | null) { if (a?.webmail_url) window.open(a.webmail_url, '_blank', 'noopener') }
 
 // --- Raccourcis clavier ---
-const searchInput = ref<HTMLInputElement | null>(null)
+const searchInput = ref<{ focus: () => void } | null>(null)
 function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement
   if (draft.value || e.ctrlKey || e.metaKey || e.altKey || el.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return
@@ -439,7 +439,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 <template>
   <div ref="pageEl" class="page">
     <AppDemoLock>
-    <AppPageHeader :crumbs="[{ label: t('mail.title'), icon: Mail }, ...(account && accounts!.length > 1 ? [{ label: account.label }] : []), ...(account && folder ? [{ label: folderLabel(folder) }] : [])]">
+    <AppPageHeader heading :crumbs="[{ label: t('mail.title'), icon: Mail }, ...(account && accounts!.length > 1 ? [{ label: account.label }] : []), ...(account && folder ? [{ label: folderLabel(folder) }] : [])]">
       <template v-if="account">
         <UiTooltip :text="t('mail.refresh')">
           <UiButton size="sm" variant="ghost" :icon="RefreshCw" :loading="refreshing" :aria-label="t('mail.refresh')" @click="refresh" />
@@ -504,11 +504,9 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
           <UiTooltip :text="t('mail.foldersTitle')">
             <UiButton class="l-pane" size="sm" variant="ghost" :icon="PanelLeft" :aria-label="t('mail.foldersTitle')" :aria-expanded="paneVisible" @click="togglePane" />
           </UiTooltip>
-          <div class="l-search">
-            <Search :size="14" />
-            <input ref="searchInput" v-model="search" :placeholder="t('mail.searchIn', { folder: folderLabel(folder) || 'INBOX' })" @keydown.esc="search = ''; ($event.target as HTMLInputElement).blur()" />
-            <button v-if="search" :aria-label="t('common.clear')" @click="search = ''"><X :size="13" /></button>
-          </div>
+          <UiInput ref="searchInput" v-model="search" :icon="Search" size="sm" class="l-search" :placeholder="t('mail.searchIn', { folder: folderLabel(folder) || 'INBOX' })" :aria-label="t('mail.searchIn', { folder: folderLabel(folder) || 'INBOX' })" @keydown.esc="search = ''; ($event.target as HTMLInputElement).blur()">
+            <template v-if="search" #right><button class="l-search-clear" :aria-label="t('common.clear')" @click="search = ''"><X :size="13" /></button></template>
+          </UiInput>
           <UiSegmented v-model="filter" :options="[{ value: 'all', label: t('mail.all') }, { value: 'unread', label: t('mail.unread') }, { value: 'flagged', icon: Star, title: t('mail.flagged') }]" />
         </div>
         <div v-if="selection.size" class="l-bulk">
@@ -670,10 +668,8 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 .m-list { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); }
 .l-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px; }
 .l-pane { flex: none; }
-.l-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border-radius: var(--r-md); background: var(--bg-input); border: 1px solid var(--border); color: var(--text-3); }
-.l-search:focus-within { border-color: var(--accent); }
-.l-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); }
-.l-search button { display: grid; place-items: center; color: var(--text-3); }
+.input.l-search { flex: 1; width: auto; min-width: 0; }
+.l-search-clear { display: grid; place-items: center; color: var(--text-3); }
 .l-bulk { display: flex; align-items: center; gap: 2px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--border); background: var(--accent-soft); }
 .l-bulk-n { font-size: var(--fs-sm); font-weight: 500; margin: 0 8px 0 6px; }
 .l-spacer { flex: 1; }

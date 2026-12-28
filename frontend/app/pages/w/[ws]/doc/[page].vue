@@ -346,9 +346,9 @@ useHead({ title: () => live.value ? `${live.value.icon ? `${live.value.icon} ` :
         </UiTooltip>
         <AppCallButton v-if="!showPortal" kind="page" :id="live.id" :label="live.title || t('docs.untitled')" />
         <UiTooltip v-if="!showPortal" :text="t('itemComments.title')">
-          <UiButton size="sm" variant="ghost" :icon="MessageSquare" :class="{ 'cm-on': commentsOpen }" :aria-pressed="commentsOpen" @click="commentsOpen = !commentsOpen">{{ openComments || '' }}</UiButton>
+          <UiButton size="sm" variant="ghost" :icon="MessageSquare" :class="{ 'cm-on': commentsOpen }" :aria-pressed="commentsOpen" :aria-label="[t('itemComments.title'), openComments || ''].join(' ').trim()" @click="commentsOpen = !commentsOpen">{{ openComments || '' }}</UiButton>
         </UiTooltip>
-        <UiButton v-if="!isGuest || live.can_manage" size="sm" :icon="Share2" @click="shareOpen = true">{{ t('share.share') }}</UiButton>
+        <UiButton v-if="!isGuest || live.can_manage" size="sm" :icon="Share2" :title="t('share.share')" @click="shareOpen = true">{{ t('share.share') }}</UiButton>
         <UiMenu v-model:open="menuOpen" :items="menu" placement="bottom-end" :width="250"><UiButton size="sm" variant="ghost" :icon="MoreHorizontal" class="doc-more" :aria-label="t('common.more')" /></UiMenu>
       </template>
     </AppPageHeader>
@@ -547,7 +547,7 @@ useHead({ title: () => live.value ? `${live.value.icon ? `${live.value.icon} ` :
 .child-icon { font-size: 18px; }
 .child-body { display: flex; flex-direction: column; min-width: 0; }
 .child-title { font-weight: 500; }
-.child-meta { font-size: var(--fs-xs); color: var(--text-3); }
+.child-meta { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); }
 .child-grid :deep(.popover-ref) { display: flex; }
 .child-grid :deep(.popover-ref) > .child { width: 100%; }
 .child.new { color: var(--text-3); box-shadow: inset 0 0 0 1px var(--border-strong); background: transparent; justify-content: center; }

@@ -283,7 +283,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
     <AppPageHeader :crumbs="[{ label: t('nav.boards'), icon: Kanban }]">
       <template #title>
         <input v-if="renaming" v-model="nameDraft" class="board-title-input" @keydown.enter="commitRename" @keydown.esc="renaming = false" @blur="commitRename" />
-        <span v-else-if="board" class="board-title" @dblclick="startRename">{{ board.name }}</span>
+        <h1 v-else-if="board" class="board-title" @dblclick="startRename">{{ board.name }}</h1>
       </template>
       <span class="members">
         <UiAvatar v-for="m in (members.data.value ?? []).slice(0, 5)" :key="m.user_id" :name="m.name" :src="m.avatar_url" :size="20" ring />
@@ -294,7 +294,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
         :options="[{ value: 'board', icon: Columns3, label: t('board.views.board'), title: t('board.views.board') }, { value: 'list', icon: List, label: t('board.views.list'), title: t('board.views.list') }, { value: 'timeline', icon: GanttChart, label: t('board.views.timeline'), title: t('board.views.timeline') }, { value: 'calendar', icon: CalendarRange, label: t('planning.boardCalendar'), title: t('planning.boardCalendar') }]"
       />
       <UiMenu v-model:open="boardMenuOpen" :items="boardMenu" placement="bottom-end">
-        <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" />
+        <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('common.more')" />
       </UiMenu>
       <AppEditToggle area="boards" />
       <UiButton v-if="canWrite" size="sm" variant="primary" :icon="Plus" class="new-btn" @click="openCreateTask({ boardId })">{{ t('task.new') }}</UiButton>
@@ -368,7 +368,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
 </template>
 
 <style scoped>
-.board-title { font-weight: 600; padding: 0 6px; cursor: text; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-title { margin: 0; font-size: 15px; font-weight: 600; padding: 0 6px; cursor: text; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .board-title-input { font-weight: 600; height: 26px; padding: 0 6px; border: 1px solid var(--border-focus); border-radius: var(--r-sm); background: var(--bg-input); outline: none; }
 .members { display: flex; margin-right: 8px; }
 .members > * + * { margin-left: -5px; }

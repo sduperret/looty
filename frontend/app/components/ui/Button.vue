@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
+import type { Component, ComputedRef } from 'vue'
 
 const props = withDefaults(defineProps<{
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'subtle'
@@ -16,6 +16,8 @@ const props = withDefaults(defineProps<{
 
 const NuxtLink = resolveComponent('NuxtLink')
 const tag = computed(() => (props.to ? NuxtLink : 'button'))
+// Bouton réduit à une icône : son infobulle lui donne son nom accessible (un `aria-label` explicite l’emporte).
+const tooltip = inject<ComputedRef<string | undefined> | null>('tooltip-text', null)
 const iconSize = computed(() => ({ xs: 12, sm: 14, md: 15, lg: 16 })[props.size])
 </script>
 
@@ -28,6 +30,7 @@ const iconSize = computed(() => ({ xs: 12, sm: 14, md: 15, lg: 16 })[props.size]
     :class="[`btn-${variant}`, `btn-${size}`, { block, square: square || (!$slots.default && icon), loading }]"
     :disabled="disabled || loading"
     :aria-busy="loading || undefined"
+    :aria-label="$slots.default ? undefined : tooltip"
   >
     <span v-if="loading" class="btn-spinner" aria-hidden="true" />
     <component :is="icon" v-else-if="icon" :size="iconSize" :stroke-width="2" class="btn-icon" />

@@ -303,7 +303,7 @@ const empty = computed(() => !visible.value.length && !streaming.value)
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('ai.page.title'), icon: Bot }]">
+    <AppPageHeader heading :crumbs="[{ label: t('ai.page.title'), icon: Bot }]">
       <UiButton class="as-toggle" size="sm" variant="ghost" :icon="PanelLeft" :aria-label="t('ai.page.conversations')" @click="listOpen = !listOpen" />
     </AppPageHeader>
     <div v-if="connections && !connections.length" class="as-solo">

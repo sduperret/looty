@@ -60,7 +60,7 @@ export default {
     severalTitle: 'Créer {n} issues dans {repo} ?', severalMessage: 'Chaque ligne devient une tâche et une issue, à votre nom.', severalConfirm: 'Créer {n} issues',
     newTasks: 'Nouvelles tâches', newTasksNone: 'Looty seulement', newTasksIn: 'Proposer l’issue dans {repo}',
     newTasksHint: 'L’issue est alors cochée d’avance pour les personnes dont le compte GitHub est connecté. Chacune peut la décocher, tâche par tâche.',
-    repoLabels: 'Labels de {repo}', lootyLabels: 'Seulement dans Looty', createLootyLabel: 'Créer dans Looty seulement :',
+    repoLabels: 'Étiquettes de {repo}', lootyLabels: 'Seulement dans Looty', createLootyLabel: 'Créer dans Looty seulement :',
     labelNotSent: 'Étiquette « {name} » non modifiée sur GitHub.', personNotSent: '{name} : assignation non modifiée sur GitHub.',
     parentNotSent: 'Issue parente non modifiée sur GitHub.', hierarchyNotSent: 'Issue créée, mais GitHub n’a pas repris toute sa place dans la hiérarchie.',
     parentElsewhere: 'Issue parente hors du tableau :', subAsIssue: 'Créer aussi l’issue dans {repo}',

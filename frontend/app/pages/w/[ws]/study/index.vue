@@ -32,13 +32,12 @@ useHead({ title: () => t('study.title') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('study.title'), icon: BookCheck }]">
+    <AppPageHeader heading :crumbs="[{ label: t('study.title'), icon: BookCheck }]">
       <UiButton v-if="canCreate" size="sm" variant="primary" :icon="Plus" @click="openStudyCreate(wsId, { personal: !can.editDocs })">{{ t('study.new') }}</UiButton>
     </AppPageHeader>
-    <div class="st">
-      <h1 class="st-page-title">{{ t('study.title') }}</h1>
-      <div class="st-bar">
-        <UiInput v-model="q" :icon="Search" size="sm" :placeholder="t('study.filter')" class="st-search" />
+    <div class="page-body page-list">
+      <div class="page-bar">
+        <UiInput v-model="q" :icon="Search" size="sm" :placeholder="t('study.filter')" :aria-label="t('study.filter')" class="page-search" />
         <UiSegmented v-model="kind" :options="[{ value: 'all', label: t('study.allKinds') }, ...STUDY_KINDS.map((k) => ({ value: k, label: t(`study.kinds.${k}`) }))]" />
       </div>
       <div v-if="isLoading" class="st-list" role="status" :aria-label="t('common.loading')"><div v-for="i in 5" :key="i" class="skeleton st-skel" /></div>
@@ -65,11 +64,6 @@ useHead({ title: () => t('study.title') })
 </template>
 
 <style scoped>
-.st { flex: 1; overflow-y: auto; padding: 28px 40px 56px; }
-.st > * { max-width: 1040px; margin-left: auto; margin-right: auto; }
-.st-page-title { margin: 0 auto 16px; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
-.st-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-.st-search { max-width: 280px; }
 .st-skel { height: 44px; border-radius: 0; border-top: 1px solid var(--border); }
 .st-list { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-card); overflow: hidden; }
 .st-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--border); transition: background var(--dur-fast); }
@@ -85,7 +79,6 @@ useHead({ title: () => t('study.title') })
 .st-row:hover .st-more, .st-row:focus-within .st-more { opacity: 1; }
 .st-more:hover { background: var(--bg-active); color: var(--text); }
 @media (max-width: 639px) {
-  .st { padding: 18px 14px 32px; } .st-page-title { font-size: 26px; }
   .st-meta { display: none; }
   .st-more { opacity: 1; }
 }

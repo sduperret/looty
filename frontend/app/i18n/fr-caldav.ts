@@ -41,7 +41,7 @@ export default {
       connect: 'Connecter un calendrier', connectBtn: 'Connecter', connectShort: 'Synchroniser avec un calendrier', connected: 'Calendrier connecté, première synchronisation en cours',
       emptyTitle: 'Aucun calendrier connecté', emptyHint: 'Vos tâches apparaîtront dans la liste de tâches de votre application calendrier.',
       howTitle: 'Fonctionnement',
-      how1: 'Les tâches qui vous sont assignées sont créées comme tâches (VTODO) avec échéance, priorité, labels et lien vers Looty.',
+      how1: 'Les tâches qui vous sont assignées sont créées comme tâches (VTODO) avec échéance, priorité, étiquettes et lien vers Looty.',
       how2: 'Modifier le titre, les dates, la priorité, la description ou cocher la tâche dans votre application la met à jour dans Looty.',
       how3: 'Une tâche supprimée de votre calendrier n’est pas supprimée de Looty ; elle cesse simplement d’y être envoyée.',
       how4: 'La synchronisation s’effectue chaque minute et quelques secondes après chaque modification.',

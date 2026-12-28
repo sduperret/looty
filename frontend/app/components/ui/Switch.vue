@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import type { ComputedRef } from 'vue'
+
 const model = defineModel<boolean>({ default: false })
 defineProps<{ disabled?: boolean; label?: string }>()
+const setting = inject<ComputedRef<string | undefined> | null>('setting-label', null)
 </script>
 
 <template>
@@ -10,7 +13,7 @@ defineProps<{ disabled?: boolean; label?: string }>()
     class="switch"
     :class="{ on: model }"
     :aria-checked="model"
-    :aria-label="label"
+    :aria-label="label ?? setting ?? undefined"
     :disabled="disabled"
     @click="model = !model"
   >

@@ -53,7 +53,7 @@ useHead({ title: () => t('feed.title') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('feed.title'), icon: Activity }]">
+    <AppPageHeader heading :crumbs="[{ label: t('feed.title'), icon: Activity }]">
       <UiMenu v-model:open="filterOpen" :items="filterItems" placement="bottom-end" :width="260">
         <UiButton size="sm" variant="ghost">
           <UiAvatar v-if="who" :name="who.name" :src="who.avatar_url" :size="18" />
@@ -61,9 +61,8 @@ useHead({ title: () => t('feed.title') })
         </UiButton>
       </UiMenu>
     </AppPageHeader>
-    <div class="af">
+    <div class="page-body page-read">
       <div class="af-inner">
-        <h1 class="page-title">{{ t('feed.title') }}</h1>
         <div v-if="feed.isLoading.value"><div v-for="i in 8" :key="i" class="skeleton" style="height: 40px; margin: 6px 0" /></div>
         <UiEmpty v-else-if="!items.length" :icon="Activity" :title="t('feed.empty')" />
         <section v-for="d in days" :key="d.key" class="af-day">
@@ -96,9 +95,7 @@ useHead({ title: () => t('feed.title') })
 </template>
 
 <style scoped>
-.af { flex: 1; overflow-y: auto; padding: 24px 24px 48px; }
-.af-inner { max-width: 820px; margin: 0 auto; }
-.page-title { margin: 0 0 8px; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
+.af-day:first-child { margin-top: 0; }
 .af-day { margin-top: 20px; }
 .af-day-title { margin: 0 0 8px; font-family: var(--font-display); font-size: 16px; font-weight: 600; color: var(--text); text-transform: capitalize; }
 .spanel { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-card); overflow: hidden; }

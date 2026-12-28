@@ -70,7 +70,7 @@ async function run(list: string[], create: boolean) {
 </template>
 
 <style scoped>
-.mc { max-width: 820px; margin: 0 auto 16px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-card); overflow: hidden; }
+.mc { margin-bottom: 16px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-card); overflow: hidden; }
 .mc-head { display: flex; gap: 10px; padding: 12px 16px; }
 .mc-icon { flex: none; margin-top: 2px; color: var(--text-2); }
 .mc-title { margin: 0; font-family: var(--font-display); font-size: 16px; font-weight: 600; line-height: 1.3; color: var(--text); }

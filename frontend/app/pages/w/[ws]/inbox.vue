@@ -79,15 +79,14 @@ useHead({ title: () => t('nav.inbox') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('nav.inbox'), icon: Inbox }]">
+    <AppPageHeader heading :crumbs="[{ label: t('nav.inbox'), icon: Inbox }]">
       <UiSegmented v-model="filter" :options="[{ value: 'all', label: t('inbox.all') }, { value: 'unread', label: `${t('inbox.unread')}${unread ? ` · ${unread}` : ''}` }]" />
       <UiTooltip :text="t('inbox.markAllRead')">
         <UiButton variant="ghost" size="sm" :icon="CheckCheck" :disabled="!unread" @click="markAllRead" />
       </UiTooltip>
     </AppPageHeader>
   
-    <div ref="root" class="inbox">
-      <h1 class="page-title">{{ t('nav.inbox') }}</h1>
+    <div ref="root" class="page-body page-read">
       <div v-if="permission === 'default' && !isDesktop" class="desktop-banner">
         <BellRing :size="16" />
         <span>{{ t('inbox.enableDesktop') }}</span>
@@ -125,9 +124,6 @@ useHead({ title: () => t('nav.inbox') })
 </template>
 
 <style scoped>
-.inbox { flex: 1; overflow-y: auto; padding: 24px 24px 48px; }
-.page-title { max-width: 820px; margin: 0 auto 16px; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
-.list, .desktop-banner { max-width: 820px; margin: 0 auto; }
 .spanel { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-card); overflow: hidden; }
 .n-wrap + .n-wrap { border-top: 1px solid var(--border); }
 .desktop-banner {
@@ -160,5 +156,4 @@ useHead({ title: () => t('nav.inbox') })
 .n-dot { width: 20px; height: 20px; display: grid; place-items: center; color: var(--accent); border-radius: 50%; }
 .n-row:not(.unread) .n-dot { color: var(--text-4); opacity: 0; }
 .n-row:hover .n-dot, .n-dot:focus-visible { opacity: 1; }
-@media (max-width: 639px) { .inbox { padding: 16px 12px 32px; } .page-title { font-size: 26px; } }
 </style>

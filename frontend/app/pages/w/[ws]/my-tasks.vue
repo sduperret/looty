@@ -91,7 +91,8 @@ watch([panelOpen, root], ([open, el], old) => {
   const was = old?.[1] ? old[0] : null
   if (was === open) return
   const area = el.parentElement
-  motion.reserve(el, open ? Math.min(PANEL_WIDTH, (area?.clientWidth ?? 0) - PANEL_MARGIN) : 0, was !== null)
+  const margin = parseFloat(getComputedStyle(el).paddingLeft)
+  motion.reserve(el, open ? Math.min(PANEL_WIDTH, (area?.clientWidth ?? 0) - PANEL_MARGIN) : margin, was !== null)
 }, { flush: 'post', immediate: true })
 
 watch([groups, root], () => nextTick(() => root.value && motion.stagger(root.value.querySelectorAll('.mt-row'), { y: 4, each: 0.012 })), { once: true })
@@ -100,7 +101,7 @@ useHead({ title: () => t('nav.myTasks') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('nav.myTasks'), icon: CircleUserRound }]">
+    <AppPageHeader heading :crumbs="[{ label: t('nav.myTasks'), icon: CircleUserRound }]">
       <UiSegmented v-model="scope" :options="[{ value: 'mine', label: t('myTasks.mine') }, { value: 'all', label: t('myTasks.allPending') }]" />
       <UiSegmented v-model="groupBy" :options="[{ value: 'due', label: t('myTasks.byDue') }, { value: 'board', label: t('myTasks.byBoard') }]" />
     </AppPageHeader>
@@ -153,7 +154,7 @@ useHead({ title: () => t('nav.myTasks') })
 
 <style scoped>
 .mt-labels { display: inline-flex; gap: 4px; flex: none; width: 120px; overflow: hidden; order: 3; }
-.mt-label { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: var(--r-sm); border: 0; background: color-mix(in srgb, var(--label, var(--text-3)) 16%, transparent); font-size: var(--fs-xs); font-weight: 500; color: var(--text); white-space: nowrap; }
+.mt-label { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: var(--r-full); border: 1px solid var(--border); font-size: 11.5px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
 .mt-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 @media (max-width: 767px) { .mt-labels, .mt-h-labels { display: none; } }
 .mt-area { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
