@@ -502,6 +502,8 @@ useHead({ title: () => t('calendar.title') })
 @container page-header (max-width: 860px) {
   .seg.cal-views { display: none; }
   .btn.cal-views-menu { display: inline-flex; }
+  .cal-title { margin-left: 0; }
+  .cal-title ~ .grow { display: none; }
 }
 @container page-header (max-width: 639px) { .cal-new { display: none; } }
 .grow { flex: 1; }
