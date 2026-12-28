@@ -7,7 +7,8 @@ const account = { id: 'acc-1', workspace_id: WS, label: 'Asso', email: 'alice@as
 const summary = { uid: 7, from_name: 'Bob', from_addr: 'bob@x.test', subject: 'Re: Devis', snippet: '…', sent_at: '2026-03-02T09:00:00Z', seen: true, has_attachments: true, to: [], flagged: false, answered: false }
 const message = { uid: 7, folder: 'INBOX', subject: 'Re: Devis', from: [{ name: 'Bob', address: 'bob@x.test' }], reply_to: [], to: [], cc: [], date: summary.sent_at, html: null, text: 'Bonjour', message_id: '<m7@x.test>', references: [], flagged: false, attachments: [] }
 const pending = ['a', 'b', 'c'].map((id) => ({ id, from_addr: 'alice@asso.test', subject: `Sujet ${id}`, excerpt: 'Un extrait', reason: 'unsigned', board_name: null, created_at: '2026-03-02T09:00:00Z' }))
-const copies = [], decisions = []
+const copies = [], decisions = [], links = []
+let known = true
 await p.route((u) => u.pathname.startsWith('/api/mail/'), async (route) => {
   const path = new URL(route.request().url()).pathname
   const body = route.request().method() === 'POST' ? route.request().postDataJSON() : null
@@ -23,7 +24,8 @@ await p.route((u) => u.pathname.startsWith('/api/mail/'), async (route) => {
     for (const id of body.ids) pending.splice(pending.findIndex((m) => m.id === id), 1)
     return route.fulfill({ json: { created: body.create ? body.ids : [], failed: 0 } })
   }
-  if (path === '/api/mail/intake') return route.fulfill({ json: { enabled: false } })
+  if (path === '/api/mail/intake/emails') { links.push(body.email); return route.fulfill({ status: 204 }) }
+  if (path === '/api/mail/intake') return route.fulfill({ json: { enabled: true, address: 'looty@asso.test', emails: [{ id: null, email: 'alice@x.io', source: 'account', verified: known }], default_board: null, can_verify: true } })
   return route.fulfill({ status: 404, json: { error: 'not_found' } })
 })
 
@@ -47,6 +49,10 @@ const tasks = (await api(p, `/api/boards/${board.id}`)).columns.flatMap((c) => c
 ok('tâche créée dans le tableau choisi', tasks.length === 1 && tasks[0].title === 'Devis', JSON.stringify(tasks.map((x) => x.title)))
 ok('seule la pièce jointe cochée est copiée', copies.length === 1 && copies[0].task_id === tasks[0]?.id && JSON.stringify(copies[0].indexes) === '[0]', JSON.stringify(copies))
 
+await p.goto(`${B}/w/${WS}/mail?account=acc-1`, { waitUntil: 'networkidle' })
+await p.locator('.n-tasks').click()
+ok('adresse de Looty montrée dans la page Mail', await p.locator('[role=dialog] code', { hasText: 'looty@asso.test' }).isVisible())
+
 await p.goto(`${B}/w/${WS}/inbox`, { waitUntil: 'networkidle' })
 const mc = p.locator('.mc')
 ok('trois mails à confirmer', (await mc.locator('.mc-row').count()) === 3)
@@ -57,10 +63,16 @@ await mc.locator('.mc-bulk .btn-primary').click()
 await mc.waitFor({ state: 'detached' })
 ok('un ignoré, deux créés ensemble', JSON.stringify(decisions) === JSON.stringify([{ ids: ['a'], create: false }, { ids: ['b', 'c'], create: true }]), JSON.stringify(decisions))
 
-await p.route((u) => u.pathname === `/api/boards/${board.id}/mail`, (route) => route.fulfill({ json: { enabled: true, address: 'looty+mail-e2e@asso.test', alias: 'mail-e2e', column_id: null } }))
+await p.route((u) => u.pathname === `/api/boards/${board.id}/mail`, (route) => route.fulfill({ json: { enabled: true, address: 'looty+mail-e2e@asso.test', column_id: null } }))
 await p.goto(`${B}/w/${WS}/board/${board.id}`, { waitUntil: 'networkidle' })
 await p.locator('button:has(svg.lucide-ellipsis)').last().click()
 ok('adresse du tableau proposée en lecture', await p.getByText(/Copier l.adresse mail|Copy the email address|Copy email address/).isVisible())
+
+known = false
+await p.goto(`${B}/w/${WS}/mail?account=acc-1`, { waitUntil: 'networkidle' })
+await p.locator('.n-tasks').click()
+await p.locator('[role=dialog] .aw button').click()
+ok('adresse non reconnue : signalée, lien demandé pour elle', await p.locator('[role=dialog] .aw', { hasText: 'alice@x.io' }).isVisible() && links.join() === 'alice@x.io', links.join())
 ok('aucune erreur de page', errors.length === 0, errors.join(' | '))
 await browser.close()
 process.exit(failed() ? 1 : 0)

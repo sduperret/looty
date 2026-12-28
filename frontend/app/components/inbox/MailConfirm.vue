@@ -41,7 +41,7 @@ async function run(list: string[], create: boolean) {
       <MailQuestion :size="16" class="mc-icon" aria-hidden="true" />
       <div class="mc-intro">
         <h2 id="mc-title" class="mc-title">{{ t('mailIntake.toConfirm', { count: data.length }) }}</h2>
-        <p class="mc-hint">{{ t('mailIntake.toConfirmHint') }}</p>
+        <p class="mc-hint">{{ t('mailIntake.toConfirmHint', { count: data.length }) }}</p>
       </div>
     </header>
     <div v-if="data.length > 1" class="mc-bulk">
@@ -58,7 +58,7 @@ async function run(list: string[], create: boolean) {
           <div class="mc-line"><strong class="mc-subject truncate">{{ m.subject || t('mail.noSubject') }}</strong><time class="mc-time">{{ relativeTime(m.created_at) }}</time></div>
           <p class="mc-meta truncate">{{ m.from_addr }} → {{ m.board_name ?? t('mailIntake.defaultBoard') }}</p>
           <p v-if="m.excerpt" class="mc-excerpt">{{ m.excerpt }}</p>
-          <p class="mc-reason">{{ t(`mailIntake.reasons.${m.reason}`) }}</p>
+          <p v-if="m.reason === 'too_many'" class="mc-reason">{{ t('mailIntake.reasons.too_many') }}</p>
           <div class="mc-actions">
             <UiButton size="xs" variant="primary" :icon="Check" :disabled="busy" @click="run([m.id], true)">{{ t('mail.createTask') }}</UiButton>
             <UiButton size="xs" :icon="X" :disabled="busy" @click="run([m.id], false)">{{ t('mailIntake.ignore') }}</UiButton>
@@ -88,4 +88,8 @@ async function run(list: string[], create: boolean) {
 .mc-meta, .mc-excerpt, .mc-reason { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; }
 .mc-excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text); overflow-wrap: anywhere; }
 .mc-actions { display: flex; gap: 8px; margin-top: 8px; }
+@media (max-width: 639px), (pointer: coarse) {
+  .mc-actions :deep(.btn), .mc-bulk :deep(.btn) { height: 36px; padding: 0 14px; font-size: var(--fs-md); }
+  .mc-all input, .mc-check { width: 20px; height: 20px; }
+}
 </style>

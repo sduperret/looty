@@ -23,6 +23,7 @@ await p.route((u) => u.pathname.startsWith('/api/mail/'), (route) => {
   const path = new URL(route.request().url()).pathname
   if (path.endsWith('/send')) { sends.push(path); return route.fulfill({ status: 500, json: { error: 'mail_smtp_error' } }) }
   if (path === '/api/mail/accounts') return route.fulfill({ json: accounts })
+  if (path === '/api/mail/intake') return route.fulfill({ json: { enabled: false } })
   if (path === '/api/mail/contacts') return route.fulfill({ json: [] })
   if (path.endsWith('/folders')) return route.fulfill({ json: { delimiter: '/', folders: [{ name: 'INBOX', label: 'INBOX', parent: null, role: 'inbox', selectable: true, total: 1, unread: 0 }] } })
   if (path.endsWith('/folder')) return route.fulfill({ json: { messages: [summary], has_more: false, total: 1 } })

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { Send, Info } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { api, errorMessage } from '~/composables/api'
+import { api } from '~/composables/api'
 import { useI18n } from '~/composables/useI18n'
 import { toast } from '~/composables/useToast'
+import { smtpError } from '~/utils/smtpError'
 
 interface MailSettings {
   enabled: boolean; host: string; port: number; security: 'starttls' | 'tls' | 'none'; username: string; has_password: boolean
@@ -30,6 +31,8 @@ async function save() {
   try {
     const body = { ...form, port: Number(form.port), delay_minutes: Number(form.delay_minutes), password: passwordTouched.value ? form.password : undefined }
     qc.setQueryData(KEY, await api<MailSettings>('/api/admin/mail', { method: 'PUT', body }))
+    // Les tâches par mail dépendent de ce compte.
+    qc.invalidateQueries({ queryKey: ['admin', 'mail-intake'] })
     toast.success(t('common.saved'))
   } finally { saving.value = false }
 }
@@ -38,11 +41,7 @@ async function test() {
   try {
     const r = await api<{ sent_to: string }>('/api/admin/mail/test', { method: 'POST', silent: true })
     toast.success(t('settings.mail.testSent', { email: r.sent_to }))
-  } catch (e: any) {
-    // Le détail SMTP (« smtp_send_failed: … ») aide à diagnostiquer.
-    const detail = String(e?.data?.error ?? '').split(':').slice(1).join(':').trim()
-    toast.error(detail ? `${errorMessage(e)} — ${detail}` : errorMessage(e))
-  } finally { testing.value = false }
+  } catch (e) { toast.error(smtpError(e)) } finally { testing.value = false }
 }
 </script>
 

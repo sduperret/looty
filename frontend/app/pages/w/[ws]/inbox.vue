@@ -2,6 +2,7 @@
 import { Inbox, CheckCheck, AtSign, UserPlus, MessageSquare, Circle, Bell, BellRing, CalendarClock, CircleCheck, Mail, MailQuestion, CalendarHeart, GraduationCap, Megaphone, Share2, LockKeyhole, Check, X, PackageCheck } from 'lucide-vue-next'
 import type { Notification } from '~/types'
 import { useNotifications } from '~/composables/useNotifications'
+import { usePendingMails } from '~/composables/useMailIntake'
 import { useWorkspace, links } from '~/composables/useWorkspace'
 import { useI18n } from '~/composables/useI18n'
 // Application de bureau : notifications système de l'application, sans permission du navigateur.
@@ -28,7 +29,9 @@ async function decide(n: Notification, decision: 'approve' | 'deny') {
     toast.error(errorMessage(e))
   }
 }
-const list = computed(() => (notifications.value ?? []).filter((n) => filter.value === 'all' || !n.read_at))
+const { data: pending } = usePendingMails()
+// Les mails à confirmer sont déjà en haut de la page : leur notification ferait doublon.
+const list = computed(() => (notifications.value ?? []).filter((n) => (filter.value === 'all' || !n.read_at) && !(n.kind === 'mail_confirm' && pending.value?.length)))
 const icons: Record<string, any> = { mention: AtSign, assigned: UserPlus, comment: MessageSquare, due_soon: CalendarClock, completed: CircleCheck, mail: Mail, moodle: GraduationCap, event_tag: CalendarHeart, announcement: Megaphone, share: Share2, access_request: LockKeyhole, access_denied: LockKeyhole, app_update: PackageCheck, mail_confirm: MailQuestion }
 
 function targetLink(n: Notification): string {
@@ -93,8 +96,8 @@ useHead({ title: () => t('nav.inbox') })
       <InboxMailConfirm />
 
       <div v-if="isLoading" class="list spanel"><div v-for="i in 6" :key="i" class="skeleton" style="height: 52px; margin: 6px 12px" /></div>
-      <UiEmpty v-else-if="!list.length" :icon="Bell" :title="filter === 'unread' ? t('inbox.allCaughtUp') : t('inbox.empty')" :description="t('inbox.emptyHint')" />
-      <div v-else class="list spanel">
+      <UiEmpty v-else-if="!list.length && !pending?.length" :icon="Bell" :title="filter === 'unread' ? t('inbox.allCaughtUp') : t('inbox.empty')" :description="t('inbox.emptyHint')" />
+      <div v-else-if="list.length" class="list spanel">
         <div v-for="n in list" :key="n.id" class="n-wrap">
         <button class="n-row" :class="{ unread: !n.read_at }" @click="open(n)">
           <span class="n-avatar">

@@ -10,7 +10,7 @@ export interface MyIntake {
   default_board: { id: string; name: string; workspace_id: string } | null
 }
 export interface PendingMail { id: string; from_addr: string; subject: string; excerpt: string; reason: 'unsigned' | 'too_many'; board_name: string | null; created_at: string }
-export interface BoardMail { enabled: boolean; address: string; alias: string; column_id: string | null }
+export interface BoardMail { enabled: boolean; address: string; column_id: string | null }
 
 export const intakeKeys = {
   me: ['mail-intake', 'me'] as const,

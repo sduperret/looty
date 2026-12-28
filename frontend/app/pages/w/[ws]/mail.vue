@@ -3,6 +3,7 @@ import {
   Mail, MailOpen, RefreshCw, ExternalLink, Plus, MoreHorizontal, Pencil, Trash2, Paperclip, AlertTriangle, ArrowLeft, Image, Star,
   Inbox, Send, FileText, Archive, ShieldAlert, Folder, FolderPlus, ChevronRight, Reply, ReplyAll, Forward, FolderInput, Search, X,
   CornerUpLeft, PenSquare, Eraser, CheckCheck, PanelLeft, Download, CirclePlus,
+  MailPlus,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { useQueryClient, type InfiniteData } from '@tanstack/vue-query'
@@ -19,6 +20,7 @@ import {
   useMailAccounts, useMailFolders, useMailFolder, useFolderMessage, useMailInvalidate, useComposeDraft, useComposeDirty, mailDoc, mailKeys, mailActions, attachmentUrl,
   type MailAccount, type MailFolder, type FolderSummary, type MailAddress, type MailFilter, type FolderRole, type ComposeDraft,
 } from '~/composables/useMail'
+import { useMyIntake } from '~/composables/useMailIntake'
 
 definePageMeta({ layout: 'workspace' })
 
@@ -347,6 +349,8 @@ const bulkMoveOpen = ref(false)
 // --- Comptes : actions ---
 const dialogOpen = ref(false)
 const editing = ref<MailAccount | null>(null)
+const { data: intake } = useMyIntake()
+const taskMailOpen = ref(false)
 function addAccount() { editing.value = null; dialogOpen.value = true }
 function onSaved(a: MailAccount) { if (!editing.value) go(a.id) }
 const refreshing = ref(false)
@@ -450,6 +454,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
     <div v-if="loadingAccounts" class="mail-empty"><UiSpinner /></div>
     <UiEmpty v-else-if="!account" class="mail-empty" :icon="Mail" :title="t('mail.emptyTitle')" :description="t('mail.emptyHint')">
       <UiButton variant="primary" :icon="Plus" @click="addAccount">{{ t('mail.addAccount') }}</UiButton>
+      <UiButton v-if="intake?.enabled" variant="ghost" :icon="MailPlus" @click="taskMailOpen = true">{{ t('mailIntake.open') }}</UiButton>
     </UiEmpty>
 
     <div v-else class="mail" :class="{ reading: selected != null, docked, 'folders-open': paneVisible }">
@@ -489,6 +494,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
           </span>
         </div>
         <button v-if="folders.length" class="n-new" @click="newFolder()"><FolderPlus :size="13" /> {{ t('mail.newFolder') }}</button>
+        <button v-if="intake?.enabled" class="n-new n-tasks" @click="taskMailOpen = true"><MailPlus :size="13" /> {{ t('mailIntake.open') }}</button>
       </nav>
       <div v-if="foldersOpen && !docked" class="m-nav-backdrop" @click="foldersOpen = false" />
 
@@ -611,6 +617,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
       </section>
     </div>
 
+    <MailTaskByMail v-if="intake?.enabled" v-model:open="taskMailOpen" />
     <MailAccountDialog v-model:open="dialogOpen" :account="editing" @saved="onSaved" />
     <MailCompose />
     </AppDemoLock>
@@ -619,7 +626,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 
 <style scoped>
 .page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.mail-empty { flex: 1; display: grid; place-items: center; }
+.mail-empty { flex: 1; display: grid; place-items: center; align-content: center; }
 .mail { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 380px) 1fr; position: relative; }
 
 .m-nav { overflow-y: auto; border-right: 1px solid var(--border); padding: 8px 6px; display: flex; flex-direction: column; gap: 1px; background: var(--bg-panel); position: absolute; inset: 0 auto 0 0; width: 260px; z-index: 20; transform: translateX(-100%); visibility: hidden; transition: transform .18s, visibility 0s .18s; box-shadow: var(--shadow-lg); }
@@ -656,6 +663,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 .n-more:hover { background: var(--bg-active); color: var(--text); }
 @media (hover: none) { .n-more { opacity: 1; } }
 .n-new { flex: none; display: flex; align-items: center; gap: 6px; padding: 5px 8px; margin-top: 4px; font-size: var(--fs-sm); color: var(--text-3); border-radius: var(--r-sm); text-align: left; }
+.n-tasks { margin-top: auto; }
 .n-new:hover { background: var(--bg-hover); color: var(--text-2); }
 .n-error { margin: 4px 8px; font-size: var(--fs-sm); color: var(--red); }
 

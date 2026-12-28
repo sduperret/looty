@@ -44,7 +44,7 @@ async function remove(e: IntakeEmail) {
   await api(`/api/mail/intake/emails/${e.id}`, { method: 'DELETE' })
   refresh()
 }
-const hint = (e: IntakeEmail) => t(e.verified ? `mailIntake.source.${e.source}` : e.source === 'manual' ? 'mailIntake.waiting' : 'mailIntake.unverified')
+const hint = (e: IntakeEmail) => t(e.verified ? `mailIntake.source.${e.source}` : e.source === 'manual' ? 'mailIntake.waiting' : data.value?.can_verify ? 'mailIntake.unverified' : 'mailIntake.unverifiedStuck')
 </script>
 
 <template>

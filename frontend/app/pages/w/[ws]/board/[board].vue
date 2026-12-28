@@ -9,7 +9,7 @@ import { useAccess } from '~/composables/useAccess'
 import { useWorkspace, links } from '~/composables/useWorkspace'
 import { useAppHandoff } from '~/composables/useAppHandoff'
 import { useBoards } from '~/composables/useBoards'
-import { useBoardMail } from '~/composables/useMailIntake'
+import { useBoardMail, useMyIntake } from '~/composables/useMailIntake'
 import { useAuth } from '~/composables/useAuth'
 import { useUi } from '~/composables/useUi'
 import { useShortcuts } from '~/composables/useShortcuts'
@@ -78,10 +78,16 @@ async function commitRename() {
 const settingsOpen = ref(route.query.gh === 'settings')
 const settingsTab = settingsOpen.value ? 'github' as const : undefined
 const { data: boardMail } = useBoardMail(boardId)
+const { data: myIntake } = useMyIntake()
+function copyMailAddress() {
+  navigator.clipboard.writeText(boardMail.value!.address)
+  if (!myIntake.value?.enabled || myIntake.value.emails.some((e) => e.verified)) return toast.success(t('mailIntake.addressCopied'))
+  toast(t('mailIntake.copiedNotKnown'), { duration: 10_000, action: { label: t('mailIntake.confirmMine'), run: () => navigateTo(links.settings(wsId.value, 'security')) } })
+}
 const boardMenuOpen = ref(false)
 const boardMenu = computed<MenuItem[]>(() => [
   { label: t('common.copyLink'), icon: Link2, onSelect: () => { navigator.clipboard.writeText(location.href.split('?')[0]!); toast.success(t('common.linkCopied')) } },
-  ...(boardMail.value?.enabled && allows('boards', 'edit') ? [{ label: t('mailIntake.copyAddress'), icon: Mail, onSelect: () => { navigator.clipboard.writeText(boardMail.value!.address); toast.success(t('mailIntake.addressCopied')) } }] : []),
+  ...(boardMail.value?.enabled && allows('boards', 'edit') ? [{ label: t('mailIntake.copyAddress'), icon: Mail, onSelect: copyMailAddress }] : []),
   ...openInAppItems(links.board(wsId.value, boardId.value)),
   { label: t('board.exportCsv'), icon: FileSpreadsheet, onSelect: () => { window.location.href = `/api/boards/${boardId.value}/export.csv?lang=${locale.value}` } },
   ...(canManage.value ? [

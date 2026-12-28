@@ -22,7 +22,7 @@ const srcdoc = computed(() => (data.value ? mailDoc({ uid: 0, from: [], to: [], 
 </script>
 
 <template>
-  <UiDialog v-model:open="open" :title="t('mailIntake.original')" :width="720">
+  <UiDialog v-model:open="open" :title="t('mailIntake.originalTitle')" :width="720">
     <p v-if="error" class="mo-note" role="status">{{ errorMessage(error) }}</p>
     <div v-else-if="!data" class="mo-loading"><UiSpinner /></div>
     <template v-else>
