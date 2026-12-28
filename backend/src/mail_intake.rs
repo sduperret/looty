@@ -43,6 +43,8 @@ const REJECTED_KEPT: i64 = 500;
 const MANUAL_EMAILS: i64 = 5;
 const LINKS_PER_DAY: usize = 10;
 const ATTEMPTS: u32 = 5;
+/// Réveille la relève quand l'administration vient d'enregistrer une boîte.
+static CONFIGURED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -93,17 +95,25 @@ pub(crate) async fn config(pool: &PgPool) -> ApiResult<Option<Config>> {
     .await?)
 }
 
+/// `looty@asso.fr` + `site` → `looty+site@asso.fr`.
+fn plus(address: &str, tag: &str) -> String {
+    match address.rsplit_once('@') {
+        Some((local, domain)) => format!("{local}+{tag}@{domain}"),
+        None => address.to_string(),
+    }
+}
+
+fn test_tag(token: &str) -> String {
+    format!("looty-test-{token}")
+}
+
 impl Config {
-    /// `looty@asso.fr` + `site` → `looty+site@asso.fr`.
     fn tagged(&self, tag: &str) -> String {
-        match self.address.rsplit_once('@') {
-            Some((local, domain)) => format!("{local}+{tag}@{domain}"),
-            None => self.address.clone(),
-        }
+        plus(&self.address, tag)
     }
 
     fn test_tag(&self) -> String {
-        format!("looty-test-{}", self.test_token)
+        test_tag(&self.test_token)
     }
 
     async fn connect(&self) -> ApiResult<Imap> {
@@ -227,6 +237,11 @@ async fn member_by_email(pool: &PgPool, email: &str) -> ApiResult<Option<Uuid>> 
     Ok(if ids.len() == 1 { ids.first().copied() } else { None })
 }
 
+/// Adresse d'un compte que rien n'a encore prouvée.
+async fn unconfirmed(pool: &PgPool, email: &str) -> ApiResult<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE lower(email) = $1 AND email_verified_at IS NULL AND NOT is_suspended)").bind(email).fetch_one(pool).await?)
+}
+
 /// À chaque connexion : l'adresse que le fournisseur déclare vérifiée, ou plus rien s'il ne le fait plus.
 pub(crate) async fn remember_oidc_email(pool: &PgPool, user: Uuid, provider: &str, email: &str, verified: bool) {
     let known = if verified { email } else { "" };
@@ -328,15 +343,20 @@ fn slug(name: &str) -> String {
     }
 }
 
-/// Nom court du tableau, choisi à la première demande ; renommer le tableau ne le change pas.
+/// Nom court du tableau, attribué à la première demande puis définitif : les adresses déjà données restent valables.
 async fn alias_of(pool: &PgPool, board: Uuid) -> ApiResult<String> {
     let (alias, name): (Option<String>, String) = sqlx::query_as("SELECT mail_alias, name FROM boards WHERE id = $1").bind(board).fetch_one(pool).await?;
     if let Some(a) = alias {
         return Ok(a);
     }
     let base = slug(&name);
-    for n in 1..200 {
-        let candidate = if n == 1 { base.clone() } else { format!("{base}-{n}") };
+    for n in 1..30 {
+        // Beaucoup de tableaux du même nom : une fin tirée au hasard plutôt qu'une longue numérotation.
+        let candidate = match n {
+            1 => base.clone(),
+            2..20 => format!("{base}-{n}"),
+            _ => format!("{base}-{}", &Uuid::new_v4().simple().to_string()[..6]),
+        };
         let res: Result<String, sqlx::Error> =
             sqlx::query_scalar("UPDATE boards SET mail_alias = COALESCE(mail_alias, $2) WHERE id = $1 RETURNING mail_alias").bind(board).bind(&candidate).fetch_one(pool).await;
         match res {
@@ -345,7 +365,7 @@ async fn alias_of(pool: &PgPool, board: Uuid) -> ApiResult<String> {
             Err(e) => return Err(e.into()),
         }
     }
-    Err(ApiError::Conflict("mail_alias_taken".into()))
+    Err(ApiError::Internal("no free board address".into()))
 }
 
 fn is_duplicate(e: &sqlx::Error) -> bool {
@@ -362,7 +382,7 @@ pub(crate) enum Outcome {
     Pending,
     /// Sans suite, avec la raison montrée à l'administration.
     Rejected(&'static str),
-    /// Sans suite ni trace (réponse automatique, doublon).
+    /// Sans suite ni trace (doublon, message d'essai).
     Skipped,
     Retry,
 }
@@ -398,13 +418,21 @@ async fn record(pool: &PgPool, m: &Incoming<'_>, user: Option<Uuid>, board: Opti
     .bind(task)
     .execute(pool)
     .await?;
-    if status == "rejected" {
-        sqlx::query("DELETE FROM mail_intake_messages WHERE status = 'rejected' AND id NOT IN (SELECT id FROM mail_intake_messages WHERE status = 'rejected' ORDER BY created_at DESC LIMIT $1)")
-            .bind(REJECTED_KEPT)
-            .execute(pool)
-            .await?;
-    }
     Ok(())
+}
+
+/// Message sans suite : l'administration voit de qui il vient et pourquoi, jamais ce qu'il dit.
+async fn reject(pool: &PgPool, from: &str, reason: &'static str) -> ApiResult<Outcome> {
+    sqlx::query("INSERT INTO mail_intake_messages (raw_sha256, from_addr, status, reason) VALUES ('', $1, 'rejected', $2)")
+        .bind(from.chars().take(320).collect::<String>())
+        .bind(reason)
+        .execute(pool)
+        .await?;
+    sqlx::query("DELETE FROM mail_intake_messages WHERE status = 'rejected' AND id NOT IN (SELECT id FROM mail_intake_messages WHERE status = 'rejected' ORDER BY created_at DESC LIMIT $1)")
+        .bind(REJECTED_KEPT)
+        .execute(pool)
+        .await?;
+    Ok(Outcome::Rejected(reason))
 }
 
 /// Crée la tâche et ses pièces jointes. L'identifiant dépend du message : reprendre après une coupure ne crée pas de double.
@@ -453,26 +481,28 @@ async fn create_task(state: &AppState, user: &AuthUser, msg: &Message<'_>, sha: 
 
 pub(crate) async fn handle<C: DnsCache>(state: &AppState, cfg: &Config, auth: &MessageAuthenticator, cache: Option<&C>, raw: &[u8]) -> ApiResult<Outcome> {
     let pool = &state.pool;
-    let Some(msg) = MessageParser::default().parse(raw) else { return Ok(Outcome::Skipped) };
-    if automatic(&msg) {
-        return Ok(Outcome::Skipped);
-    }
-    let mut m = Incoming { msg: &msg, message_id: message_id(&msg).unwrap_or_default(), sha: hex::encode(Sha256::digest(raw)), from: sender(&msg).unwrap_or_default() };
-    if m.from == cfg.address.to_lowercase() {
+    let Some(msg) = MessageParser::default().parse(raw) else { return reject(pool, "", "unreadable").await };
+    let m = Incoming { msg: &msg, message_id: message_id(&msg).unwrap_or_default(), sha: hex::encode(Sha256::digest(raw)), from: sender(&msg).unwrap_or_default() };
+    let to = target(&msg, &cfg.address);
+    let tag = to.as_ref().and_then(|t| t.tag.as_deref());
+    if tag == Some(cfg.test_tag().as_str()) {
         return Ok(Outcome::Skipped);
     }
     let member = if m.from.is_empty() { None } else { member_by_email(pool, &m.from).await? };
-    let to = target(&msg, &cfg.address);
+    // Les notifications partent parfois de cette même boîte : sans nom de tableau, elles deviendraient des tâches,
+    // qui enverraient d'autres notifications.
+    let own = m.from == cfg.address.to_lowercase() && (tag.is_none() || member.is_none());
     let refused = match (member, &to) {
+        _ if automatic(&msg) => Some("automatic"),
+        _ if own => Some("own_address"),
+        (None, _) if unconfirmed(pool, &m.from).await? => Some("unverified_sender"),
         (None, _) => Some("unknown_sender"),
         (_, None) => Some("not_addressed"),
         _ if m.message_id.is_empty() => Some("no_message_id"),
         _ => None,
     };
     if let Some(reason) = refused {
-        m.message_id.clear();
-        record(pool, &m, None, None, "rejected", Some(reason), None).await?;
-        return Ok(Outcome::Rejected(reason));
+        return reject(pool, &m.from, reason).await;
     }
     let (Some(id), Some(to)) = (member, to) else { return Ok(Outcome::Skipped) };
     // Jamais les droits d'administrateur d'instance : seulement ceux du membre.
@@ -494,8 +524,7 @@ pub(crate) async fn handle<C: DnsCache>(state: &AppState, cfg: &Config, auth: &M
     }
     let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM mail_intake_messages WHERE user_id = $1 AND status = 'pending'").bind(id).fetch_one(pool).await?;
     if waiting >= PENDING_MAX {
-        record(pool, &m, None, None, "rejected", Some("too_many_pending"), None).await?;
-        return Ok(Outcome::Rejected("too_many_pending"));
+        return reject(pool, &m.from, "too_many_pending").await;
     }
     record(pool, &m, Some(id), board, "pending", Some(if proof == Proof::Signed { "too_many" } else { "unsigned" }), None).await?;
     tell_pending(state, id, board).await?;
@@ -562,8 +591,8 @@ pub fn start_poll_loop(state: AppState) {
                 };
                 let _ = sqlx::query("UPDATE mail_intake SET last_check_at = NOW(), last_error = $1").bind(error.map(|e| e.chars().take(300).collect::<String>())).execute(&state.pool).await;
             }
-            let wait = if cfg.is_some_and(|c| !c.active) { 10 } else { 60 };
-            tokio::time::sleep(Duration::from_secs(wait)).await;
+            let wait = if cfg.is_none_or(|c| !c.active) { 10 } else { 60 };
+            let _ = tokio::time::timeout(Duration::from_secs(wait), CONFIGURED.notified()).await;
         }
     });
 }
@@ -595,8 +624,12 @@ async fn poll(state: &AppState, cfg: &Config, auth: &MessageAuthenticator, purge
         return Ok(());
     }
     for uid in uids.into_iter().take(50) {
+        let mut from = String::new();
         let outcome = match fetch_raw(&mut s, "INBOX", uid, true).await {
-            Ok(raw) => handle(state, cfg, auth, None::<&NoCache>, &raw).await,
+            Ok(raw) => {
+                from = MessageParser::default().parse(&raw).and_then(|m| sender(&m)).unwrap_or_default();
+                handle(state, cfg, auth, None::<&NoCache>, &raw).await
+            }
             Err(ApiError::BadRequest(e)) if e == "mail_too_large" => too_large(pool, &mut s, uid).await,
             Err(ApiError::NotFound) => continue,
             Err(e) => return Err(e),
@@ -619,7 +652,7 @@ async fn poll(state: &AppState, cfg: &Config, auth: &MessageAuthenticator, purge
             if tries < ATTEMPTS {
                 continue;
             }
-            sqlx::query("INSERT INTO mail_intake_messages (raw_sha256, status, reason) VALUES ('', 'rejected', 'failed')").execute(pool).await?;
+            reject(pool, &from, "failed").await?;
         }
         FAILED.lock().unwrap_or_else(|e| e.into_inner()).remove(&i64::from(uid));
         s.select("INBOX").await.map_err(imap_err)?;
@@ -647,8 +680,7 @@ async fn next_uid(s: &mut Imap, announced: Option<u32>) -> ApiResult<i64> {
 async fn too_large(pool: &PgPool, s: &mut Imap, uid: u32) -> ApiResult<Outcome> {
     let heads: Vec<_> = s.uid_fetch(uid.to_string(), "(UID BODY.PEEK[HEADER])").await.map_err(imap_err)?.try_collect().await.map_err(imap_err)?;
     let from = heads.iter().find_map(|h| h.header()).and_then(|h| MessageParser::default().parse(h)).and_then(|m| sender(&m)).unwrap_or_default();
-    sqlx::query("INSERT INTO mail_intake_messages (raw_sha256, from_addr, status, reason) VALUES ('', $1, 'rejected', 'too_large')").bind(from).execute(pool).await?;
-    Ok(Outcome::Rejected("too_large"))
+    reject(pool, &from, "too_large").await
 }
 
 async fn forget_old(state: &AppState, keep_days: i32) -> ApiResult<()> {
@@ -937,12 +969,11 @@ async fn board_mail(State(state): State<AppState>, user: AuthUser, Path(board): 
     let Some(cfg) = config(pool).await?.filter(|c| c.active) else { return Ok(Json(json!({ "enabled": false }))) };
     let alias = alias_of(pool, board).await?;
     let column: Option<Uuid> = sqlx::query_scalar("SELECT mail_column_id FROM boards WHERE id = $1").bind(board).fetch_one(pool).await?;
-    Ok(Json(json!({ "enabled": true, "address": cfg.tagged(&alias), "alias": alias, "column_id": column })))
+    Ok(Json(json!({ "enabled": true, "address": cfg.tagged(&alias), "column_id": column })))
 }
 
 #[derive(Deserialize)]
 struct BoardMailReq {
-    alias: String,
     column_id: Option<Uuid>,
 }
 
@@ -950,19 +981,13 @@ async fn set_board_mail(State(state): State<AppState>, user: AuthUser, Path(boar
     let pool = &state.pool;
     let ws = crate::access::board_workspace_for(pool, &user, board).await?;
     crate::access::require_perm(pool, &user, ws, |p| p.boards >= level::MANAGE).await?;
-    let alias = p.alias.trim().to_lowercase();
-    if alias.is_empty() || alias.len() > 40 || alias.starts_with('-') || alias.ends_with('-') || !alias.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
-        return Err(ApiError::bad_request("mail_alias_invalid"));
-    }
     if let Some(c) = p.column_id {
         let ok: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM board_columns WHERE id = $1 AND board_id = $2)").bind(c).bind(board).fetch_one(pool).await?;
         if !ok {
             return Err(ApiError::NotFound);
         }
     }
-    sqlx::query("UPDATE boards SET mail_alias = $2, mail_column_id = $3 WHERE id = $1").bind(board).bind(&alias).bind(p.column_id).execute(pool).await.map_err(|e| {
-        if is_duplicate(&e) { ApiError::Conflict("mail_alias_taken".into()) } else { e.into() }
-    })?;
+    sqlx::query("UPDATE boards SET mail_column_id = $2 WHERE id = $1").bind(board).bind(p.column_id).execute(pool).await?;
     board_mail(State(state), user, Path(board)).await
 }
 
@@ -980,13 +1005,15 @@ struct RejectedDto {
 async fn get_settings(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<serde_json::Value>> {
     require_super_admin(&user)?;
     let pool = &state.pool;
-    let Some(c) = config(pool).await? else { return Ok(Json(json!({ "configured": false }))) };
+    let sender = crate::mail::config(pool).await.map(|m| m.from_address);
+    let Some(c) = config(pool).await? else { return Ok(Json(json!({ "configured": false, "sender": sender }))) };
     let rejected: Vec<RejectedDto> = sqlx::query_as("SELECT from_addr, reason, created_at FROM mail_intake_messages WHERE status = 'rejected' ORDER BY created_at DESC LIMIT 30").fetch_all(pool).await?;
-    let created: i64 = sqlx::query_scalar("SELECT count(*) FROM mail_intake_messages WHERE status = 'created'").fetch_one(pool).await?;
+    let (created, pending): (i64, i64) =
+        sqlx::query_as("SELECT count(*) FILTER (WHERE status = 'created'), count(*) FILTER (WHERE status = 'pending') FROM mail_intake_messages").fetch_one(pool).await?;
     Ok(Json(json!({
-        "configured": true, "active": c.active, "address": c.address, "imap_host": c.imap_host, "imap_port": c.imap_port, "security": c.security,
+        "configured": true, "sender": sender, "active": c.active, "address": c.address, "imap_host": c.imap_host, "imap_port": c.imap_port, "security": c.security,
         "username": c.username, "keep_days": c.keep_days, "folder": c.folder, "test_address": c.tagged(&c.test_tag()), "test_sent_at": c.test_sent_at,
-        "last_check_at": c.last_check_at, "last_error": c.last_error, "created": created, "rejected": rejected,
+        "last_check_at": c.last_check_at, "last_error": c.last_error, "created": created, "pending": pending, "rejected": rejected,
     })))
 }
 
@@ -1043,16 +1070,38 @@ async fn put_settings(State(state): State<AppState>, user: AuthUser, Json(p): Js
         (None, Some(c)) if c.imap_host == host => crate::crypto::decrypt(&c.password_enc).ok_or_else(|| ApiError::bad_request("mail_secret_unreadable"))?,
         _ => return Err(ApiError::bad_request("mail_password_required")),
     };
+    let same_mailbox = current.is_some_and(|c| c.address == address && c.imap_host == host && c.username == p.username.trim());
+    let smtp = crate::mail::config(pool).await;
+    if !same_mailbox && smtp.is_none() {
+        return Err(ApiError::bad_request("smtp_not_configured"));
+    }
     let mut s = crate::mailbox::connect(&host, p.imap_port, &p.security, p.username.trim(), &password).await?;
+    // Même boîte, nouveau mot de passe : les mails arrivés pendant la panne restent à traiter.
+    if same_mailbox {
+        let _ = s.logout().await;
+        sqlx::query("UPDATE mail_intake SET imap_port = $1, security = $2, password_enc = $3, keep_days = $4, last_error = NULL")
+            .bind(i32::from(p.imap_port))
+            .bind(&p.security)
+            .bind(crate::crypto::encrypt(&password))
+            .bind(p.keep_days)
+            .execute(pool)
+            .await?;
+        CONFIGURED.notify_one();
+        return get_settings(State(state), user).await;
+    }
+    let smtp = smtp.ok_or_else(|| ApiError::bad_request("smtp_not_configured"))?;
     let folder = make_folder(&mut s).await?;
     let inbox = s.select("INBOX").await.map_err(imap_err)?;
     let first = next_uid(&mut s, inbox.uid_next).await?;
     let _ = s.logout().await;
+    // Envoyé avant d'enregistrer : si l'essai ne part pas, la boîte en service reste en place.
+    let token = Uuid::new_v4().simple().to_string()[..12].to_string();
+    send_test(&smtp, &plus(&address, &test_tag(&token))).await?;
     sqlx::query(
-        "INSERT INTO mail_intake (id, address, imap_host, imap_port, security, username, password_enc, folder, keep_days, test_token, uid_validity, first_uid)
-         VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        "INSERT INTO mail_intake (id, address, imap_host, imap_port, security, username, password_enc, folder, keep_days, test_token, uid_validity, first_uid, test_sent_at)
+         VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
          ON CONFLICT (id) DO UPDATE SET address = $1, imap_host = $2, imap_port = $3, security = $4, username = $5, password_enc = $6, folder = $7, keep_days = $8,
-            test_token = $9, uid_validity = $10, first_uid = $11, active = FALSE, test_sent_at = NULL, last_check_at = NULL, last_error = NULL",
+            test_token = $9, uid_validity = $10, first_uid = $11, active = FALSE, test_sent_at = NOW(), last_check_at = NULL, last_error = NULL",
     )
     .bind(&address)
     .bind(&host)
@@ -1062,32 +1111,28 @@ async fn put_settings(State(state): State<AppState>, user: AuthUser, Json(p): Js
     .bind(crate::crypto::encrypt(&password))
     .bind(&folder)
     .bind(p.keep_days)
-    .bind(&Uuid::new_v4().simple().to_string()[..12])
+    .bind(&token)
     .bind(inbox.uid_validity.map(i64::from))
     .bind(first)
     .execute(pool)
     .await?;
-    send_test(&state).await?;
+    CONFIGURED.notify_one();
     get_settings(State(state), user).await
 }
 
-/// Envoie le message d'essai à l'adresse en « + ». Sans SMTP, l'administrateur l'envoie lui-même.
-async fn send_test(state: &AppState) -> ApiResult<()> {
-    let (Some(c), Some(smtp)) = (config(&state.pool).await?, crate::mail::config(&state.pool).await) else { return Ok(()) };
+/// Message d'essai vers l'adresse en « + », envoyé par le compte des notifications.
+async fn send_test(smtp: &crate::mail::MailConfig, to: &str) -> ApiResult<()> {
     let text = "Looty checks that this mailbox accepts “+” addresses.".to_string();
-    let mail = crate::mail::Email { to: c.tagged(&c.test_tag()), to_name: "Looty".into(), subject: "Looty test".into(), html: format!("<p>{text}</p>"), text };
-    match crate::mail::send(&smtp, &mail).await {
-        Ok(()) => {
-            sqlx::query("UPDATE mail_intake SET test_sent_at = NOW()").execute(&state.pool).await?;
-        }
-        Err(e) => tracing::warn!("mail intake: test message not sent: {e:?}"),
-    }
-    Ok(())
+    let mail = crate::mail::Email { to: to.to_string(), to_name: "Looty".into(), subject: "Looty test".into(), html: format!("<p>{text}</p>"), text };
+    crate::mail::send(smtp, &mail).await
 }
 
 async fn retest(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<serde_json::Value>> {
     require_super_admin(&user)?;
-    send_test(&state).await?;
+    let c = config(&state.pool).await?.ok_or(ApiError::NotFound)?;
+    let smtp = crate::mail::config(&state.pool).await.ok_or_else(|| ApiError::bad_request("smtp_not_configured"))?;
+    send_test(&smtp, &c.tagged(&c.test_tag())).await?;
+    sqlx::query("UPDATE mail_intake SET test_sent_at = NOW()").execute(&state.pool).await?;
     get_settings(State(state), user).await
 }
 

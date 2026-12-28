@@ -227,17 +227,28 @@ async fn strangers_and_robots_leave_nothing_behind(pool: PgPool) {
     let b = Bench::new(&pool).await;
     assert_eq!(b.receive(&b.signed_by("pirate.fr", ALL, false, &mail("bob@pirate.fr", "looty@example.com", "1"))).await, Outcome::Rejected("unknown_sender"));
     assert_eq!(b.receive(&b.signed(&mail("ana@asso.fr", "bob@pirate.fr", "2"))).await, Outcome::Rejected("not_addressed"));
-    assert_eq!(b.receive(&format!("Auto-Submitted: auto-replied\r\n{}", mail("ana@asso.fr", "looty@example.com", "3"))).await, Outcome::Skipped);
-    assert_eq!(b.receive(&mail("looty@example.com", "looty@example.com", "4")).await, Outcome::Skipped);
+    assert_eq!(b.receive(&format!("Auto-Submitted: auto-replied\r\n{}", mail("ana@asso.fr", "looty@example.com", "3"))).await, Outcome::Rejected("automatic"));
+    assert_eq!(b.receive(&mail("looty@example.com", "looty@example.com", "4")).await, Outcome::Rejected("own_address"));
+    assert_eq!(b.receive(&mail("looty@example.com", "looty+site@example.com", "4b")).await, Outcome::Rejected("own_address"));
+    assert_eq!(b.receive(&mail("notif@example.com", "looty+looty-test-t@example.com", "4c")).await, Outcome::Skipped);
     let traces: Vec<(Option<Uuid>, String, String)> = sqlx::query_as("SELECT user_id, subject, excerpt FROM mail_intake_messages").fetch_all(&pool).await.unwrap();
-    assert_eq!(traces, vec![(None, String::new(), String::new()); 2]);
+    assert_eq!(traces, vec![(None, String::new(), String::new()); 5]);
     assert_eq!(b.count("SELECT count(*) FROM tasks").await, 0);
 
     // Compte suspendu, ou adresse non vérifiée : inconnue.
     sqlx::query("UPDATE users SET is_suspended = TRUE WHERE id = $1").bind(b.ana.id).execute(&pool).await.unwrap();
     assert_eq!(b.receive(&b.signed(&mail("ana@asso.fr", "looty@example.com", "5"))).await, Outcome::Rejected("unknown_sender"));
     sqlx::query("UPDATE users SET is_suspended = FALSE, email_verified_at = NULL WHERE id = $1").bind(b.ana.id).execute(&pool).await.unwrap();
-    assert_eq!(b.receive(&b.signed(&mail("ana@asso.fr", "looty@example.com", "6"))).await, Outcome::Rejected("unknown_sender"));
+    assert_eq!(b.receive(&b.signed(&mail("ana@asso.fr", "looty@example.com", "6"))).await, Outcome::Rejected("unverified_sender"));
+}
+
+/// Un membre peut avoir la boîte de Looty pour adresse : il vise un tableau, une notification jamais.
+#[sqlx::test]
+async fn a_member_may_write_from_the_mailbox_itself(pool: PgPool) {
+    let b = Bench::new(&pool).await;
+    b.member("looty@example.com", Some("member")).await;
+    assert_eq!(b.receive(&mail("looty@example.com", "looty+site@example.com", "1")).await, Outcome::Pending);
+    assert_eq!(b.receive(&mail("looty@example.com", "looty@example.com", "2")).await, Outcome::Rejected("own_address"));
 }
 
 #[sqlx::test]
@@ -368,17 +379,18 @@ async fn each_board_proposes_its_own_address(pool: PgPool) {
     let (one, two) = (b.new_board("Été & Fêtes").await, b.new_board("été fêtes").await);
     let get = |u: &AuthUser, id: Uuid| board_mail(State(b.state.clone()), u.clone(), Path(id));
     assert_eq!(get(&b.ana, one).await.unwrap().0["address"], "looty+ete-fetes@example.com");
-    assert_eq!(get(&b.ana, two).await.unwrap().0["alias"], "ete-fetes-2");
-    let set = |u: &AuthUser, alias: &str, column: Option<Uuid>| set_board_mail(State(b.state.clone()), u.clone(), Path(two), Json(BoardMailReq { alias: alias.into(), column_id: column }));
+    let second = "looty+ete-fetes-2@example.com";
+    assert_eq!(get(&b.ana, two).await.unwrap().0["address"], second);
+    let set = |u: &AuthUser, column: Option<Uuid>| set_board_mail(State(b.state.clone()), u.clone(), Path(two), Json(BoardMailReq { column_id: column }));
     let vic = b.member("vic@asso.fr", Some("viewer")).await;
-    assert!(matches!(set(&vic, "fete", None).await, Err(ApiError::Forbidden)));
-    assert!(matches!(set(&owner, "site", None).await, Err(ApiError::Conflict(_))));
-    for bad in ["", "a b", "a+b", "é", "-a"] {
-        assert!(set(&owner, bad, None).await.is_err(), "{bad}");
-    }
-    let elsewhere: Uuid = sqlx::query_scalar("SELECT id FROM board_columns WHERE board_id = $1 LIMIT 1").bind(one).fetch_one(&pool).await.unwrap();
-    assert!(set(&owner, "fete", Some(elsewhere)).await.is_err());
-    assert_eq!(set(&owner, " Fete ", None).await.unwrap().0["address"], "looty+fete@example.com");
+    assert!(matches!(set(&vic, None).await, Err(ApiError::Forbidden)));
+    let column = |board: Uuid| sqlx::query_scalar::<_, Uuid>("SELECT id FROM board_columns WHERE board_id = $1 LIMIT 1").bind(board).fetch_one(&pool);
+    let (elsewhere, here) = (column(one).await.unwrap(), column(two).await.unwrap());
+    assert!(set(&owner, Some(elsewhere)).await.is_err());
+    // Ni le réglage de la colonne ni un nouveau nom ne changent l'adresse.
+    sqlx::query("UPDATE boards SET name = 'Autre nom' WHERE id = $1").bind(two).execute(&pool).await.unwrap();
+    let saved = set(&owner, Some(here)).await.unwrap().0;
+    assert_eq!((&saved["address"], &saved["column_id"]), (&json!(second), &json!(here)));
     assert!(get(&b.member("out@asso.fr", None).await, one).await.is_err());
 
     sqlx::query("UPDATE mail_intake SET active = FALSE").execute(&pool).await.unwrap();
@@ -409,4 +421,15 @@ async fn the_excerpt_keeps_paragraphs_apart(pool: PgPool) {
     b.receive(&raw).await;
     let excerpt: String = sqlx::query_scalar("SELECT excerpt FROM mail_intake_messages WHERE status = 'pending'").fetch_one(&pool).await.unwrap();
     assert_eq!(excerpt, "Demande Bonjour, voir la page.");
+}
+
+#[sqlx::test]
+async fn another_mailbox_needs_the_notification_account(pool: PgPool) {
+    let b = Bench::new(&pool).await;
+    let admin = AuthUser { id: b.ana.id, is_super_admin: true };
+    let other = SettingsReq { address: "autre@example.com".into(), imap_host: "imap.invalid".into(), imap_port: 993, security: "tls".into(), username: "autre".into(), password: Some("x".into()), keep_days: 30 };
+    let refused = put_settings(State(b.state.clone()), admin, Json(other)).await;
+    assert!(matches!(refused, Err(ApiError::BadRequest(ref e)) if e == "smtp_not_configured"));
+    let c = config(&pool).await.unwrap().unwrap();
+    assert!(c.active && c.address == "looty@example.com", "la boîte en service ne change pas");
 }
