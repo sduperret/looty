@@ -1,7 +1,7 @@
 //! `looty-latex-service`: the LaTeX compile service of the PC tunnel (docs/tunnel-protocol.md, section 13).
 //!
 //! `POST /compile` takes the project as a zip and answers a zip with `output.pdf` and `compile.log`. The
-//! service runs `latexmk` (or the engine itself) in a throw-away directory with shell escape off and file
+//! service runs the engine, biber/bibtex and makeindex (never `latexmk`, see latex_plan.rs) in a throw-away directory with shell escape off and file
 //! access limited to that directory, under a time limit, and removes the directory whatever happens.
 //! Closing the connection (the instance cancelled) kills the compilation and its child processes.
 
@@ -20,11 +20,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{watch, Semaphore};
 
+use crate::latex_plan::{keep_env, read_regular, read_text, Plan};
+
 pub const ENGINES: [&str; 3] = ["pdflatex", "xelatex", "lualatex"];
 
 #[derive(Clone)]
 pub struct Config {
-    /// Where latexmk and the engines are looked for before the PATH.
+    /// Where the engines are looked for before the PATH.
     pub bin_dir: Option<PathBuf>,
     /// Also search the PATH (tests turn it off).
     pub use_path: bool,
@@ -361,12 +363,14 @@ enum Fail {
     Spawn,
 }
 
-/// Runs one tool in `dir`, its output appended to `out`. Returns whether it exited with success.
+/// Runs one tool in `dir`, its output appended to `out`. `home` is apart from the project: TeX Live reads settings there
+/// (fmtutil.cnf, mktex.cnf) that can start commands. Returns whether it exited with success.
 async fn run(
     dir: &Path,
+    home: &Path,
     out: &Path,
     program: &Path,
-    args: &[&str],
+    args: &[String],
     deadline: Instant,
 ) -> Result<bool, Fail> {
     let file = std::fs::OpenOptions::new()
@@ -378,12 +382,15 @@ async fn run(
     let mut cmd = tokio::process::Command::new(program);
     cmd.args(args)
         .current_dir(dir)
+        .env_clear()
+        .envs(std::env::vars_os().filter(|(k, _)| k.to_str().is_some_and(keep_env)))
         .env("openin_any", "p")
         .env("openout_any", "p")
         .env("shell_escape", "f")
-        .env("HOME", dir)
-        .env("TEXMFVAR", dir.join(".texmf-var"))
-        .env("TEXMFCACHE", dir.join(".texmf-var"))
+        .env("HOME", home)
+        .env("TEXMFVAR", home.join(".texmf-var"))
+        .env("TEXMFCACHE", home.join(".texmf-var"))
+        .env("TEXMFCONFIG", home.join(".texmf-config"))
         .env("max_print_line", "1000")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(file))
@@ -464,20 +471,6 @@ fn tail(mut s: String, limit: usize) -> String {
     s
 }
 
-async fn needs_rerun(src: &Path, base: &str) -> bool {
-    let log = tokio::fs::read_to_string(src.join(format!("{base}.log")))
-        .await
-        .unwrap_or_default();
-    [
-        "Rerun to get",
-        "Label(s) may have changed",
-        "Please rerun",
-        "Rerun LaTeX",
-    ]
-    .iter()
-    .any(|k| log.contains(k))
-}
-
 async fn execute(s: Arc<Shared>, q: Vec<(String, String)>, body: Bytes) -> Outcome {
     let cfg = &s.cfg;
     let get = |k: &str| q.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
@@ -528,52 +521,23 @@ async fn execute(s: Arc<Shared>, q: Vec<(String, String)>, body: Bytes) -> Outco
         return Err((StatusCode::UNPROCESSABLE_ENTITY, "latex_no_main"));
     }
     let main_s = main_rel.to_string_lossy().replace('\\', "/");
-    let base = main_rel
-        .file_stem()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let flags = [
-        "-interaction=nonstopmode",
-        "-file-line-error",
-        "-no-shell-escape",
-        "-halt-on-error",
-    ];
-
+    let home = job.dir.join("home");
+    if std::fs::create_dir_all(home.join(".texmf-var")).is_err() {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, "latex_internal"));
+    }
+    let mut plan = Plan::new(&src, &main_s);
+    let base = plan.base().to_string();
     let result: Result<(), Fail> = async {
-        if let Some(latexmk) = find(cfg, "latexmk") {
-            let mode = match engine {
-                "xelatex" => "-xelatex",
-                "lualatex" => "-lualatex",
-                _ => "-pdf",
+        let mut ok = true;
+        while let Some(step) = plan.next(ok) {
+            let bin = match step.tool.program() {
+                None => Some(engine_bin.clone()),
+                Some(tool) => find(cfg, tool),
             };
-            let mut args = vec![mode];
-            args.extend_from_slice(&flags);
-            args.push(&main_s);
-            run(&src, &out_file, &latexmk, &args, deadline).await?;
-        } else {
-            let mut args: Vec<&str> = flags.to_vec();
-            args.push(&main_s);
-            let mut ok = run(&src, &out_file, &engine_bin, &args, deadline).await?;
-            let aux = tokio::fs::read_to_string(src.join(format!("{base}.aux")))
-                .await
-                .unwrap_or_default();
-            let mut extra = 0;
-            if ok && src.join(format!("{base}.bcf")).exists() {
-                if let Some(biber) = find(cfg, "biber") {
-                    run(&src, &out_file, &biber, &[&base], deadline).await?;
-                    extra = 2;
-                }
-            } else if ok && aux.contains("\\bibdata") {
-                if let Some(bibtex) = find(cfg, "bibtex") {
-                    run(&src, &out_file, &bibtex, &[&base], deadline).await?;
-                    extra = 2;
-                }
-            }
-            let mut passes = 0;
-            while ok && passes < 3 && (extra > 0 || needs_rerun(&src, &base).await) {
-                ok = run(&src, &out_file, &engine_bin, &args, deadline).await?;
-                extra = u32::saturating_sub(extra, 1);
-                passes += 1;
+            let Some(bin) = bin else { continue };
+            let success = run(&src, &home, &out_file, &bin, &step.args, deadline).await?;
+            if step.tool.program().is_none() {
+                ok = success;
             }
         }
         Ok(())
@@ -585,17 +549,18 @@ async fn execute(s: Arc<Shared>, q: Vec<(String, String)>, body: Bytes) -> Outco
         Ok(()) => {}
     }
 
-    let log = match tokio::fs::read_to_string(src.join(format!("{base}.log"))).await {
-        Ok(l) if !l.is_empty() => l,
+    let log = match read_text(&src.join(format!("{base}.log"))) {
+        Some(l) if !l.is_empty() => l,
         _ => String::from_utf8_lossy(&tokio::fs::read(&out_file).await.unwrap_or_default())
             .into_owned(),
     };
     let log = tail(log, cfg.log_limit);
-    let pdf = match tokio::fs::metadata(src.join(format!("{base}.pdf"))).await {
+    let pdf_file = src.join(format!("{base}.pdf"));
+    let pdf = match tokio::fs::symlink_metadata(&pdf_file).await {
         Ok(m) if m.len() > cfg.max_pdf => {
             return Err((StatusCode::PAYLOAD_TOO_LARGE, "latex_too_large"))
         }
-        Ok(m) if m.len() > 0 => tokio::fs::read(src.join(format!("{base}.pdf"))).await.ok(),
+        Ok(m) if m.len() > 0 => read_regular(&pdf_file),
         _ => None,
     };
     let produced = pdf.is_some();

@@ -114,7 +114,7 @@ async fn fake_issue(State(h): State<Fake>, headers: HeaderMap, Path(n): Path<i64
 }
 
 async fn fake_create(State(h): State<Fake>, headers: HeaderMap, Json(b): Json<Value>) -> Response {
-    if h.lock().unwrap().slow {
+    if std::mem::take(&mut h.lock().unwrap().slow) {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     }
     let mut h = h.lock().unwrap();
@@ -925,9 +925,18 @@ async fn a_closed_tab_or_a_long_import_leaves_no_issue_without_its_task(pool: Pg
     assert!(w.hub.lock().unwrap().created.is_empty());
 
     w.hub.lock().unwrap().slow = true;
-    assert!(tokio::time::timeout(std::time::Duration::from_millis(250), w.api(w.ana, "POST", &url, Value::Null)).await.is_err());
+    let received = async {
+        while w.hub.lock().unwrap().slow {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        _ = w.api(w.ana, "POST", &url, Value::Null) => panic!("answered before the tab was closed"),
+        _ = received => {}
+    }
     sync_board(&w.state, w.board).await.unwrap();
-    assert_eq!((w.hub.lock().unwrap().created.len(), w.count().await), (1, 1));
+    let created = w.hub.lock().unwrap().created.len();
+    assert_eq!((created, w.count().await), (1, 1));
     assert_eq!(w.task(1).await.to_string(), t["id"].as_str().unwrap());
 }
 
@@ -1141,6 +1150,37 @@ async fn the_repository_of_a_new_issue_is_chosen(pool: PgPool) {
     assert_eq!((s, &v["github"]["repo"]), (200, &json!("acme/api")));
     assert_eq!(w.api_hub.lock().unwrap().created[0].1["labels"], json!(["Bug"]), "spelled as in this repository");
     assert!(w.hub.lock().unwrap().created.is_empty());
+}
+
+#[sqlx::test]
+async fn new_tasks_are_offered_to_one_repository_chosen_by_an_administrator(pool: PgPool) {
+    let w = W::linked(pool, vec![]).await;
+    w.with_api(vec![]).await;
+    let path = format!("/api/boards/{}/github/new-tasks", w.board);
+    let offered = || {
+        let w = &w;
+        async move {
+            let (_, b) = w.api(w.ben, "GET", &format!("/api/boards/{}", w.board), Value::Null).await;
+            b["github"].as_array().unwrap().iter().filter(|g| g["new_tasks"] == true).map(|g| g["repo_id"].as_i64().unwrap()).collect::<Vec<_>>()
+        }
+    };
+    assert!(offered().await.is_empty());
+    assert_eq!(w.api(w.ben, "PUT", &path, json!({ "repo_id": 77 })).await.0, 403);
+    for repo in [77, 78] {
+        assert_eq!(w.api(w.ana, "PUT", &path, json!({ "repo_id": repo })).await.0, 200);
+        assert_eq!(offered().await, [repo]);
+    }
+    assert_eq!(w.api(w.ana, "PUT", &path, json!({ "repo_id": 5 })).await.1["error"], "github_not_linked");
+    assert_eq!(offered().await, [78], "a refused choice changes nothing");
+
+    w.api(w.ana, "POST", &format!("/api/boards/columns/{}/tasks", w.todo), json!({ "title": "x" })).await;
+    assert!(w.api_hub.lock().unwrap().created.is_empty(), "the setting only offers: nothing is sent by itself");
+
+    assert_eq!(w.api(w.ana, "PUT", &path, json!({ "repo_id": null })).await.0, 200);
+    assert!(offered().await.is_empty());
+    w.api(w.ana, "PUT", &path, json!({ "repo_id": 78 })).await;
+    w.api(w.ana, "DELETE", &format!("/api/boards/{}/github/78", w.board), Value::Null).await;
+    assert!(offered().await.is_empty(), "the setting goes with the link");
 }
 
 #[sqlx::test]

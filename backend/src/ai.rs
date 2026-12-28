@@ -111,14 +111,17 @@ async fn list_connections(State(state): State<AppState>, user: AuthUser) -> ApiR
     Ok(Json(rows.into_iter().map(dto).collect()))
 }
 
+pub(crate) fn allow_private() -> bool {
+    crate::caldav::allow_private() || std::env::var("AI_ALLOW_PRIVATE").as_deref() == Ok("true")
+}
+
 /// Adresse d'un serveur compatible : http(s) ; hors réseau privé autorisé, https et adresse publique.
 async fn check_base_url(raw: &str) -> ApiResult<String> {
     let raw = raw.trim().trim_end_matches('/');
     if raw.len() > 300 {
         return Err(ApiError::bad_request("invalid_base_url"));
     }
-    let private_ok = crate::caldav::allow_private() || std::env::var("AI_ALLOW_PRIVATE").as_deref() == Ok("true");
-    if private_ok {
+    if allow_private() {
         let url = reqwest::Url::parse(raw).map_err(|_| ApiError::bad_request("invalid_base_url"))?;
         if !matches!(url.scheme(), "http" | "https") || url.username() != "" {
             return Err(ApiError::bad_request("invalid_base_url"));

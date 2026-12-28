@@ -3,7 +3,7 @@ import { useAppHandoff } from '~/composables/useAppHandoff'
 import { X, ChevronUp, ChevronDown, ChevronRight, Link2, MoreHorizontal, Trash2, CalendarDays, CalendarClock, UserRound, Tag, Users, Kanban, CornerLeftUp, Copy, LockKeyhole, ListTree } from 'lucide-vue-next'
 import { useDebounceFn, onClickOutside } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
-import { CalendarSync, CalendarRange, CircleDot, ExternalLink, Repeat } from 'lucide-vue-next'
+import { CalendarSync, CalendarRange, CircleDot, ExternalLink, GitBranch, Repeat } from 'lucide-vue-next'
 import type { CalEvent, EventDetail } from '~/composables/useCalendar'
 import { isTimed, timeOf } from '~/utils/dates'
 import { api, errorMessage } from '~/composables/api'
@@ -20,6 +20,7 @@ import { motion } from '~/composables/useMotion'
 import { toast } from '~/composables/useToast'
 import { awaitedOn, validatedBy } from '~/utils/taskState'
 import { ancestors, childrenOf } from '~/utils/taskTree'
+import { branchName } from '~/utils/githubIssue'
 import { useGroups } from '~/composables/useGroups'
 import { usePersonal } from '~/composables/usePersonalItems'
 
@@ -185,6 +186,7 @@ useShortcuts([
   { keys: 'k', handler: () => prevId.value && emit('navigate', prevId.value) },
   { keys: 'j', handler: () => nextId.value && emit('navigate', nextId.value) },
   { keys: 'x', handler: toggleDone },
+  { keys: 'b', handler: () => (task.value?.github ? copyBranch() : false) },
   { keys: 'mod+.', global: true, handler: copyLink },
 ])
 
@@ -209,7 +211,11 @@ async function moveToBoard(dest: { id: string; name: string }) {
 
 const linkedRepo = computed(() => props.board.github?.find((g) => g.repo === task.value?.github?.repo))
 const issueRepos = computed(() => (props.board.github ?? []).filter((g) => g.imported))
-const parentIssue = computed(() => `https://github.com/${task.value?.github?.parent?.replace('#', '/issues/')}`)
+function copyBranch() {
+  const name = branchName(task.value!.github!.number, task.value!.title)
+  navigator.clipboard.writeText(name)
+  toast.success(t('github.branchCopied', { name }))
+}
 const canCreateIssue = computed(() => {
   const tk = task.value
   return !!tk && props.canWrite && !!issueRepos.value.length && !tk.github && !tk.private_to && !tk.is_per_person && !tk.repeat && !tk.is_completed
@@ -250,6 +256,7 @@ const personalItems = computed<MenuItem[]>(() => {
 const menu = computed<MenuItem[]>(() => [
   { label: t('common.copyLink'), icon: Link2, shortcut: ['mod', '.'], onSelect: copyLink },
   { label: t('task.copyId'), icon: Copy, onSelect: () => { navigator.clipboard.writeText(props.taskId); toast.success(t('common.copied')) } },
+  ...(task.value?.github ? [{ label: t('github.copyBranchHint'), icon: GitBranch, shortcut: 'b', onSelect: copyBranch }] : []),
   ...openInAppItems(links.task(wsId.value, props.board.id, props.taskId)),
   ...(props.canWrite && task.value && !task.value.github && otherBoards.value.length
     ? [{ divider: true }, { heading: t('task.moveToBoard') }, ...otherBoards.value.map((b) => ({ label: b.name, icon: Kanban, onSelect: () => moveToBoard(b) }))]
@@ -312,8 +319,11 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
 
           <p v-if="awaited" class="mine-note" role="status"><Users :size="13" aria-hidden="true" /> {{ t('task.validatedForMe', { names: awaited }) }}</p>
 
+          <TaskIssueBanner v-if="task.github" :issue="task.github" :closed="task.is_completed" :has-parent="!!parent" @copy-branch="copyBranch" />
+
           <div class="desc" @focusin="descFocused = true" @focusout="descFocused = false; saveDesc()">
-            <EditorLite v-model="description" :editable="canWriteText" :placeholder="t('task.descriptionPlaceholder')" />
+            <EditorLite v-model="description" :editable="canWriteText" :placeholder="t(task.github ? 'github.noDescription' : 'task.descriptionPlaceholder')" />
+            <a v-if="task.github && canWrite" class="desc-there" :href="task.github.url" target="_blank" rel="noopener"><ExternalLink :size="12" aria-hidden="true" /> {{ t('github.editThere') }}</a>
           </div>
 
           <TaskSubtasks
@@ -333,15 +343,7 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
         </div>
 
         <div class="panel-props tp-props">
-          <div v-if="task.github" class="prop">
-            <span class="prop-label">GitHub</span>
-            <a class="prop-val" :href="task.github.url" target="_blank" rel="noopener" :title="t('github.editThere')">
-              <CircleDot :size="14" class="faint" /> <span class="truncate">{{ task.github.repo }}#{{ task.github.number }}</span> <ExternalLink :size="12" class="faint" />
-            </a>
-            <p v-if="task.github.state_by" class="gh-by">{{ t(task.is_completed ? 'github.closedBy' : 'github.reopenedBy', { login: task.github.state_by }) }}</p>
-            <p v-if="task.github.parent && !parent" class="gh-by">{{ t('github.parentElsewhere') }} <a :href="parentIssue" target="_blank" rel="noopener">{{ task.github.parent }}</a></p>
-          </div>
-          <div v-else-if="canCreateIssue" class="prop">
+          <div v-if="canCreateIssue" class="prop">
             <span class="prop-label">GitHub</span>
             <button v-if="issueRepos.length === 1" type="button" class="prop-val" :disabled="creatingIssue" :aria-busy="creatingIssue" @click="createIssue(issueRepos[0]!.repo_id)"><UiSpinner v-if="creatingIssue" :size="14" /><CircleDot v-else :size="14" class="faint" /> {{ t('github.createIssue') }}</button>
             <UiCombobox v-else :model-value="null" :items="issueRepos.map((g) => ({ value: g.repo_id, label: g.repo, hint: g.private ? t('github.private') : undefined }))" :placeholder="t('github.chooseRepo')" :width="300" @update:model-value="createIssue($event as number)">
@@ -516,6 +518,9 @@ a.crumb:hover { color: var(--text); }
 .big-check:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .desc { min-height: 60px; margin: -4px 0 8px; }
 .desc :deep(.lite-editor) { font-size: 14.5px; }
+.desc-there { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; color: var(--text-2); font-size: var(--fs-sm); }
+.desc-there:hover { color: var(--text); text-decoration: underline; }
+.desc-there:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; border-radius: var(--r-xs); }
 .panel-props { border-left: 1px solid var(--border); padding: 8px 0 20px; display: flex; flex-direction: column; background: var(--bg-card); }
 /* Propriétés : lignes fines, libellé à gauche et valeur à droite, comme les lignes du simulateur */
 .prop { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; column-gap: 8px; padding: 5px 8px 5px 16px; border-bottom: 1px solid var(--border); }
@@ -532,8 +537,6 @@ a.crumb:hover { color: var(--text); }
 .prop-val:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 .prop-val:disabled, .prop-val.static { cursor: default; }
 .prop-val.static:hover { background: none; }
-.gh-by { margin: 0 8px 4px; font-size: var(--fs-xs); color: var(--text-2); overflow-wrap: anywhere; }
-.gh-by a { text-decoration: underline; }
 .prop-val.overdue { color: var(--red); }
 .avatars { display: flex; }
 .avatars > * + * { margin-left: -5px; }

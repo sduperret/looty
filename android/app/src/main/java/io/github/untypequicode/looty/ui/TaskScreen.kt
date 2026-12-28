@@ -82,6 +82,8 @@ fun TaskScreen(state: AppState, taskId: String, onBack: () -> Unit, onTask: (Str
     // Droits du rôle : modifier la tâche, la terminer, commenter.
     val edit = state.canEditBoards
     val validate = state.canValidate
+    // La description d'une issue se modifie sur GitHub : le serveur refuserait l'enregistrement.
+    val editText = edit && task?.github == null
     var menu by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf<String?>(null) }
     var assigneesSheet by remember { mutableStateOf(false) }
@@ -129,6 +131,12 @@ fun TaskScreen(state: AppState, taskId: String, onBack: () -> Unit, onTask: (Str
                     leadingIcon = { Icon(Icons.Outlined.SubdirectoryArrowLeft, null, Modifier.size(18.dp)) },
                     modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 320.dp))
             }
+            task.github?.let { issue ->
+                AssistChip(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(issue.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
+                    label = { Text("${issue.repo}#${issue.number}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    trailingIcon = { Icon(Icons.Outlined.OpenInNew, stringResource(R.string.open_on_github), Modifier.size(18.dp)) },
+                    modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 320.dp))
+            }
             // Titre (enregistré en quittant le champ)
             var title by remember(task.id) { mutableStateOf(task.title) }
             LaunchedEffect(task.title) { title = task.title }
@@ -156,10 +164,12 @@ fun TaskScreen(state: AppState, taskId: String, onBack: () -> Unit, onTask: (Str
 
             // Description, modifiable sur place
             Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                if (edit) DescriptionEditor(state, editor, Modifier.fillMaxWidth())
+                if (editText) DescriptionEditor(state, editor, Modifier.fillMaxWidth())
                 else if (task.description.isNullOrBlank()) Text(stringResource(R.string.no_description), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else HtmlBlocks(state, task.description)
             }
+            if (edit && !editText) Text(stringResource(R.string.description_on_github), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
 
             SectionHeader(stringResource(R.string.details))
             LootySurface(Modifier.padding(horizontal = 16.dp)) {

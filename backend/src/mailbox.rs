@@ -21,7 +21,7 @@ use chrono::{DateTime, Utc};
 use futures::TryStreamExt;
 use mail_parser::{MessageParser, MimeHeaders};
 use serde::{Deserialize, Serialize};
-use std::net::IpAddr;
+use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::net::TcpStream;
 use uuid::Uuid;
@@ -63,15 +63,15 @@ pub(crate) fn imap_err(e: impl std::fmt::Display) -> ApiError {
 
 /// Connexion et authentification (TLS direct ou STARTTLS).
 async fn connect(host: &str, port: u16, security: &str, user: &str, pass: &str) -> ApiResult<Imap> {
-    let addrs: Vec<IpAddr> = tokio::net::lookup_host((host, port)).await.map_err(|_| ApiError::bad_request("mail_unreachable"))?.map(|a| a.ip()).collect();
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await.map_err(|_| ApiError::bad_request("mail_unreachable"))?.collect();
     if addrs.is_empty() {
         return Err(ApiError::bad_request("mail_unreachable"));
     }
-    if !crate::caldav::allow_private() && addrs.iter().any(|ip| crate::caldav::is_private(*ip)) {
+    if !crate::caldav::allow_private() && addrs.iter().any(|a| crate::caldav::is_private(a.ip())) {
         return Err(ApiError::bad_request("mail_private_address"));
     }
     let work = async {
-        let tcp = TcpStream::connect((host, port)).await.map_err(|_| ApiError::bad_request("mail_unreachable"))?;
+        let tcp = TcpStream::connect(&addrs[..]).await.map_err(|_| ApiError::bad_request("mail_unreachable"))?;
         let tls = async_native_tls::TlsConnector::new();
         let client = if security == "starttls" {
             let mut plain = async_imap::Client::new(tcp);

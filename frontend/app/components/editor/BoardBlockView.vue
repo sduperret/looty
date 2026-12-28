@@ -55,11 +55,11 @@ function set(attrs: Record<string, unknown>) {
   else local.value = { ...local.value, ...attrs }
 }
 const open = (task: Task) => navigateTo(links.task(wsId.value, boardId.value!, task.id))
-function onCreate(columnId: string, title: string, atTop: boolean) {
-  actions.createTask(columnId, { title, at_top: atTop, assignees: filter.value === 'mine' && user.value ? [user.value.id] : [] })
+function onCreate(columnId: string, titles: string[], atTop: boolean, issue: number | null) {
+  actions.addTasks(columnId, titles, { at_top: atTop, assignees: filter.value === 'mine' && user.value ? [user.value.id] : [] }, issue)
 }
-function onExpand(columnId: string, title: string, atTop: boolean) {
-  openCreateTask({ boardId: boardId.value!, columnId, title, atTop, full: true, assignees: filter.value === 'mine' && user.value ? [user.value.id] : [] })
+function onExpand(columnId: string, title: string, atTop: boolean, issue: number | null) {
+  openCreateTask({ boardId: boardId.value!, columnId, title, atTop, issue, full: true, assignees: filter.value === 'mine' && user.value ? [user.value.id] : [] })
 }
 async function newBoard() {
   const name = await promptDialog({ title: t('blocks.newBoard'), placeholder: t('blocks.boardName'), confirmLabel: t('common.create') })

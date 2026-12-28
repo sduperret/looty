@@ -1,8 +1,8 @@
 //! Compilation LaTeX sur l'ordinateur (projets LaTeX de Looty).
 //!
 //! La page envoie les fichiers du projet ; ils sont écrits dans un dossier temporaire et
-//! compilés avec la distribution TeX installée (latexmk, sinon pdflatex / xelatex /
-//! lualatex avec bibtex ou biber). Mêmes garde-fous que sur le serveur : pas de
+//! compilés avec la distribution TeX installée (pdflatex / xelatex / lualatex, avec
+//! bibtex, biber et makeindex, voir latex_plan.rs). Mêmes garde-fous que sur le serveur : pas de
 //! shell-escape, lecture et écriture limitées au dossier du projet, une minute par passe.
 
 use base64::Engine;
@@ -10,6 +10,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use crate::latex_plan::{read_regular, read_text, Plan};
 
 #[derive(Deserialize)]
 pub struct Bundle {
@@ -69,7 +71,7 @@ fn safe_rel(p: &str) -> Option<PathBuf> {
     Some(path.to_path_buf())
 }
 
-async fn run(dir: &Path, program: &Path, args: &[&str]) -> Result<String, String> {
+async fn run(dir: &Path, program: &Path, args: &[String]) -> Result<(bool, String), String> {
     let mut cmd = tokio::process::Command::new(program);
     cmd.args(args)
         .current_dir(dir)
@@ -85,15 +87,10 @@ async fn run(dir: &Path, program: &Path, args: &[&str]) -> Result<String, String
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let child = cmd.spawn().map_err(|e| e.to_string())?;
     match tokio::time::timeout(Duration::from_secs(60), child.wait_with_output()).await {
-        Ok(Ok(o)) => Ok(format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))),
+        Ok(Ok(o)) => Ok((o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))),
         Ok(Err(e)) => Err(e.to_string()),
         Err(_) => Err("latex_timeout".into()),
     }
-}
-
-async fn needs_rerun(dir: &Path, base: &str) -> bool {
-    let log = tokio::fs::read_to_string(dir.join(format!("{base}.log"))).await.unwrap_or_default();
-    log.contains("Rerun to get") || log.contains("Label(s) may have changed") || log.contains("Please rerun") || log.contains("Rerun LaTeX")
 }
 
 pub async fn compile(bundle: Bundle) -> Value {
@@ -122,46 +119,23 @@ pub async fn compile(bundle: Bundle) -> Value {
         if !dir.join(&main).is_file() {
             return Err("latex_no_main".to_string());
         }
-        let main_s = main.to_string_lossy().into_owned();
-        let base = main.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "main".into());
-        let flags = ["-interaction=nonstopmode", "-file-line-error", "-no-shell-escape", "-halt-on-error"];
-        let mut log = String::new();
-        if let Some(latexmk) = find("latexmk") {
-            let mode = match engine {
-                "xelatex" => "-xelatex",
-                "lualatex" => "-lualatex",
-                _ => "-pdf",
+        let mut plan = Plan::new(&dir, &main.to_string_lossy().replace('\\', "/"));
+        let (mut ok, mut log) = (true, String::new());
+        while let Some(step) = plan.next(ok) {
+            let bin = match step.tool.program() {
+                None => Some(engine_bin.clone()),
+                Some(tool) => find(tool),
             };
-            let mut args = vec![mode];
-            args.extend_from_slice(&flags);
-            args.push(&main_s);
-            log = run(&dir, &latexmk, &args).await?;
-        } else {
-            let mut args: Vec<&str> = flags.to_vec();
-            args.push(&main_s);
-            log.push_str(&run(&dir, &engine_bin, &args).await?);
-            let aux = tokio::fs::read_to_string(dir.join(format!("{base}.aux"))).await.unwrap_or_default();
-            let mut extra = 0u32;
-            if dir.join(format!("{base}.bcf")).exists() {
-                if let Some(biber) = find("biber") {
-                    log.push_str(&run(&dir, &biber, &[&base]).await?);
-                    extra = 2;
-                }
-            } else if aux.contains("\\bibdata") {
-                if let Some(bibtex) = find("bibtex") {
-                    log.push_str(&run(&dir, &bibtex, &[&base]).await?);
-                    extra = 2;
-                }
-            }
-            let mut passes = 0;
-            while passes < 3 && (extra > 0 || needs_rerun(&dir, &base).await) {
-                log = run(&dir, &engine_bin, &args).await?;
-                extra = extra.saturating_sub(1);
-                passes += 1;
+            let Some(bin) = bin else { continue };
+            let (success, out) = run(&dir, &bin, &step.args).await?;
+            if step.tool.program().is_none() {
+                ok = success;
+                log = out;
             }
         }
-        let full = tokio::fs::read_to_string(dir.join(format!("{base}.log"))).await.unwrap_or(log);
-        let pdf = tokio::fs::read(dir.join(format!("{base}.pdf"))).await.ok().filter(|b| !b.is_empty());
+        let base = plan.base();
+        let full = read_text(&dir.join(format!("{base}.log"))).unwrap_or(log);
+        let pdf = read_regular(&dir.join(format!("{base}.pdf"))).filter(|b| !b.is_empty());
         Ok::<_, String>((pdf, full))
     }
     .await;

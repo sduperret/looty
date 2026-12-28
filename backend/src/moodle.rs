@@ -59,9 +59,9 @@ pub fn workspace_routes() -> Router<AppState> {
 pub(crate) fn http() -> &'static reqwest::Client {
     static C: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     C.get_or_init(|| {
-        reqwest::Client::builder()
+        crate::net_guard::client_builder(crate::caldav::allow_private)
             .timeout(Duration::from_secs(25))
-            .redirect(reqwest::redirect::Policy::limited(3))
+            .redirect(crate::net_guard::redirects(3, crate::caldav::allow_private))
             .user_agent("Looty (MoodleMobile compatible)")
             .build()
             .expect("client http")

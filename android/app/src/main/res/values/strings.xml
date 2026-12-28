@@ -425,6 +425,8 @@
     <string name="history_restore_message">The current version will be replaced by the one before this change.</string>
     <string name="view_columns">Columns</string>
     <string name="view_list">List</string>
+    <string name="open_on_github">Open on GitHub</string>
+    <string name="description_on_github">The description is edited on GitHub.</string>
     <string name="search_tasks">Search tasks</string>
     <string name="people">People</string>
     <string name="clear_filters">Clear filters</string>

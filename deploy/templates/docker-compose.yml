@@ -104,6 +104,7 @@ services:
 #@if traefik network
       proxy:
 #@end
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 1024m
     restart: unless-stopped
 
@@ -139,6 +140,7 @@ services:
 #@if traefik network
       proxy:
 #@end
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
     restart: unless-stopped
     stop_grace_period: 30s
@@ -168,6 +170,7 @@ services:
       - default
       - proxy
 #@end
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 384m
     restart: unless-stopped
 #@if caddy

@@ -55,6 +55,7 @@ pub async fn run(pool: Option<&PgPool>, base_url: &str, local_accounts: bool, he
     match pool {
         Some(pool) => {
             out.extend(check_oidc(pool, base_url, local_accounts).await);
+            out.push(check_signups(pool).await);
             out.push(check_smtp(pool).await);
             out.push(match crate::github::diagnose(pool).await {
                 None => check("github", Status::Skip, "github_off", ""),
@@ -195,6 +196,17 @@ async fn check_oidc(pool: &PgPool, base: &str, local_accounts: bool) -> Vec<Chec
         out.push(res);
     }
     out
+}
+
+/// Inscriptions ouvertes : toute personne que le fournisseur de connexion accepte peut créer un compte.
+async fn check_signups(pool: &PgPool) -> Check {
+    let open: bool = sqlx::query_scalar("SELECT allow_public_signups FROM global_settings WHERE id = 1").fetch_optional(pool).await.ok().flatten().unwrap_or(true);
+    let providers: i64 = sqlx::query_scalar("SELECT count(*) FROM oauth_providers").fetch_one(pool).await.unwrap_or(0);
+    if open && providers > 0 {
+        check("signups", Status::Warn, "signups_open", "")
+    } else {
+        check("signups", Status::Ok, "", "")
+    }
 }
 
 async fn check_smtp(pool: &PgPool) -> Check {
@@ -360,6 +372,15 @@ mod tests {
         assert_eq!(check_proxy(base, Some(&h)).status, Status::Ok);
         h.insert("host", "backend:8080".parse().unwrap());
         assert_eq!(check_proxy(base, Some(&h)).code, "host_mismatch");
+    }
+
+    #[sqlx::test]
+    async fn open_sign_ups_are_reported_when_a_provider_exists(pool: PgPool) {
+        assert_eq!(check_signups(&pool).await.status, Status::Ok);
+        sqlx::query("INSERT INTO oauth_providers (name, issuer_url, client_id, client_secret) VALUES ('SSO', 'https://id.example.org', 'looty', 's')").execute(&pool).await.unwrap();
+        assert_eq!(check_signups(&pool).await.code, "signups_open");
+        sqlx::query("INSERT INTO global_settings (id, app_name, allow_public_signups) VALUES (1, 'Looty', FALSE) ON CONFLICT (id) DO UPDATE SET allow_public_signups = FALSE").execute(&pool).await.unwrap();
+        assert_eq!(check_signups(&pool).await.status, Status::Ok);
     }
 
     #[sqlx::test]

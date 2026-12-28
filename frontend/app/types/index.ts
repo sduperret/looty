@@ -87,6 +87,8 @@ export interface BoardGithub {
   last_sync_at: string | null
   last_error: string | null
   labels: string[]
+  /** Une issue y est proposée pour chaque nouvelle tâche (un dépôt au plus par tableau). */
+  new_tasks: boolean
 }
 
 export interface Column {

@@ -72,7 +72,7 @@ The archive also holds `looty-latex-service`, the LaTeX compile service, for a T
 The tunnel does not install LaTeX: it connects the TeX already on your PC to Looty. On Debian or Ubuntu:
 
 ```sh
-sudo apt install latexmk texlive-latex-extra texlive-fonts-recommended texlive-lang-french biber   # or texlive-full, about 5 GB, for almost every package
+sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-lang-french biber   # or texlive-full, about 5 GB, for almost every package
 tar xzf looty-bridge-<version>-linux-x86_64.tar.gz && cd looty-bridge-<version>-linux-x86_64
 ./looty-latex-service &                      # listens on 127.0.0.1:8080 only
 LOOTY_TOKEN=lty_tun_... ./looty-bridge --instance https://looty.example.org --service latex=http://127.0.0.1:8080
@@ -103,4 +103,4 @@ Releases: push a tag `bridge-v<version>` (binaries and the `ghcr.io/untypequicod
 
 ## LaTeX compile service
 
-`looty-latex-service` (second binary of this crate, image `Dockerfile.latex` on top of the official TeX Live image) compiles a LaTeX project sent by the instance with the TeX Live of your PC: latexmk or pdflatex/xelatex/lualatex, shell escape off, a throw-away directory per job, time and size limits, cancellation. Run it without Docker with `looty-latex-service --listen 127.0.0.1:8080` and `--service tex:latex=http://127.0.0.1:8080` on the bridge. Options (environment): `LATEX_LISTEN`, `LATEX_BIN_DIR`, `LATEX_SLOTS` (2), `LATEX_TIMEOUT` (120 s), `LATEX_MAX_TIMEOUT` (300 s), `LATEX_WORK_DIR`. API: section 13 of [`docs/tunnel-protocol.md`](../docs/tunnel-protocol.md). It runs TeX on what it receives: keep it on loopback or a private network.
+`looty-latex-service` (second binary of this crate, image `Dockerfile.latex` on top of the official TeX Live image) compiles a LaTeX project sent by the instance with the TeX Live of your PC: pdflatex/xelatex/lualatex with biber/bibtex and makeindex (never latexmk, which would run code found in the project), shell escape off, a throw-away directory per job, time and size limits, cancellation. Run it without Docker with `looty-latex-service --listen 127.0.0.1:8080` and `--service tex:latex=http://127.0.0.1:8080` on the bridge. Options (environment): `LATEX_LISTEN`, `LATEX_BIN_DIR`, `LATEX_SLOTS` (2), `LATEX_TIMEOUT` (120 s), `LATEX_MAX_TIMEOUT` (300 s), `LATEX_WORK_DIR`. API: section 13 of [`docs/tunnel-protocol.md`](../docs/tunnel-protocol.md). It runs TeX on what it receives: keep it on loopback or a private network.

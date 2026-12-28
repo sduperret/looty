@@ -123,6 +123,21 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
     return t
   }
 
+  /** Ajout rapide : une tâche par titre et, si un dépôt est choisi, leurs issues. */
+  async function addTasks(columnId: string, titles: string[], data: Omit<Parameters<typeof createTask>[1], 'title'>, repoId: number | null) {
+    const made = (await Promise.allSettled(titles.map((title) => createTask(columnId, { ...data, title })))).flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+    if (repoId === null) return
+    // L'une après l'autre : GitHub limite les créations simultanées, et un premier refus vaut pour les suivantes.
+    const numbers: number[] = []
+    for (const task of made) {
+      const number = (await createIssue(task.id, repoId).catch(() => null))?.github?.number
+      if (!number) break
+      numbers.push(number)
+    }
+    if (!numbers.length) return
+    toast.success(titles.length === 1 ? translate('github.taskAndIssueCreated', { number: numbers[0]! }) : translate('github.issuesCreated', { done: numbers.length, total: titles.length }))
+  }
+
   async function updateTask(id: string, data: Partial<Pick<Task, 'title' | 'description' | 'priority' | 'due_date' | 'start_date' | 'is_per_person' | 'require_all_validations' | 'is_completed' | 'event_id' | 'event_start' | 'repeat' | 'reminders'>>) {
     const t = await withRollback(
       () => patch((b) => { for (const c of b.columns) for (const t of c.tasks) if (t.id === id) Object.assign(t, data) }),
@@ -326,7 +341,7 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
 
   return {
     board, findTask,
-    createTask, updateTask, createIssue, moveTask, toggleDone, toggleWontDo, deleteTask, setLabel, setLabels, setAssignee, setAssignees, setGroups, createSubtask, setParent,
+    createTask, addTasks, updateTask, createIssue, moveTask, toggleDone, toggleWontDo, deleteTask, setLabel, setLabels, setAssignee, setAssignees, setGroups, createSubtask, setParent,
     createColumn, renameColumn, moveColumn, deleteColumn,
     createLabel, updateLabel, deleteLabel, saveAutomations,
   }

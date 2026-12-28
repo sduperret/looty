@@ -79,6 +79,7 @@ services:
       default:
         aliases:
           - ${APP_NAME:-looty}-backend
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 1024m
     restart: unless-stopped
 
@@ -100,6 +101,7 @@ services:
       default:
         aliases:
           - ${APP_NAME:-looty}-collaboration
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
     restart: unless-stopped
     stop_grace_period: 30s
@@ -113,5 +115,6 @@ services:
       - "traefik.enable=true"
       - "traefik.http.routers.${APP_NAME}-web.rule=Host(`${APP_DOMAIN}`)"
       - "traefik.http.services.${APP_NAME}-web.loadbalancer.server.port=3000"
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 384m
     restart: unless-stopped
