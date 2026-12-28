@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Mail, MessageSquare, MoreHorizontal, Pencil, Trash2, RotateCcw, ArrowRight, CircleCheck, CircleDot, UserPlus, UserMinus, Tag, Paperclip, Plus, Type, AlignLeft, Signal, CalendarDays, ListTree, LockKeyhole } from 'lucide-vue-next'
+import { Mail, MessageSquare, MoreHorizontal, Pencil, Trash2, RotateCcw, ArrowRight, CircleCheck, CircleDot, UserPlus, UserMinus, Tag, Paperclip, Plus, Type, AlignLeft, Signal, CalendarDays, ListTree, LockKeyhole, Hourglass } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board, BoardGithub, TaskActivity, TaskComment } from '~/types'
 import type { MenuItem } from '~/components/ui/Menu.vue'
@@ -53,6 +53,8 @@ function describe(a: TaskActivity): { icon: any; text: string } {
     case 'update_title': return { icon: Type, text: t('history.renamed', { title: nv.title ?? '' }) }
     case 'update_description': return { icon: AlignLeft, text: t('history.description') }
     case 'set_parent': return { icon: ListTree, text: nv.title ? t('history.parentSet', { title: nv.title }) : t('history.parentRemoved') }
+    case 'add_blocker': return { icon: Hourglass, text: t('taskLinks.added', { title: nv.title ?? '' }) }
+    case 'remove_blocker': return { icon: Hourglass, text: t('taskLinks.removed', { title: ov.title ?? '' }) }
     case 'update_priority': return { icon: Signal, text: t('history.priority', { p: t(`priority.${nv.priority ?? 0}`) }) }
     case 'update_due_date': return { icon: CalendarDays, text: nv.due_date ? t('history.due', { date: formatDateTime(nv.due_date) }) : t('history.dueRemoved') }
     default: return { icon: CircleDot, text: t('history.updated') }

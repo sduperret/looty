@@ -597,7 +597,7 @@ async fn check_repo(state: &AppState, user: Uuid, repo: &str, label: Option<&str
     Ok(Repo { id, name: name.into(), private: v["private"] != false, label })
 }
 
-async fn attach(conn: &mut PgConnection, board: Uuid, user: Uuid, repo: &Repo, open: Uuid, done: Uuid) -> ApiResult<Value> {
+async fn attach(conn: &mut PgConnection, board: Uuid, user: Uuid, repo: &Repo, open: Uuid, done: Uuid) -> ApiResult<(Value, Vec<String>)> {
     let n = sqlx::query(
         "INSERT INTO github_boards (board_id, repo_id, repo, private, label, open_column_id, linked_by) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
     )
@@ -614,8 +614,9 @@ async fn attach(conn: &mut PgConnection, board: Uuid, user: Uuid, repo: &Repo, o
     if n == 0 {
         return Err(ApiError::Conflict("github_already_linked".into()));
     }
+    // Un dépôt relié suppose l'extension active : les deux changent ensemble.
     let auto = json!({ "on_complete_move_to": done.to_string(), "auto_validate_on_move": true });
-    Ok(sqlx::query_scalar("UPDATE boards SET automations = automations || $2, updated_at = NOW() WHERE id = $1 RETURNING automations").bind(board).bind(auto).fetch_one(conn).await?)
+    Ok(sqlx::query_as("UPDATE boards SET automations = automations || $2, extensions = array_append(array_remove(extensions, 'github'), 'github'), updated_at = NOW() WHERE id = $1 RETURNING automations, extensions").bind(board).bind(auto).fetch_one(conn).await?)
 }
 
 async fn link(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>, Json(p): Json<LinkReq>) -> ApiResult<Json<Vec<BoardLink>>> {
@@ -641,9 +642,9 @@ async fn link(State(state): State<AppState>, user: AuthUser, Path(board): Path<U
     }
     let repo = check_repo(&state, user.id, &p.repo, p.label.as_deref()).await?;
     let mut tx = pool.begin().await?;
-    let automations = attach(&mut tx, board, user.id, &repo, p.open_column_id, done).await?;
+    let (automations, extensions) = attach(&mut tx, board, user.id, &repo, p.open_column_id, done).await?;
     tx.commit().await?;
-    state.emit(ws, json!({ "type": "BOARD_UPDATED", "board": { "id": board, "name": name, "automations": automations } })).await;
+    state.emit(ws, json!({ "type": "BOARD_UPDATED", "board": { "id": board, "name": name, "automations": automations, "extensions": extensions } })).await;
     announce(&state, ws, board).await;
     spawn_sync(state.clone(), board, repo.id);
     Ok(Json(board_links(pool, board).await?))
@@ -662,7 +663,7 @@ pub async fn create_board(State(state): State<AppState>, user: AuthUser, Path(ws
     let tpl = crate::templates::github_board(crate::templates::is_french(&state.pool, user.id).await);
     let mut tx = state.pool.begin().await?;
     let mut board: crate::board::Board =
-        sqlx::query_as("INSERT INTO boards (workspace_id, name, created_by) VALUES ($1, $2, $3) RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to")
+        sqlx::query_as("INSERT INTO boards (workspace_id, name, created_by) VALUES ($1, $2, $3) RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to, extensions")
             .bind(ws)
             .bind(name)
             .bind(user.id)
@@ -670,7 +671,7 @@ pub async fn create_board(State(state): State<AppState>, user: AuthUser, Path(ws
             .await?;
     let done = crate::templates::apply_board(&mut tx, board.id, &tpl).await?.ok_or(ApiError::NotFound)?;
     let open: Uuid = sqlx::query_scalar("SELECT id FROM board_columns WHERE board_id = $1 ORDER BY position LIMIT 1").bind(board.id).fetch_one(&mut *tx).await?;
-    board.automations = attach(&mut tx, board.id, user.id, &repo, open, done).await?;
+    (board.automations, board.extensions) = attach(&mut tx, board.id, user.id, &repo, open, done).await?;
     tx.commit().await?;
     state.emit(ws, json!({ "type": "BOARD_CREATED", "board": &board })).await;
     spawn_sync(state.clone(), board.id, repo.id);

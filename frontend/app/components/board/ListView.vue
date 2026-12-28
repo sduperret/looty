@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, CircleDot, Plus, ListTree, Repeat } from 'lucide-vue-next'
+import { ChevronRight, CircleDot, Hourglass, Plus, ListTree, Repeat } from 'lucide-vue-next'
 import type { Board, Task } from '~/types'
 import { columnProgress, allTasks } from '~/composables/useBoard'
 import { useWorkspace } from '~/composables/useWorkspace'
@@ -7,6 +7,7 @@ import { useI18n } from '~/composables/useI18n'
 import { useAuth } from '~/composables/useAuth'
 import { doneFor } from '~/utils/taskState'
 import { childrenOf } from '~/utils/taskTree'
+import { indexTasks, openBlockers } from '~/utils/taskLinks'
 
 const props = defineProps<{ board: Board; fullBoard: Board; canWrite: boolean; canValidate?: boolean; focusedId?: string | null }>()
 const emit = defineEmits<{
@@ -25,6 +26,8 @@ const adding = ref<string | null>(null)
 
 const children = computed(() => childrenOf(allTasks(props.fullBoard)))
 const parents = computed(() => new Map(allTasks(props.fullBoard).map((x) => [x.id, x.title])))
+const byId = computed(() => indexTasks(allTasks(props.fullBoard)))
+const waits = (tk: Task) => openBlockers(tk, byId.value, props.fullBoard.id).map((b) => b.title).join(', ')
 const subCount = (id: string) => {
   const list = children.value.get(id)
   return list ? `${list.filter((x) => doneFor(x, user.value?.id)).length}/${list.length}` : ''
@@ -71,6 +74,7 @@ function dueTone(tk: Task) {
           <span class="lv-title truncate">{{ tk.title }}<span v-if="tk.parent_id && parents.get(tk.parent_id)" class="lv-parent"> · {{ parents.get(tk.parent_id) }}</span></span>
           <button v-if="children.get(tk.id)" type="button" class="lv-sub" :aria-expanded="!!unfolded[tk.id]" :aria-label="$t('task.showSubtasksOf', { count: subCount(tk.id) })" @click.stop="unfolded[tk.id] = !unfolded[tk.id]"><ListTree :size="12" aria-hidden="true" />{{ subCount(tk.id) }}<ChevronRight :size="12" class="lv-sub-chev" aria-hidden="true" /></button>
           <span v-if="tk.github" class="lv-issue" :title="`${tk.github.repo}#${tk.github.number}`"><CircleDot :size="12" aria-hidden="true" /><span v-if="manyRepos" class="truncate">{{ tk.github.repo.split('/').pop() }}</span>#{{ tk.github.number }}</span>
+          <span v-if="waits(tk)" class="lv-blocked" :title="$t('taskLinks.waitsFor', { titles: waits(tk) })"><Hourglass :size="12" aria-hidden="true" />{{ $t('taskLinks.blocked') }}</span>
           <span class="lv-labels">
             <span v-for="l in tk.labels.slice(0, 3)" :key="l.id" class="lv-label" :style="{ '--label': l.color }"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>
           </span>
@@ -89,6 +93,7 @@ function dueTone(tk: Task) {
 </template>
 
 <style scoped>
+.lv-blocked { display: inline-flex; align-items: center; gap: 4px; flex: none; color: color-mix(in srgb, var(--orange) 60%, var(--text)); font-size: var(--fs-sm); }
 .list-view { flex: 1; overflow-y: auto; padding: 4px 20px 48px; }
 .lv-group + .lv-group { margin-top: 2px; }
 .lv-head {

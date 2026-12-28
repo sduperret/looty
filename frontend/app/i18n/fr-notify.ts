@@ -6,7 +6,7 @@ export default {
     push_invalid_endpoint: 'Le service push de ce navigateur n’est pas autorisé', push_invalid_keys: 'Abonnement push invalide', push_too_many: 'Trop d’appareils (20 max.)',
     invalid_event: 'Type de notification inconnu', invalid_value: 'Valeur invalide',
   },
-  inbox: { kinds: { due_soon: 'Échéance proche : {title}', completed: '{name} a terminé {title}' } },
+  inbox: { kinds: { due_soon: 'Échéance proche : {title}', completed: '{name} a terminé {title}', unblocked: '{title} n’est plus bloquée' } },
   settings: {
     nav: { notifications: 'Notifications', email: 'E-mail' },
     notify: {
@@ -20,11 +20,11 @@ export default {
       events: 'Ce que vous recevez', eventsHint: 'Choisissez un canal pour chaque type d’événement.', email: 'E-mail', push: 'Push',
       ev: {
         task_assigned: 'Assignation à une tâche', task_mention: 'Mention dans une tâche', doc_mention: 'Mention dans un document',
-        task_comment: 'Commentaires sur mes tâches', task_due: 'Rappels d’échéance', task_completed: 'Mes tâches terminées par quelqu’un d’autre',
+        task_comment: 'Commentaires sur mes tâches', task_due: 'Rappels d’échéance', task_completed: 'Mes tâches terminées par quelqu’un d’autre', task_unblocked: 'Mes tâches débloquées',
       },
       evHint: {
         task_assigned: 'Quelqu’un vous assigne une tâche.', task_mention: 'Quelqu’un vous @mentionne dans un commentaire de tâche.', doc_mention: 'Quelqu’un vous @mentionne dans une page du wiki.',
-        task_comment: 'Nouveaux commentaires sur les tâches qui vous sont assignées.', task_due: 'Tâches assignées arrivant à échéance dans les 24 heures.', task_completed: 'Quelqu’un termine une tâche qui vous est assignée.',
+        task_comment: 'Nouveaux commentaires sur les tâches qui vous sont assignées.', task_due: 'Tâches assignées arrivant à échéance dans les 24 heures.', task_completed: 'Quelqu’un termine une tâche qui vous est assignée.', task_unblocked: 'La dernière tâche qui bloquait l’une des vôtres est terminée.',
       },
       noDeviceNote: 'Le push n’est envoyé qu’aux appareils où vous l’avez activé.',
       emailDelayNote: 'Les e-mails partent quelques minutes plus tard, et ne sont pas envoyés si vous avez déjà lu la notification dans Looty.',

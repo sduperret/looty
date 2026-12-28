@@ -83,8 +83,8 @@ function copyMailAddress() {
   if (!myIntake.value?.enabled || myIntake.value.emails.some((e) => e.verified)) return toast.success(t('mailIntake.addressCopied'))
   toast(t('mailIntake.copiedNotKnown'), { duration: 10_000, action: { label: t('mailIntake.confirmMine'), run: () => navigateTo(links.settings(wsId.value, 'security')) } })
 }
-const settingsTab = ref(settingsOpen.value ? 'github' as const : undefined)
-function openSettings(tab?: 'github') {
+const settingsTab = ref(settingsOpen.value ? 'extensions' as const : undefined)
+function openSettings(tab?: 'extensions') {
   settingsTab.value = tab
   settingsOpen.value = true
 }
@@ -308,7 +308,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
     </UiEmpty>
     <template v-else>
       <BoardToolbar ref="toolbar" :board="board" :filters="filters" :total="totalCount" :shown="order.length" />
-      <BoardGithubAlert v-if="board.github" :links="board.github" :can-fix="canManage && isAdmin" @settings="openSettings('github')" />
+      <BoardGithubAlert v-if="board.github" :links="board.github" :can-fix="canManage && isAdmin" @settings="openSettings('extensions')" />
       <BoardGithubInvite v-if="board.github && canValidate" />
       <div ref="root" class="board-area">
         <BoardKanban

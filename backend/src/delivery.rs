@@ -28,6 +28,8 @@ pub const EVENTS: &[(&str, bool, bool)] = &[
     ("task_comment", false, true),
     ("task_due", true, true),
     ("task_completed", false, false),
+    // La dernière tâche qui bloquait une des miennes est terminée (ADR 0030).
+    ("task_unblocked", false, true),
     ("mail_received", false, true),
     ("moodle_received", false, true),
     // Mails envoyés à l'adresse de l'instance, à confirmer avant d'en faire des tâches (ADR 0029).
@@ -50,6 +52,7 @@ pub fn event_of(kind: &str, target: &str) -> &'static str {
         "mention" => "doc_mention",
         "due_soon" => "task_due",
         "completed" => "task_completed",
+        "unblocked" => "task_unblocked",
         "mail" => "mail_received",
         "moodle" => "moodle_received",
         "mail_confirm" => "mail_confirm",
@@ -440,6 +443,8 @@ async fn message(state: &AppState, p: &Pending) -> Rendered {
         ("app_update", true) => format!("{title} est disponible"),
         ("task_completed", false) => format!("{actor} completed {}", q(&title)),
         ("task_completed", true) => format!("{actor} a terminé {}", q(&title)),
+        ("task_unblocked", false) => format!("{} is no longer blocked", q(&title)),
+        ("task_unblocked", true) => format!("{} n’est plus bloquée", q(&title)),
         (_, false) => format!("New activity from {actor}"),
         (_, true) => format!("Nouvelle activité de {actor}"),
     };

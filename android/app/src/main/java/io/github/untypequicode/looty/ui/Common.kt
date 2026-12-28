@@ -283,6 +283,7 @@ fun notificationText(n: Notification): String {
         "comment" -> stringResource(R.string.n_comment, who)
         "due_soon" -> stringResource(R.string.n_due_soon)
         "completed" -> stringResource(R.string.n_completed, who)
+        "unblocked" -> stringResource(R.string.n_unblocked)
         "mail" -> stringResource(R.string.n_mail)
         "mail_confirm" -> stringResource(R.string.n_mail_confirm)
         "announcement" -> stringResource(R.string.n_announcement, who)

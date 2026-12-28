@@ -1652,3 +1652,51 @@ async fn an_unreadable_issue_does_not_hold_back_the_others(pool: PgPool) {
     sync_board(&w.state, w.board).await.unwrap();
     assert_eq!((asked(), read().await), (vec![30], 30));
 }
+
+#[sqlx::test]
+async fn the_github_extension_follows_the_linked_repositories(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
+    let list = format!("/api/boards/{}/extensions", w.board);
+    let github = format!("{list}/github");
+    let on = |v: &Value, key: &str| v.as_array().unwrap().iter().find(|e| e["key"] == key).unwrap()["active"].clone();
+    let (_, v) = w.api(w.ana, "GET", &list, Value::Null).await;
+    assert_eq!(v, json!([{ "key": "github", "active": true }, { "key": "email", "active": false, "blocked": "not_configured" }]), "linking turned it on");
+
+    // Gérer les tableaux ne suffit pas pour GitHub.
+    let (_, v) = w.api(w.ben, "GET", &list, Value::Null).await;
+    assert_eq!(v[0], json!({ "key": "github", "active": true, "blocked": "admins_only" }));
+    assert_eq!(w.api(w.ben, "PUT", &github, json!({ "active": false })).await.0, 403);
+
+    let task = w.task(1).await;
+    let (_, v) = w.api(w.ana, "PUT", &github, json!({ "active": false })).await;
+    assert_eq!(on(&v, "github"), false);
+    let (_, full) = w.api(w.ana, "GET", &format!("/api/boards/{}", w.board), Value::Null).await;
+    assert!(full.get("github").is_none() && full["extensions"] == json!([]), "repositories are unlinked: {full}");
+    assert_eq!(w.row(task).await.0, "First", "the task stays");
+
+    let (_, v) = w.api(w.ana, "PUT", &github, json!({ "active": true })).await;
+    assert_eq!(on(&v, "github"), true);
+    assert_eq!(w.api(w.ana, "PUT", &format!("{list}/email"), json!({ "active": true })).await, (400, json!({ "error": "extension_unavailable" })));
+    assert_eq!(w.api(w.ana, "PUT", &format!("{list}/other"), json!({ "active": true })).await.0, 404);
+
+    // Un client qui remplace les automatisations ne touche pas aux extensions.
+    w.api(w.ana, "PUT", &format!("/api/boards/{}", w.board), json!({ "automations": {} })).await;
+    let (_, v) = w.api(w.ana, "GET", &list, Value::Null).await;
+    assert_eq!(on(&v, "github"), true);
+
+    sqlx::query("UPDATE boards SET private_to = $2 WHERE id = $1").bind(w.board).bind(w.ana).execute(&w.pool).await.unwrap();
+    let (_, v) = w.api(w.ana, "GET", &list, Value::Null).await;
+    assert_eq!(v.as_array().unwrap().len(), 1, "no GitHub on a personal board: {v}");
+}
+
+#[sqlx::test]
+async fn a_template_keeps_extensions_except_github(pool: PgPool) {
+    let w = W::linked(pool, vec![]).await;
+    sqlx::query("UPDATE boards SET extensions = '{github,email}' WHERE id = $1").bind(w.board).execute(&w.pool).await.unwrap();
+    let ws: Uuid = sqlx::query_scalar("SELECT workspace_id FROM boards WHERE id = $1").bind(w.board).fetch_one(&w.pool).await.unwrap();
+    let (_, tpl) = w.api(w.ana, "POST", &format!("/api/workspaces/{ws}/templates"), json!({ "kind": "board", "source_id": w.board })).await;
+    let (_, made) = w.api(w.ana, "POST", &format!("/api/workspaces/{ws}/boards"), json!({ "name": "Copy", "template_id": tpl["id"] })).await;
+    assert_eq!(made["extensions"], json!(["email"]));
+    let (_, full) = w.api(w.ana, "GET", &format!("/api/boards/{}", made["id"].as_str().unwrap()), Value::Null).await;
+    assert_eq!(full["extensions"], json!(["email"]));
+}

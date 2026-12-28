@@ -111,7 +111,7 @@ impl Bench {
     }
 
     async fn new_board(&self, name: &str) -> Uuid {
-        let id: Uuid = sqlx::query_scalar("INSERT INTO boards (workspace_id, name) VALUES ($1, $2) RETURNING id").bind(self.ws).bind(name).fetch_one(self.pool()).await.unwrap();
+        let id: Uuid = sqlx::query_scalar("INSERT INTO boards (workspace_id, name, extensions) VALUES ($1, $2, '{email}') RETURNING id").bind(self.ws).bind(name).fetch_one(self.pool()).await.unwrap();
         for (i, c) in ["Idées", "À faire"].iter().enumerate() {
             sqlx::query("INSERT INTO board_columns (board_id, name, position) VALUES ($1, $2, $3)").bind(id).bind(c).bind(i as i32 + 1).execute(self.pool()).await.unwrap();
         }
@@ -432,4 +432,30 @@ async fn another_mailbox_needs_the_notification_account(pool: PgPool) {
     assert!(matches!(refused, Err(ApiError::BadRequest(ref e)) if e == "smtp_not_configured"));
     let c = config(&pool).await.unwrap().unwrap();
     assert!(c.active && c.address == "looty@example.com", "la boîte en service ne change pas");
+}
+
+#[sqlx::test]
+async fn an_inactive_board_address_leads_to_the_default_board(pool: PgPool) {
+    let b = Bench::new(&pool).await;
+    let get = || async { board_mail(State(b.state.clone()), b.ana.clone(), Path(b.board)).await.unwrap().0 };
+    let extensions = |list: &'static str| sqlx::query("UPDATE boards SET extensions = $2::text[] WHERE id = $1").bind(b.board).bind(list).execute(&pool);
+    let address = get().await["address"].clone();
+    // Non signé : le message attend, pendant que l'extension est désactivée.
+    assert_eq!(b.receive(&mail("ana@asso.fr", "looty+site@example.com", "wait")).await, Outcome::Pending);
+    extensions("{}").await.unwrap();
+    assert_eq!(get().await, json!({ "enabled": false }));
+    let column = set_board_mail(State(b.state.clone()), b.member("chef@asso.fr", Some("owner")).await, Path(b.board), Json(BoardMailReq { column_id: None })).await;
+    assert!(matches!(column, Err(ApiError::BadRequest(e)) if e == "extension_off"));
+
+    let task = b.created(&b.signed(&mail("ana@asso.fr", "looty+site@example.com", "1"))).await;
+    assert_eq!(b.place(task).await.2, "À trier", "like an unknown address");
+    let raw = mail("ana@asso.fr", "looty+site@example.com", "wait");
+    let msg = MessageParser::default().parse(raw.as_bytes()).unwrap();
+    let late = create_task(&b.state, &b.ana, &msg, "sha", Some(b.board)).await.unwrap();
+    assert_eq!(b.place(late).await.2, "À trier");
+
+    extensions("{email}").await.unwrap();
+    assert_eq!(get().await["address"], address, "the address comes back unchanged");
+    let task = b.created(&b.signed(&mail("ana@asso.fr", "looty+site@example.com", "2"))).await;
+    assert_eq!(b.place(task).await.2, "Site web");
 }

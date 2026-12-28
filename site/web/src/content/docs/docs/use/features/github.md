@@ -30,7 +30,7 @@ For an app created before Looty sent people back after installation, add `https:
 ## Create or link a board (workspace administrator)
 
 - **New board**: choose *GitHub repository* among the templates. The board is named after the repository, with the columns *To triage, To do, In progress, In review, Done*.
-- **Existing board**: *Board settings > GitHub*, then choose the column for open issues and the one for closed issues.
+- **Existing board**: in *Board settings > Extensions*, turn on **GitHub**, then choose the column for open issues and the one for closed issues.
 
 You need write access to the repository on GitHub. An optional label limits the import to the issues that carry it. If the repository is private, everyone who can see the board will see its issues.
 
@@ -38,15 +38,15 @@ A repository is missing from the list? The app is not installed on it. A fork ha
 
 ### Several repositories on one board
 
-In *Board settings > GitHub*, choose *Add a repository*. Each repository has its own label filter and its own column for open issues; the column for closed issues is shared. Cards then show the repository's name before the issue number, and Looty asks which repository to use when you create an issue. A label with the same name in two repositories appears once on the board.
+In *Board settings > Extensions*, under GitHub, choose *Add a repository*. Each repository has its own label filter and its own column for open issues; the column for closed issues is shared. Cards then show the repository's name before the issue number, and Looty asks which repository to use when you create an issue. A label with the same name in two repositories appears once on the board.
 
-Unlinking a repository keeps its tasks, as ordinary ones, and does not affect the others.
+Unlinking a repository keeps its tasks, as ordinary ones, and does not affect the others. Turning the GitHub extension off unlinks them all.
 
 ## Create an issue from a task
 
 Adding a task to a linked board sends nothing to GitHub. To publish one, open it and choose *Create the issue*, or turn on *Issue in …* when you create the task, also when adding it from a column. You need the right to edit boards and a connected GitHub account.
 
-If most tasks of the board should become issues, a workspace administrator can choose a repository in the board settings, *GitHub* tab, *New tasks*. The issue is then ticked in advance for people whose GitHub account is connected, and each of them can untick it. It never is for a personal or repeated task, nor in the column of closed issues. With the issue ticked, only <kbd>Enter</kbd> creates the task: leaving the field publishes nothing. When you paste several lines, Looty asks before creating several issues.
+If most tasks of the board should become issues, a workspace administrator can choose a repository in the board settings, *Extensions* tab, under GitHub: *New tasks*. The issue is then ticked in advance for people whose GitHub account is connected, and each of them can untick it. It never is for a personal or repeated task, nor in the column of closed issues. With the issue ticked, only <kbd>Enter</kbd> creates the task: leaving the field publishes nothing. When you paste several lines, Looty asks before creating several issues.
 
 The issue gets the title, the description, the repository's labels and the people assigned. Images and comments stay in Looty. The description is then edited on GitHub. If the repository is public, anyone can read the issue and see the GitHub accounts of the people assigned.
 

@@ -51,6 +51,7 @@ import io.github.untypequicode.looty.api.Label
 import io.github.untypequicode.looty.api.Task
 import io.github.untypequicode.looty.api.doneFor
 import io.github.untypequicode.looty.api.TaskActivity
+import io.github.untypequicode.looty.api.TaskRef
 import io.github.untypequicode.looty.readSharedFile
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -246,6 +247,8 @@ fun TaskScreen(state: AppState, taskId: String, onBack: () -> Unit, onTask: (Str
                     task.labels.forEach { l -> LabelPill(l) }
                 }
             }
+            if (task.blocked_by.isNotEmpty()) PropRow(Icons.Outlined.HourglassEmpty, stringResource(R.string.task_blocked_by)) { TaskLinks(task.blocked_by, onTask) }
+            if (task.blocks.isNotEmpty()) PropRow(Icons.Outlined.Block, stringResource(R.string.task_blocks)) { TaskLinks(task.blocks, onTask) }
             // Mots-clés (recherche)
             PropRow(Icons.Outlined.Tag, stringResource(R.string.keywords)) { KeywordsRow(state, "task", task.id) }
             if (task.private_to != null) PropRow(Icons.Outlined.Lock, stringResource(R.string.personal_badge)) {
@@ -338,6 +341,23 @@ private fun PropRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label
         Spacer(Modifier.width(12.dp))
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(112.dp))
         Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+/** Tâches liées par une dépendance, parfois dans un autre tableau. */
+@Composable
+private fun TaskLinks(links: List<TaskRef>, onTask: (String) -> Unit) {
+    Column {
+        links.forEach { l ->
+            Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { onTask(l.id) }.heightIn(min = 48.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (l.is_completed) Icons.Filled.CheckCircle else Icons.Outlined.Circle, if (l.is_completed) stringResource(R.string.task_link_done) else null, Modifier.size(18.dp),
+                    tint = if (l.is_completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                Spacer(Modifier.width(8.dp))
+                Text(l.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, textDecoration = if (l.is_completed) TextDecoration.LineThrough else null,
+                    color = if (l.is_completed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+            }
+        }
     }
 }
 
@@ -645,6 +665,7 @@ private fun activityIcon(type: String) = when (type) {
     "add_assignee", "remove_assignee" -> Icons.Outlined.Person
     "add_label", "remove_label" -> Icons.Outlined.Label
     "upload_attachment" -> Icons.Outlined.AttachFile
+    "add_blocker", "remove_blocker" -> Icons.Outlined.HourglassEmpty
     "update_title" -> Icons.Outlined.Title
     "update_description" -> Icons.Outlined.Notes
     "update_priority" -> Icons.Outlined.Flag
@@ -669,6 +690,8 @@ private fun describe(a: TaskActivity, state: AppState, board: BoardFull): String
         "add_label" -> stringResource(R.string.history_label_added, label(nv.str("label_id")))
         "remove_label" -> stringResource(R.string.history_label_removed, label(ov.str("label_id")))
         "upload_attachment" -> stringResource(R.string.history_attached, nv.str("filename").orEmpty())
+        "add_blocker" -> stringResource(R.string.history_blocker_added, nv.str("title").orEmpty())
+        "remove_blocker" -> stringResource(R.string.history_blocker_removed, ov.str("title").orEmpty())
         "update_title" -> stringResource(R.string.history_renamed, nv.str("title").orEmpty())
         "update_description" -> stringResource(R.string.history_description)
         "update_priority" -> stringResource(R.string.history_priority, stringResource(PRIORITIES[(nv?.get("priority")?.let { runCatching { it.jsonPrimitive.intOrNull }.getOrNull() } ?: 0).coerceIn(0, 4)]))

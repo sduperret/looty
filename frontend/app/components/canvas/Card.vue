@@ -6,6 +6,9 @@ import type { Board, Page, Task } from '~/types'
 import type { EventDetail } from '~/composables/useCalendar'
 import type { ProjectDetail } from '~/composables/useProjects'
 import { api } from '~/composables/api'
+import { useAuth } from '~/composables/useAuth'
+import { confirmBlockedTask } from '~/composables/useBoard'
+import { doneFor } from '~/utils/taskState'
 import { useI18n } from '~/composables/useI18n'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { boardKey, taskKey, upsertTaskInBoards } from '~/composables/useRealtime'
@@ -22,6 +25,7 @@ const props = defineProps<{ url: string; editable?: boolean }>()
 const { t, formatDate, relativeTime } = useI18n()
 const { member, boards } = useWorkspace()
 const qc = useQueryClient()
+const { user } = useAuth()
 const ref_ = computed(() => parseLootyLink(props.url))
 const kind = computed(() => ref_.value?.kind)
 const id = computed(() => ref_.value?.id ?? '')
@@ -85,6 +89,7 @@ const overdue = computed(() => {
 async function toggleTask() {
   const tk = task.data.value?.task
   if (!tk || !props.editable) return
+  if (!doneFor(tk, user.value?.id) && !(await confirmBlockedTask(tk.id))) return
   const r = await api<Task>(`/api/boards/tasks/${tk.id}/toggle_validation`, { method: 'PUT' })
   upsertTaskInBoards(qc, r)
   qc.setQueryData(taskKey(tk.id), (old: any) => (old ? { ...old, task: r } : old))

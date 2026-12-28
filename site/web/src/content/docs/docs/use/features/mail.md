@@ -16,7 +16,7 @@ Open a message and press **Create a task**. The usual form opens with the subjec
 
 If your administrator has set up Looty's mailbox, you can also send or forward an email to it, from any mail app:
 
-- **To a board**: open the board's menu and choose **Copy email address**. It looks like `looty+site@example.com` and never changes, even if the board is renamed.
+- **To a board**: a person who manages boards first turns on **Tasks by email** in *Board settings > Extensions*. Then open the board's menu and choose **Copy email address**. It looks like `looty+site@example.com` and never changes, even if the board is renamed.
 - **To Looty's plain address**: the task goes to your default board, at first "To sort" in your personal space. You can change it in **Settings → Security & access**.
 
 To find the plain address again, open **Tasks by email** in the Mail page. Save the ones you use often in your contacts.

@@ -197,6 +197,8 @@ import kotlinx.serialization.json.JsonObject
         return Regex(".*#\\d+").matches(q) && "$repo#$number".lowercase().endsWith(q)
     }
 }
+/** L'autre bout d'une dépendance, parfois dans un autre tableau. */
+@Serializable data class TaskRef(val id: String, val title: String = "", val is_completed: Boolean = false, val board_id: String = "")
 @Serializable data class Task(
     val id: String,
     val column_id: String,
@@ -224,7 +226,11 @@ import kotlinx.serialization.json.JsonObject
     val groups: List<String> = emptyList(),
     /** Issue GitHub suivie par la tâche. */
     val github: TaskIssue? = null,
+    /** Tâches à terminer d'abord (un avertissement, jamais un verrou). */
+    val blocked_by: List<TaskRef> = emptyList(),
+    val blocks: List<TaskRef> = emptyList(),
 ) {
+    val isBlocked: Boolean get() = !is_completed && blocked_by.any { !it.is_completed }
     /** Une issue garde sa carte, même rangée sous une autre tâche. */
     val hasOwnCard: Boolean get() = parent_id == null || github != null
 }
