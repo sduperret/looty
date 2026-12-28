@@ -51,7 +51,7 @@ object Notifier {
                 "task_comment", "comment" -> COMMENT
                 "task_due", "due_soon" -> DUE
                 "task_completed", "completed" -> COMPLETED
-                "mail_received", "mail" -> MAIL
+                "mail_received", "mail", "mail_confirm" -> MAIL
                 "moodle_received", "moodle" -> MOODLE
                 "event_tag" -> EVENTS
                 "update", "app_update" -> UPDATES

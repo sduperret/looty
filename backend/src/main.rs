@@ -31,6 +31,8 @@ mod flag;
 mod github;
 mod github_sync;
 mod mail;
+mod mail_intake;
+mod mail_task;
 mod mailbox;
 mod mailclient;
 mod mcp;
@@ -171,6 +173,7 @@ async fn main() {
         delivery::start_worker(state.clone());
         calendar::start_sync_loop(state.clone());
         mailbox::start_poll_loop(state.clone());
+        mail_intake::start_poll_loop(state.clone());
         moodle::start_poll_loop(state.clone());
         trash::start_purge_loop(state.clone());
         drive::start_purge_loop(state.clone());
@@ -248,6 +251,7 @@ fn app(state: state::AppState) -> Router {
         .nest("/workspaces/{workspace_id}/portals", portals::workspace_routes())
         .nest("/share", share::routes())
         .nest("/admin/mail", mail::admin_routes())
+        .nest("/admin/mail-intake", mail_intake::admin_routes())
         .nest("/admin/storage", storage::routes())
         .nest("/admin/insights", analytics::admin_routes())
         .nest("/admin/backups", backup::routes())
@@ -271,7 +275,9 @@ fn app(state: state::AppState) -> Router {
         .nest("/workspaces/{workspace_id}/canvases", page::canvas_routes())
         .nest("/workspaces/{workspace_id}/calendars", calendar::workspace_routes())
         .nest("/calendars", calendar::routes())
-        .nest("/mail", mailbox::routes().merge(mailclient::routes()))
+        .nest("/mail", mailbox::routes().merge(mailclient::routes()).merge(mail_task::routes()))
+        .nest("/mail/intake", mail_intake::routes())
+        .nest("/boards/{board_id}/mail", mail_intake::board_routes())
         .nest("/workspaces/{workspace_id}/trash", trash::workspace_routes())
         .nest("/workspaces/{workspace_id}/events", events::workspace_routes())
         .nest("/workspaces/{workspace_id}/activity", activity::workspace_routes())

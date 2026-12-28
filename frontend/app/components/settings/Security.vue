@@ -74,6 +74,7 @@ function copy() { navigator.clipboard.writeText(created.value!); toast.success(t
   </SettingsSection>
 
   <SettingsGithubAccount />
+  <SettingsMailIntake />
 
   <SettingsSection :title="t('settings.security.tokens')" :description="t('settings.security.tokensHint')">
     <template #actions><UiButton size="sm" :icon="Plus" @click="createOpen = true">{{ t('settings.security.newToken') }}</UiButton></template>

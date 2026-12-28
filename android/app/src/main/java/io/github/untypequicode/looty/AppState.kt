@@ -289,7 +289,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
         lastRefresh = System.currentTimeMillis()
         loadAppearance()
         prefetchDocs()
-        loadAccess(); loadMembers(); loadOverview(); loadTasks(); loadPages(); loadDocCommentCounts(); loadInbox(); loadUpcoming(); loadBoards(); loadMailAccounts(); loadAnnouncements()
+        loadAccess(); loadMembers(); loadOverview(); loadTasks(); loadPages(); loadDocCommentCounts(); loadInbox(); loadPendingMails(); loadUpcoming(); loadBoards(); loadMailAccounts(); loadAnnouncements()
     }
 
     /** Charge une liste : copie gardée affichée d'abord, puis réponse du serveur ; hors ligne, la copie reste. */
@@ -349,6 +349,13 @@ class AppState(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { runCatching { io.github.untypequicode.looty.widget.Widgets.updateAll(getApplication()) } }
     }
     fun loadPages() { val w = ws ?: return; load({ pages }, { pages = it }, "${w}/pages") { api.get<List<Page>>("/api/workspaces/$w/pages") } }
+    /** Mails à confirmer ; un serveur plus ancien ou hors ligne n'en a pas à montrer. */
+    var pendingMails by mutableStateOf<List<PendingMail>>(emptyList()); private set
+    fun loadPendingMails() { viewModelScope.launch { pendingMails = runCatching { api.get<List<PendingMail>>("/api/mail/intake/pending") }.getOrDefault(emptyList()) } }
+    suspend fun decideMails(ids: List<String>, create: Boolean): Result<DecideResult> = runCatching {
+        api.post<DecideResult>("/api/mail/intake/pending/decide", buildJsonObject { putJsonArray("ids") { ids.forEach { add(it) } }; put("create", create) })
+    }.also { loadPendingMails(); loadInbox(); if (create) { loadTasks(); loadOverview() } }
+
     fun loadInbox() { val w = ws ?: return; load({ inbox }, { inbox = it }, "${w}/inbox") { api.get<List<Notification>>("/api/notifications?workspace_id=$w") } }
     fun loadBoards() { val w = ws ?: return; fetchCached("${w}/boards", { l: List<BoardSummary> -> boards = l }) { api.get<List<BoardSummary>>("/api/workspaces/$w/boards") } }
     /** Événements d'aujourd'hui et de demain (calendriers de l'espace et personnels). */
@@ -422,9 +429,9 @@ class AppState(app: Application) : AndroidViewModel(app) {
         saveTasksCache()
     }
 
-    suspend fun createTask(boardId: String, title: String, due: LocalDate?, assignMe: Boolean, description: String? = null, personal: Boolean = false): Result<String> = runCatching {
+    suspend fun createTask(boardId: String, title: String, due: LocalDate?, assignMe: Boolean, description: String? = null, personal: Boolean = false, columnId: String? = null): Result<String> = runCatching {
         val board = boardColumns(boardId)
-        val col = board.columns.minByOrNull { it.position } ?: throw ApiException(0, "no_column")
+        val col = board.columns.firstOrNull { it.id == columnId } ?: board.columns.minByOrNull { it.position } ?: throw ApiException(0, "no_column")
         val id = java.util.UUID.randomUUID().toString()
         val dueIso = due?.atTime(12, 0)?.atZone(ZoneId.systemDefault())?.toInstant()?.toString()
         val body = buildJsonObject {
@@ -442,6 +449,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
         else { loadTasks(); loadOverview() }
         id
     }
+    suspend fun columnsOf(boardId: String): List<Column> = runCatching { boardColumns(boardId).columns.sortedBy { it.position } }.getOrDefault(emptyList())
     val lastBoard: String? get() = prefs.getString("lastBoard", null)
 
     /** Joint des fichiers (partage depuis une autre application) à une tâche. Renvoie le nombre d'échecs. */
@@ -1407,6 +1415,17 @@ class AppState(app: Application) : AndroidViewModel(app) {
         if (m != null) openMail = m.copy(folder = folder)
         return openMail?.takeIf { m != null }
     }
+
+    suspend fun mailTaskDraft(account: String, m: MailMessage): Result<MailTaskDraft> = runCatching {
+        api.get<MailTaskDraft>("/api/mail/accounts/$account/folder/task-draft?name=${java.net.URLEncoder.encode(m.folder, "UTF-8")}&uid=${m.uid}")
+    }
+
+    /** Copie les pièces jointes choisies sur la tâche ; faux si l'une d'elles manque. */
+    suspend fun copyMailFiles(account: String, m: MailMessage, taskId: String, indexes: Set<Int>): Boolean = runCatching {
+        api.post<LeftOut>("/api/mail/accounts/$account/folder/task-attachments", buildJsonObject {
+            put("name", m.folder); put("uid", m.uid); put("task_id", taskId); putJsonArray("indexes") { indexes.forEach { add(it) } }
+        }).left_out.isEmpty()
+    }.getOrDefault(false)
 
     /** Pièce jointe d'un message, enregistrée dans le cache de l'application pour l'ouvrir. */
     suspend fun mailAttachmentFile(m: MailMessage, a: MailAttachment): java.io.File? = runCatching {
