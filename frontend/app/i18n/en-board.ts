@@ -55,6 +55,13 @@ export default {
     priority: 'Priority', reopen: 'Reopen', requireAll: 'Everyone must validate', startDate: 'Start', status: 'Status', unassigned: 'Unassigned',
     fullForm: 'Full form', quickForm: 'Quick create',
   },
+  extensions: {
+    title: 'Extensions', intro: 'Turn on only what this board needs. An inactive extension shows nothing, and turning one off deletes no task.',
+    github: { name: 'GitHub', hint: 'Issues of a repository become tasks, and stay up to date on both sides.' },
+    email: { name: 'Tasks by email', hint: 'An email sent to the board’s address becomes a task.' },
+    not_configured: 'Not set up on this instance yet.', admins_only: 'Only for workspace administrators.',
+    turnOff: 'Turn off', githubOffTitle: 'Turn off GitHub?', githubOffMessage: 'The board will be unlinked from: {repos}. Tasks are kept and become ordinary tasks. Linking a repository again will import its open issues a second time.',
+  },
   taskLinks: {
     blockedBy: 'Blocked by', blocks: 'Blocks', blocked: 'Blocked', add: 'Add a task…', remove: 'Remove “{title}”', done: 'Completed',
     waitsFor: 'Waiting for: {titles}', datesConflict: 'Dates overlap', blockedFilter: 'Blocked', blockedFilterHint: 'Only the tasks waiting for another one.',

@@ -60,6 +60,9 @@ export interface BoardAutomation {
   auto_validate_on_move?: boolean
 }
 
+/** Module d'un tableau ; `blocked` : pourquoi il ne peut pas être activé. */
+export interface BoardExtension { key: 'github' | 'email'; active: boolean; blocked?: 'not_configured' | 'admins_only' }
+
 export interface BoardSummary {
   id: string
   workspace_id: string
@@ -67,6 +70,7 @@ export interface BoardSummary {
   /** Élément personnel : seule cette personne le voit (GLOSSARY). */
   private_to?: string | null
   automations?: BoardAutomation
+  extensions?: BoardExtension['key'][]
   created_at?: string
   updated_at?: string
 }

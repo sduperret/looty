@@ -4,12 +4,11 @@ import type { Board, Label } from '~/types'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { saveAsTemplate } from '~/composables/useTemplates'
 import { useBoardActions, LABEL_COLORS } from '~/composables/useBoard'
-import { useBoardMail } from '~/composables/useMailIntake'
 import { useI18n } from '~/composables/useI18n'
 import { toast } from '~/composables/useToast'
 
 const open = defineModel<boolean>('open', { default: false })
-const props = defineProps<{ board: Board; initialTab?: 'github' }>()
+const props = defineProps<{ board: Board; initialTab?: 'extensions' }>()
 const { t } = useI18n()
 const boardId = computed(() => props.board.id)
 const { isAdmin, workspace } = useWorkspace()
@@ -17,11 +16,7 @@ const { isAdmin, workspace } = useWorkspace()
 const canSaveTemplate = computed(() => isAdmin.value && !props.board.private_to && !workspace.data.value?.personal)
 const { saveAutomations, createLabel, updateLabel, deleteLabel } = useBoardActions(boardId)
 
-const canLinkGithub = computed(() => isAdmin.value && !props.board.private_to)
-
-const { data: mail } = useBoardMail(boardId)
-
-const tab = ref<'automations' | 'labels' | 'github' | 'mail'>(props.initialTab ?? 'automations')
+const tab = ref<'automations' | 'labels' | 'extensions'>(props.initialTab ?? 'automations')
 const doneColumn = ref<string>('')
 const autoValidate = ref(false)
 const applySub = ref(false)
@@ -61,7 +56,7 @@ const colorOpen = ref<Record<string, boolean>>({})
 
 <template>
   <UiDialog v-model:open="open" :title="t('board.settings')" :width="560">
-    <UiSegmented v-model="tab" size="md" :options="[{ value: 'automations', label: t('board.automations') }, { value: 'labels', label: t('task.labels') }, ...(mail?.enabled ? [{ value: 'mail' as const, label: t('mailIntake.tab') }] : []), ...(canLinkGithub ? [{ value: 'github' as const, label: t('github.title') }] : [])]" />
+    <UiSegmented v-model="tab" size="md" :options="[{ value: 'automations', label: t('board.automations') }, { value: 'labels', label: t('task.labels') }, { value: 'extensions', label: t('extensions.title') }]" />
 
     <div v-if="tab === 'automations'" class="pane">
       <div class="field">
@@ -94,9 +89,7 @@ const colorOpen = ref<Record<string, boolean>>({})
       </div>
     </div>
 
-    <BoardGithubLink v-else-if="tab === 'github'" :board="board" />
-
-    <BoardMailAddress v-else-if="tab === 'mail'" :board="board" />
+    <BoardExtensions v-else-if="tab === 'extensions'" :board="board" />
 
     <div v-else class="pane">
       <div class="lbl-list">
