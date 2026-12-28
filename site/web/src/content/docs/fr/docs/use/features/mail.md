@@ -16,7 +16,7 @@ Ouvrez un message et choisissez **Créer une tâche**. Le formulaire habituel s�
 
 Si votre administrateur a configuré la boîte de Looty, vous pouvez aussi lui envoyer ou lui transférer un mail, depuis n’importe quelle application :
 
-- **Vers un tableau** : dans le menu du tableau, choisissez **Copier l’adresse mail**. Elle ressemble à `looty+site@example.com` et ne change jamais, même si le tableau est renommé.
+- **Vers un tableau** : une personne qui gère les tableaux active d’abord **Tâches par mail** dans *Paramètres du tableau > Extensions*. Ensuite, dans le menu du tableau, choisissez **Copier l’adresse mail**. Elle ressemble à `looty+site@example.com` et ne change jamais, même si le tableau est renommé.
 - **Vers l’adresse simple de Looty** : la tâche va dans votre tableau par défaut, au départ « À trier » dans votre espace perso. Il se change dans **Réglages → Sécurité & accès**.
 
 Pour retrouver l’adresse simple, ouvrez **Tâches par mail** dans la page Mail. Enregistrez dans vos contacts celles qui vous servent souvent.

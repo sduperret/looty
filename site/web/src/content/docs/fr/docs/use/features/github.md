@@ -30,7 +30,7 @@ Pour une application créée avant que Looty ne ramène les personnes après l�
 ## Créer ou relier un tableau (administrateur de l’espace)
 
 - **Nouveau tableau** : choisissez *Dépôt GitHub* parmi les modèles. Le tableau prend le nom du dépôt, avec les colonnes *À trier, À faire, En cours, En revue, Terminé*.
-- **Tableau existant** : *Paramètres du tableau > GitHub*, puis choisissez la colonne des issues ouvertes et celle des issues fermées.
+- **Tableau existant** : dans *Paramètres du tableau > Extensions*, activez **GitHub**, puis choisissez la colonne des issues ouvertes et celle des issues fermées.
 
 Il faut pouvoir écrire dans le dépôt sur GitHub. Une étiquette facultative limite l’import aux issues qui la portent. Si le dépôt est privé, toutes les personnes qui voient le tableau verront ses issues.
 
@@ -38,15 +38,15 @@ Un dépôt manque dans la liste ? L’application n’y est pas installée. Un f
 
 ### Plusieurs dépôts sur un tableau
 
-Dans *Paramètres du tableau > GitHub*, choisissez *Ajouter un dépôt*. Chaque dépôt a son propre filtre par étiquette et sa propre colonne d’issues ouvertes ; la colonne des issues fermées est commune. Les cartes affichent alors le nom du dépôt devant le numéro de l’issue, et Looty demande quel dépôt utiliser quand vous créez une issue. Une étiquette de même nom dans deux dépôts n’apparaît qu’une fois.
+Dans *Paramètres du tableau > Extensions*, sous GitHub, choisissez *Ajouter un dépôt*. Chaque dépôt a son propre filtre par étiquette et sa propre colonne d’issues ouvertes ; la colonne des issues fermées est commune. Les cartes affichent alors le nom du dépôt devant le numéro de l’issue, et Looty demande quel dépôt utiliser quand vous créez une issue. Une étiquette de même nom dans deux dépôts n’apparaît qu’une fois.
 
-Délier un dépôt garde ses tâches, qui deviennent ordinaires, et ne touche pas aux autres.
+Délier un dépôt garde ses tâches, qui deviennent ordinaires, et ne touche pas aux autres. Désactiver l’extension GitHub les délie tous.
 
 ## Créer une issue depuis une tâche
 
 Ajouter une tâche à un tableau relié n’envoie rien sur GitHub. Pour en publier une, ouvrez-la et choisissez *Créer l’issue*, ou activez *Issue dans …* en créant la tâche, y compris depuis une colonne. Il faut pouvoir modifier les tableaux et avoir connecté son compte GitHub.
 
-Si la plupart des tâches du tableau doivent devenir des issues, un administrateur de l’espace peut choisir un dépôt dans les paramètres du tableau, onglet *GitHub*, *Nouvelles tâches*. L’issue est alors cochée d’avance pour les personnes dont le compte GitHub est connecté, et chacune peut la décocher. Elle ne l’est jamais pour une tâche personnelle ou répétée, ni dans la colonne des issues fermées. Quand l’issue est cochée, seule la touche <kbd>Entrée</kbd> crée la tâche : quitter le champ ne publie rien. Si vous collez plusieurs lignes, Looty demande confirmation avant de créer plusieurs issues.
+Si la plupart des tâches du tableau doivent devenir des issues, un administrateur de l’espace peut choisir un dépôt dans les paramètres du tableau, onglet *Extensions*, sous GitHub : *Nouvelles tâches*. L’issue est alors cochée d’avance pour les personnes dont le compte GitHub est connecté, et chacune peut la décocher. Elle ne l’est jamais pour une tâche personnelle ou répétée, ni dans la colonne des issues fermées. Quand l’issue est cochée, seule la touche <kbd>Entrée</kbd> crée la tâche : quitter le champ ne publie rien. Si vous collez plusieurs lignes, Looty demande confirmation avant de créer plusieurs issues.
 
 L’issue reçoit le titre, la description, les étiquettes du dépôt et les personnes assignées. Les images et les commentaires restent dans Looty. La description se modifie ensuite sur GitHub. Si le dépôt est public, tout le monde peut lire l’issue et voir le compte GitHub des personnes assignées.
 
