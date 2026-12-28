@@ -21,6 +21,8 @@ import {
   type MailAccount, type MailFolder, type FolderSummary, type MailAddress, type MailFilter, type FolderRole, type ComposeDraft,
 } from '~/composables/useMail'
 import { useMyIntake } from '~/composables/useMailIntake'
+import { attachmentPreviewMime } from '~/utils/mailAttachment'
+import type { PreviewItem } from '~/composables/useProjects'
 
 definePageMeta({ layout: 'workspace' })
 
@@ -406,11 +408,26 @@ async function createTask() {
 }
 function openWebmail(a: MailAccount | null) { if (a?.webmail_url) window.open(a.webmail_url, '_blank', 'noopener') }
 
+// --- Aperçu des pièces jointes ---
+type AttachmentItem = PreviewItem & { url: string }
+const previewItems = ref<AttachmentItem[]>([])
+const previewing = ref<AttachmentItem | null>(null)
+const attUrl = (index: number) => attachmentUrl(account.value!.id, message.value!.folder, message.value!.uid, index)
+function previewAttachment(index: number) {
+  previewItems.value = (message.value?.attachments ?? []).flatMap((a) => {
+    const mime = attachmentPreviewMime(a)
+    return mime ? [{ id: String(a.index), name: a.name, is_dir: false, mime, size: a.size, url: attUrl(a.index) }] : []
+  })
+  previewing.value = previewItems.value.find((i) => i.id === String(index)) ?? null
+}
+/** `inline` ne sert qu'aux images : le serveur sert tout le reste sans son type. */
+const previewHref = (i: AttachmentItem, inline: boolean) => (inline && i.mime?.startsWith('image/') ? `${i.url}&inline=1` : i.url)
+
 // --- Raccourcis clavier ---
 const searchInput = ref<{ focus: () => void } | null>(null)
 function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement
-  if (draft.value || e.ctrlKey || e.metaKey || e.altKey || el.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return
+  if (draft.value || previewing.value || e.ctrlKey || e.metaKey || e.altKey || el.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return
   const i = messages.value.findIndex((m) => m.uid === selected.value)
   const cur = current.value
   const actions: Record<string, () => void> = {
@@ -576,9 +593,15 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
               <time class="r-date">{{ fullDate(message?.date || current?.sent_at) }}</time>
             </div>
             <div v-if="message?.attachments.length || hasRemoteImages" class="r-extra">
-              <a v-for="a in message?.attachments" :key="a.index" class="r-att" :href="attachmentUrl(account.id, message!.folder, message!.uid, a.index)" :download="a.name">
-                <Paperclip :size="12" />{{ a.name }} <small>{{ size(a.size) }}</small><Download :size="12" class="r-att-dl" />
-              </a>
+              <template v-for="a in message?.attachments" :key="a.index">
+                <span v-if="attachmentPreviewMime(a)" class="r-att split">
+                  <button type="button" class="r-att-open" @click="previewAttachment(a.index)"><Paperclip :size="12" />{{ a.name }} <small>{{ size(a.size) }}</small></button>
+                  <a class="r-att-save" :href="attUrl(a.index)" :download="a.name" :title="t('drive.download')" :aria-label="`${t('drive.download')} ${a.name}`"><Download :size="12" /></a>
+                </span>
+                <a v-else class="r-att" :href="attUrl(a.index)" :download="a.name">
+                  <Paperclip :size="12" />{{ a.name }} <small>{{ size(a.size) }}</small><Download :size="12" class="r-att-dl" />
+                </a>
+              </template>
               <UiButton v-if="hasRemoteImages && !showImages" size="xs" variant="ghost" :icon="Image" @click="showImages = true">{{ t('mail.showImages') }}</UiButton>
             </div>
           </header>
@@ -618,6 +641,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
     <MailTaskByMail v-if="intake?.enabled" v-model:open="taskMailOpen" />
     <MailAccountDialog v-model:open="dialogOpen" :account="editing" @saved="onSaved" />
     <MailCompose />
+    <DrivePreview v-model="previewing" :items="previewItems" :ws="String(route.params.ws)" :href="previewHref" />
     </AppDemoLock>
   </div>
 </template>
@@ -717,7 +741,10 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 .r-date { flex: none; color: var(--text-3); font-size: var(--fs-sm); }
 .r-extra { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .r-att { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: var(--r-full); background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); font-size: var(--fs-sm); color: var(--text); text-decoration: none; }
-.r-att:hover { background: var(--bg-hover); }
+.r-att:not(.split):hover, .r-att-open:hover, .r-att-save:hover { background: var(--bg-hover); }
+.r-att.split { padding: 0; gap: 0; }
+.r-att-open { display: inline-flex; align-items: center; gap: 5px; padding: 4px 6px 4px 10px; border-radius: var(--r-full) 0 0 var(--r-full); font-size: inherit; color: inherit; }
+.r-att-save { display: grid; place-items: center; align-self: stretch; padding: 0 10px 0 6px; border-radius: 0 var(--r-full) var(--r-full) 0; color: var(--text-3); }
 .r-att small { color: var(--text-3); }
 .r-att-dl { color: var(--text-3); }
 .r-loading, .r-failed { flex: 1; display: grid; place-items: center; color: var(--text-3); }
