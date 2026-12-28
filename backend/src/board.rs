@@ -32,6 +32,9 @@ pub struct Board {
     /// Tableau personnel : seule cette personne le voit, ses tâches comprises (GLOSSARY).
     #[sqlx(default)]
     pub private_to: Option<Uuid>,
+    /// Modules actifs (GLOSSARY : extension).
+    #[serde(default)]
+    pub extensions: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, sqlx::FromRow, Clone)]
@@ -148,6 +151,7 @@ pub struct BoardFull {
     pub workspace_id: Uuid,
     pub name: String,
     pub automations: serde_json::Value,
+    pub extensions: Vec<String>,
     pub columns: Vec<ColumnWithTasks>,
     pub labels: Vec<Label>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -651,7 +655,7 @@ async fn list_boards(
     }
     Ok(Json(
         sqlx::query_as(
-            "SELECT id, workspace_id, name, automations, created_at, updated_at, private_to FROM boards
+            "SELECT id, workspace_id, name, automations, created_at, updated_at, private_to, extensions FROM boards
              WHERE workspace_id = $1 AND (private_to IS NULL OR private_to = $2) ORDER BY created_at ASC",
         )
         .bind(workspace_id)
@@ -684,7 +688,7 @@ pub(crate) async fn create_board(
     let mut tx = state.pool.begin().await?;
     let mut board: Board = sqlx::query_as(
         "INSERT INTO boards (workspace_id, name, created_by, private_to) VALUES ($1, $2, $3, $4)
-         RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to",
+         RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to, extensions",
     )
     .bind(workspace_id)
     .bind(name)
@@ -704,6 +708,8 @@ pub(crate) async fn create_board(
             board.automations = serde_json::json!({ "on_complete_move_to": done.to_string(), "apply_to_subtasks": false, "auto_validate_on_move": true });
             sqlx::query("UPDATE boards SET automations = $1 WHERE id = $2").bind(&board.automations).bind(board.id).execute(&mut *tx).await?;
         }
+        board.extensions = crate::extensions::for_template(&tpl.extensions);
+        sqlx::query("UPDATE boards SET extensions = $1 WHERE id = $2").bind(&board.extensions).bind(board.id).execute(&mut *tx).await?;
     } else if req.with_default_columns.unwrap_or(true) {
         let mut done_id = None;
         for (i, col) in ["Backlog", "À faire", "En cours", "Terminé"].iter().enumerate() {
@@ -743,7 +749,7 @@ pub(crate) async fn get_board(
     Path(board_id): Path<Uuid>,
 ) -> ApiResult<Json<BoardFull>> {
     let board: Board = sqlx::query_as(
-        "SELECT id, workspace_id, name, automations, created_at, updated_at, private_to FROM boards WHERE id = $1",
+        "SELECT id, workspace_id, name, automations, created_at, updated_at, private_to, extensions FROM boards WHERE id = $1",
     )
     .bind(board_id)
     .fetch_optional(&pool)
@@ -864,6 +870,7 @@ pub(crate) async fn get_board(
         workspace_id: board.workspace_id,
         name: board.name,
         automations: board.automations,
+        extensions: board.extensions,
         columns,
         labels,
         github,
@@ -892,7 +899,7 @@ async fn update_board(
     }
     let board: Board = sqlx::query_as(
         "UPDATE boards SET name = COALESCE($1, name), automations = COALESCE($2, automations), updated_at = NOW()
-         WHERE id = $3 RETURNING id, workspace_id, name, automations, created_at, updated_at",
+         WHERE id = $3 RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to, extensions",
     )
     .bind(name)
     .bind(req.automations)

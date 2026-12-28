@@ -108,6 +108,10 @@ fn test_tag(token: &str) -> String {
 }
 
 impl Config {
+    pub(crate) fn active(&self) -> bool {
+        self.active
+    }
+
     fn tagged(&self, tag: &str) -> String {
         plus(&self.address, tag)
     }
@@ -280,7 +284,7 @@ async fn landing_column(pool: &PgPool, user: &AuthUser, board: Uuid) -> ApiResul
         Err(_) => return Ok(None),
     }
     Ok(sqlx::query_scalar(
-        "SELECT c.id FROM board_columns c JOIN boards b ON b.id = c.board_id WHERE b.id = $1 ORDER BY (c.id = b.mail_column_id) IS TRUE DESC, c.position LIMIT 1",
+        "SELECT c.id FROM board_columns c JOIN boards b ON b.id = c.board_id WHERE b.id = $1 ORDER BY (c.id = b.mail_column_id AND 'email' = ANY(b.extensions)) IS TRUE DESC, c.position LIMIT 1",
     )
     .bind(board)
     .fetch_optional(pool)
@@ -289,7 +293,7 @@ async fn landing_column(pool: &PgPool, user: &AuthUser, board: Uuid) -> ApiResul
 
 async fn board_by_tag(pool: &PgPool, user: &AuthUser, tag: Option<&str>) -> ApiResult<Option<Uuid>> {
     let Some(tag) = tag else { return Ok(None) };
-    let board: Option<Uuid> = sqlx::query_scalar("SELECT id FROM boards WHERE mail_alias = $1").bind(tag).fetch_optional(pool).await?;
+    let board: Option<Uuid> = sqlx::query_scalar("SELECT id FROM boards WHERE mail_alias = $1 AND 'email' = ANY(extensions)").bind(tag).fetch_optional(pool).await?;
     match board {
         Some(b) if landing_column(pool, user, b).await?.is_some() => Ok(Some(b)),
         _ => Ok(None),
@@ -439,7 +443,8 @@ async fn reject(pool: &PgPool, from: &str, reason: &'static str) -> ApiResult<Ou
 async fn create_task(state: &AppState, user: &AuthUser, msg: &Message<'_>, sha: &str, board: Option<Uuid>) -> ApiResult<Uuid> {
     let pool = &state.pool;
     let board = match board {
-        Some(b) if landing_column(pool, user, b).await?.is_some() => b,
+        // Désactivée pendant que le message attendait : comme une adresse inconnue.
+        Some(b) if crate::extensions::is_on(pool, b, crate::extensions::EMAIL).await? && landing_column(pool, user, b).await?.is_some() => b,
         _ => default_board(state, user).await?,
     };
     let column = landing_column(pool, user, board).await?.ok_or(ApiError::NotFound)?;
@@ -967,6 +972,9 @@ async fn board_mail(State(state): State<AppState>, user: AuthUser, Path(board): 
     let ws = crate::access::board_workspace_for(pool, &user, board).await?;
     crate::access::require_perm(pool, &user, ws, |p| p.boards >= level::READ).await?;
     let Some(cfg) = config(pool).await?.filter(|c| c.active) else { return Ok(Json(json!({ "enabled": false }))) };
+    if !crate::extensions::is_on(pool, board, crate::extensions::EMAIL).await? {
+        return Ok(Json(json!({ "enabled": false })));
+    }
     let alias = alias_of(pool, board).await?;
     let column: Option<Uuid> = sqlx::query_scalar("SELECT mail_column_id FROM boards WHERE id = $1").bind(board).fetch_one(pool).await?;
     Ok(Json(json!({ "enabled": true, "address": cfg.tagged(&alias), "column_id": column })))
@@ -981,6 +989,9 @@ async fn set_board_mail(State(state): State<AppState>, user: AuthUser, Path(boar
     let pool = &state.pool;
     let ws = crate::access::board_workspace_for(pool, &user, board).await?;
     crate::access::require_perm(pool, &user, ws, |p| p.boards >= level::MANAGE).await?;
+    if !crate::extensions::is_on(pool, board, crate::extensions::EMAIL).await? {
+        return Err(ApiError::bad_request("extension_off"));
+    }
     if let Some(c) = p.column_id {
         let ok: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM board_columns WHERE id = $1 AND board_id = $2)").bind(c).bind(board).fetch_one(pool).await?;
         if !ok {

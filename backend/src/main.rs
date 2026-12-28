@@ -24,6 +24,7 @@ mod dav;
 mod db;
 mod delivery;
 mod dependencies;
+mod extensions;
 mod diagram_styles;
 mod demo;
 mod demo_mode;
@@ -279,6 +280,7 @@ fn app(state: state::AppState) -> Router {
         .nest("/mail", mailbox::routes().merge(mailclient::routes()).merge(mail_task::routes()))
         .nest("/mail/intake", mail_intake::routes())
         .nest("/boards/{board_id}/mail", mail_intake::board_routes())
+        .nest("/boards/{board_id}/extensions", extensions::routes())
         .nest("/workspaces/{workspace_id}/trash", trash::workspace_routes())
         .nest("/workspaces/{workspace_id}/events", events::workspace_routes())
         .nest("/workspaces/{workspace_id}/activity", activity::workspace_routes())
