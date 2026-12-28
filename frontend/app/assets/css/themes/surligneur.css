@@ -344,7 +344,7 @@
 }
 
 /* Titres en serif italique : pages, documents, panneaux, réglages, accueil */
-:root[data-look='surligneur'] .page-title,
+:root[data-look='surligneur'] .ph h1.ph-crumb,
 :root[data-look='surligneur'] .doc-title,
 :root[data-look='surligneur'] .tp-title,
 :root[data-look='surligneur'] .tp-section-title,
@@ -359,7 +359,6 @@
 :root[data-look='surligneur'] .r-subject,
 :root[data-look='surligneur'] .entry-title,
 :root[data-look='surligneur'] .auth-title,
-:root[data-look='surligneur'] .md-title,
 :root[data-look='surligneur'] .sd-title {
   font-style: italic;
 }

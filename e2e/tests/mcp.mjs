@@ -112,7 +112,7 @@ const revs = await api(page, `/api/pages/${pageId}/revisions`)
 ok('the version before is kept, and signed', revs.some((r) => r.kind === 'restore' && r.via === 'Claude'), JSON.stringify(revs.map((r) => [r.kind, r.via])))
 await page.goto(`${B}/w/${WS}/activity`)
 await page.waitForSelector('.af-row')
-ok('the activity says who and through what', (await page.locator('.af').innerText()).includes(`${name}, via Claude`))
+ok('the activity says who and through what', (await page.locator('.page-body').innerText()).includes(`${name}, via Claude`))
 
 // --- Page publique --------------------------------------------------------------
 await api(page, `/api/workspaces/${WS}/pages/${pageId}/share`, 'POST')
