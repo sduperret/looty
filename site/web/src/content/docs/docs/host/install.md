@@ -43,6 +43,73 @@ Use the Traefik compose file and route, with WebSockets enabled:
 
 The `Caddyfile` is a working example. Forward the `Host` and `X-Forwarded-*` headers.
 
+### Addresses called by other services
+
+If your proxy asks people to sign in before they reach Looty (Authelia, Authentik, Cloudflare Access…) or filters by address, let these paths through. Looty checks each of these calls itself.
+
+| Path | Called by | Checked with | If blocked |
+|---|---|---|---|
+| `/api/hooks/github` | GitHub | signature of the message | issues are updated every five minutes instead of at once |
+| `/api/github/webhook` | GitHub, for apps created before 0.123.0 | signature of the message | same |
+| `/api/mcp` | [Claude and other tools](/docs/use/features/ai-tools/) | key in `Authorization` | the tool cannot connect |
+| `/api/ics/…` | calendar subscriptions | secret in the address | the calendar no longer updates |
+| `/dav`, `/.well-known/caldav` | CalDAV apps | app password | synchronization stops |
+| `/api/tunnels/agent` | [PC tunnels](/docs/host/operate/tunnels/) | tunnel token in `Authorization` | the computer cannot connect |
+
+Forward the `Authorization` and `X-Hub-Signature-256` headers and the body without changing them: a rewritten body no longer matches its signature. Some addresses hold a secret (`/api/ics/`): hide them in your proxy's logs if other people read them.
+
+The Android and desktop apps use the rest of `/api`: a sign-in page in front of all of Looty stops them from working.
+
+To exempt webhooks and MCP from a sign-in page:
+
+```text
+# Caddy, with Authelia
+looty.example.org {
+	@login not path /api/hooks/* /api/mcp /api/mcp/*
+	forward_auth @login authelia:9091 {
+		uri /api/authz/forward-auth
+	}
+	# then the routing of the Caddyfile provided
+}
+```
+
+```nginx
+# nginx, next to the locations protected by auth_request
+location ~ ^/api/(hooks/|mcp(/|$)) {
+    auth_request off;
+    proxy_pass http://backend:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+```yaml
+# Traefik, labels of the backend service: a router without the sign-in middleware. Replace looty with your APP_NAME, and copy the entrypoints and tls labels of the looty-api router.
+- "traefik.http.routers.looty-hooks.rule=Host(`looty.example.org`) && (PathPrefix(`/api/hooks/`) || PathPrefix(`/api/mcp`))"
+- "traefik.http.routers.looty-hooks.priority=1000"
+- "traefik.http.routers.looty-hooks.service=looty-api"
+```
+
+#### On a separate domain
+
+An instance reachable only from your network can still receive webhooks: give them their own public domain, which leads to these paths and nothing else.
+
+```text
+hooks.example.org {
+	@integrations path /api/hooks/* /api/mcp /api/mcp/*
+	handle @integrations {
+		reverse_proxy backend:8080
+	}
+	# Everything else stays private.
+	handle {
+		respond 404
+	}
+}
+```
+
+Then set `INTEGRATIONS_BASE_URL=https://hooks.example.org` in `.env` and restart. Looty shows this address for new webhooks, for MCP and to GitHub when the app is created. Addresses already given to a tool do not change by themselves: update them there. For an existing GitHub app, change the *Webhook URL* in its settings on GitHub.
+
 ### Timeouts and long-lived connections
 
 Live editing (`/collab`) and notifications (`/api/ws`) are WebSockets that stay open for hours. The collaboration server sends a ping every 15 seconds, but a proxy that cuts connections on its own timer still produces periodic disconnects (typically every minute or two) that leave pages read-only until they reconnect. Raise these limits:

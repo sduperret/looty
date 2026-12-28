@@ -121,7 +121,7 @@ pub(super) async fn add(c: &Call<'_>) -> ApiResult<Value> {
         }
         w.push(Ticket { secret: hash_token(&secret), token: c.client.token, page, alt: alt.into(), after: after.map(str::to_string), at: Instant::now() });
     }
-    let url = c.url(format!("/api/mcp/images/{secret}"));
+    let url = format!("{}{}/images/{secret}", c.state.integrations_url, crate::integrations::MCP);
     Ok(json!({ "page_id": page, "changed": false, "upload_url": url, "how": format!("Send the file itself within 15 minutes, once: curl -T image.png {url}"), "accepted": "PNG, JPEG, GIF or WebP, 10 MB at most" }))
 }
 

@@ -19,6 +19,8 @@ const { data: allTokens } = useQuery({ queryKey: ['me', 'tokens'], queryFn: () =
 const tokens = computed(() => (allTokens.value ?? []).filter((x) => x.scope === 'mcp'))
 // Une demande arrive pendant que la page est ouverte : relue régulièrement.
 const { data: overview } = useQuery({ queryKey: ['me', 'mcp'], queryFn: () => api<McpOverview>('/api/mcp/agreements', { silent: true }), refetchInterval: 15_000, enabled: computed(() => settings.value?.demo !== true) })
+// Le serveur décide de l'adresse ; celle du navigateur ne sert que le temps de la lire, et dans la démo.
+const address = computed(() => overview.value?.url ?? `${window.location.origin}/api/mcp`)
 const waiting = computed(() => (overview.value?.requests.length ?? 0) + (overview.value?.publications.length ?? 0))
 const { data: workspaces } = useWorkspaces()
 const mine = computed(() => (workspaces.value ?? []).filter((w) => w.role !== 'guest'))
@@ -96,13 +98,13 @@ async function create() {
   </SettingsSection>
 
   <SettingsSection :title="t('mcp.how')" :description="t('mcp.howHint')">
-    <div class="how"><SettingsMcpConfig /></div>
+    <div class="how"><SettingsMcpConfig :url="address" /></div>
   </SettingsSection>
 
   <UiDialog v-model:open="open" :title="created ? t('mcp.form.created') : t('mcp.form.title')" :width="560">
     <template v-if="created">
       <p class="once">{{ t('mcp.form.once') }}</p>
-      <SettingsMcpConfig :token="created" />
+      <SettingsMcpConfig :url="address" :token="created" />
     </template>
     <form v-else class="form" @submit.prevent="create">
       <div>

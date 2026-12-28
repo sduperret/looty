@@ -6,7 +6,7 @@ export interface WriteAgreement { id: string; client: string; workspace_id: stri
 export interface PublicationSummary { id: string; client: string; workspace_id: string; workspace: string; kind: string; target_id: string; title: string; status: 'pending' | 'accepted' | 'refused' | 'expired'; created_at: string; expires_at: string }
 /** `text`, `html` et `share_token` : texte ajouté à une page (`page_append`), qui remplace tout (`page_replace`) ou le passage `removed` (`page_edit`). Un portail (`portal`) montre son aperçu de publication. */
 export interface Publication extends PublicationSummary { text?: string; removed?: string | null; html?: string | null; share_token?: string | null }
-export interface McpOverview { requests: WriteAgreement[]; active: WriteAgreement[]; publications: PublicationSummary[] }
+export interface McpOverview { url: string; requests: WriteAgreement[]; active: WriteAgreement[]; publications: PublicationSummary[] }
 
 /** « Ethan, via Claude » quand un client MCP a agi pour la personne. */
 export function signedVia(name: string, via?: string | null): string {

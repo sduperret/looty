@@ -722,16 +722,19 @@ async fn an_expired_token_is_renewed_once_even_with_simultaneous_requests(pool: 
 async fn an_unsigned_webhook_is_refused(pool: PgPool) {
     let w = W::linked(pool, vec![issue(1, "First", "open")]).await;
     let body = json!({ "action": "closed", "issue": { "number": 1 }, "repository": { "id": 77, "full_name": REPO }, "sender": { "id": 1, "login": "x" } }).to_string();
-    let send = |sig: String| {
-        let req = Request::builder().method("POST").uri("/api/github/webhook").header("x-github-event", "issues").header("x-hub-signature-256", sig).body(Body::from(body.clone())).unwrap();
+    let send = |uri: &'static str, sig: String| {
+        let req = Request::builder().method("POST").uri(uri).header("x-github-event", "issues").header("x-hub-signature-256", sig).body(Body::from(body.clone())).unwrap();
         w.app.clone().oneshot(req)
     };
-    assert_eq!(send("sha256=00".into()).await.unwrap().status(), 401);
+    for uri in ["/api/hooks/github", "/api/github/webhook"] {
+        assert_eq!(send(uri, "sha256=00".into()).await.unwrap().status(), 401);
+    }
     let seen = "SELECT last_webhook_at IS NOT NULL FROM github_app";
     assert!(!sqlx::query_scalar::<_, bool>(seen).fetch_one(&w.pool).await.unwrap());
     w.set(1, |i| i["state"] = json!("closed"));
     let sig = format!("sha256={}", hex::encode(crate::webhooks::hmac_sha256(b"hook", body.as_bytes())));
-    assert_eq!(send(sig).await.unwrap().status(), 204);
+    assert_eq!(send("/api/github/webhook", sig.clone()).await.unwrap().status(), 204);
+    assert_eq!(send("/api/hooks/github", sig).await.unwrap().status(), 204);
     assert!(sqlx::query_scalar::<_, bool>(seen).fetch_one(&w.pool).await.unwrap());
     let t = w.task(1).await;
     for _ in 0..100 {

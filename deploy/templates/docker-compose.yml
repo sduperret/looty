@@ -68,6 +68,7 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
       OIDC_PROVIDER_ID: ${OIDC_PROVIDER_ID:-}
       BASE_URL: ${BASE_URL:-http://localhost:3000}
+      INTEGRATIONS_BASE_URL: ${INTEGRATIONS_BASE_URL:-}
     volumes:
       - ./backend/uploads:/app/uploads
       - ./backend/backups:/app/backups

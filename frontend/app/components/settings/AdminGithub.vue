@@ -21,7 +21,7 @@ const { data } = useQuery({ queryKey: key, queryFn: () => api<Status>('/api/admi
 
 const hasApp = computed(() => !!data.value?.app)
 const { data: me } = useGithubMe(() => hasApp.value)
-const installs = useQuery({ queryKey: [...key, 'installations'], queryFn: () => api<{ accounts: string[]; missing_events: string[]; events_url: string | null }>('/api/admin/github/installations', { silent: true }), enabled: hasApp, refetchOnWindowFocus: true, retry: false })
+const installs = useQuery({ queryKey: [...key, 'installations'], queryFn: () => api<{ accounts: string[]; missing_events: string[]; events_url: string | null; hook_url: string | null }>('/api/admin/github/installations', { silent: true }), enabled: hasApp, refetchOnWindowFocus: true, retry: false })
 const installed = computed(() => !!installs.data.value?.accounts.length)
 const connected = computed(() => !!me.value?.account && !me.value.account.broken)
 const steps = computed(() => [
@@ -59,7 +59,7 @@ const webhookHint = computed(() => {
   const a = data.value?.app
   if (!a?.webhook) return t('github.noWebhook')
   if (a.last_webhook_at) return t('github.webhookSeen', { time: relativeTime(a.last_webhook_at) })
-  return installed.value ? t('github.webhookSilent', { path: '/api/github/webhook' }) : t('github.webhookWaiting')
+  return installed.value ? t('github.webhookSilent', { path: installs.data.value?.hook_url ?? '/api/hooks/github' }) : t('github.webhookWaiting')
 })
 async function forget() {
   const ok = await confirmDialog({ title: t('github.forgetTitle'), message: t('github.forgetMessage', { accounts: data.value?.accounts ?? 0, boards: data.value?.boards ?? 0 }), confirmLabel: t('github.forget'), danger: true })

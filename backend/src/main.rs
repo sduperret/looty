@@ -20,6 +20,7 @@ mod classes;
 mod crypto;
 mod ical;
 mod ics_feed;
+mod integrations;
 mod dav;
 mod db;
 mod delivery;
@@ -241,6 +242,7 @@ fn app(state: state::AppState) -> Router {
         .nest("/user/github", github::user_routes().merge(github_sync::user_routes()))
         .nest("/admin/github", github::admin_routes())
         .nest("/github", github::routes())
+        .nest("/hooks", integrations::routes())
         .nest("/boards/{board_id}/github", github_sync::board_routes())
         .route("/workspaces/{workspace_id}/github-boards", axum::routing::post(github_sync::create_board))
         .nest("/releases", releases::routes())

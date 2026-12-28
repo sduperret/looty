@@ -14,7 +14,7 @@ L’outil ne lit **que les espaces que vous choisissez**, et n’écrit **que pe
 2. Donnez-lui un nom (il apparaît dans l’historique), cochez les espaces qu’il pourra lire et choisissez quand la connexion expire (90 jours par défaut).
 3. Copiez l’adresse et la clé dans l’outil, comme ci-dessous. La clé n’est affichée qu’une fois.
 
-L’adresse est toujours `https://votre-instance/api/mcp`. Créez une connexion par outil : vous pourrez en révoquer une sans toucher aux autres.
+L’adresse est `https://votre-instance/api/mcp`, sauf si votre instance a un domaine à part pour les autres outils : copiez celle que Looty affiche. Créez une connexion par outil : vous pourrez en révoquer une sans toucher aux autres.
 
 ### Claude (claude.ai et l’application de bureau)
 
