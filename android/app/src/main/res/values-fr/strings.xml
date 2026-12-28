@@ -73,6 +73,7 @@
     <string name="n_comment">%1$s a commenté</string>
     <string name="n_due_soon">Échéance proche</string>
     <string name="n_completed">%1$s a terminé une tâche</string>
+    <string name="n_unblocked">Une de vos tâches n’est plus bloquée</string>
     <string name="n_mail">Nouveau message</string>
     <string name="n_other">Nouvelle activité</string>
     <!-- Appels -->
@@ -105,6 +106,8 @@
     <string name="ch_due_hint">Une tâche arrive à échéance</string>
     <string name="ch_completed">Tâches terminées</string>
     <string name="ch_completed_hint">Une tâche qui vous est assignée est terminée</string>
+    <string name="ch_unblocked">Tâches débloquées</string>
+    <string name="ch_unblocked_hint">La dernière tâche qui bloquait l’une des vôtres est terminée</string>
     <string name="ch_mail">E-mail</string>
     <string name="ch_mail_hint">Nouveaux messages dans vos boîtes mail</string>
     <string name="ch_moodle">Moodle</string>
@@ -178,6 +181,10 @@
     <string name="labels">Étiquettes</string>
     <string name="description">Description</string>
     <string name="subtasks">Sous-tâches</string>
+    <string name="task_blocked">Bloquée</string>
+    <string name="task_blocked_by">Bloquée par</string>
+    <string name="task_blocks">Bloque</string>
+    <string name="task_link_done">Terminée</string>
     <string name="add_subtask">Ajouter une sous-tâche</string>
     <string name="attachments">Pièces jointes</string>
     <string name="comments">Commentaires</string>
@@ -413,6 +420,8 @@
     <string name="history_unassigned">a retiré %s</string>
     <string name="history_label_added">a ajouté l’étiquette %s</string>
     <string name="history_label_removed">a retiré l’étiquette %s</string>
+    <string name="history_blocker_added">fait attendre la tâche après « %s »</string>
+    <string name="history_blocker_removed">ne fait plus attendre la tâche après « %s »</string>
     <string name="history_attached">a joint %s</string>
     <string name="history_renamed">l’a renommée « %s »</string>
     <string name="history_description">a modifié la description</string>
@@ -876,6 +885,7 @@
     <string name="ev_task_comment">Commentaires sur mes tâches</string>
     <string name="ev_task_due">Rappels d’échéance</string>
     <string name="ev_task_completed">Mes tâches terminées par quelqu’un d’autre</string>
+    <string name="ev_task_unblocked">Mes tâches débloquées</string>
     <string name="ev_mail_received">Nouvel e-mail</string>
     <string name="ev_moodle_received">Nouveau message Moodle</string>
     <string name="linked_accounts">Comptes de connexion</string>

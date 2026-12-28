@@ -4,7 +4,7 @@ import { useLocalStorage } from '@vueuse/core'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { MyTask } from '~/types'
 import { useMyTasks, useWorkspace, wsKeys } from '~/composables/useWorkspace'
-import { useBoardQuery } from '~/composables/useBoard'
+import { confirmBlockedTask, useBoardQuery } from '~/composables/useBoard'
 import { useAccess } from '~/composables/useAccess'
 import { useI18n } from '~/composables/useI18n'
 import { api } from '~/composables/api'
@@ -71,8 +71,10 @@ const completing = ref<Set<string>>(new Set())
 const canCheck = (tk: MyTask) => tk.assigned_to_me || !tk.is_per_person
 const isDone = (tk: MyTask) => completing.value.has(tk.id) !== tk.done_by_me
 async function complete(tk: MyTask, e: MouseEvent) {
+  const button = e.currentTarget as Element
+  if (tk.is_blocked && !tk.done_by_me && !(await confirmBlockedTask(tk.id))) return
   completing.value = new Set([...completing.value, tk.id])
-  motion.pulse(e.currentTarget as Element)
+  motion.pulse(button)
   try {
     await api(`/api/boards/tasks/${tk.id}/toggle_validation`, { method: 'PUT' })
     setTimeout(() => qc.invalidateQueries({ queryKey: wsKeys.myTasks(wsId.value) }), 450)

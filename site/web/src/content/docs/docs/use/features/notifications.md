@@ -4,7 +4,7 @@ seoTitle: "Looty notifications: in-app, push and email alerts"
 description: "Get Looty notifications for mentions, assignments, announcements and reminders in the inbox, by web push, UnifiedPush on Android, desktop and email."
 ---
 
-Looty notifies you of mentions, assignments, announcements and reminders, in the app's inbox.
+Looty notifies you of mentions, assignments, announcements, reminders and tasks that are no longer blocked, in the app's inbox.
 
 - **Web and iPhone**: web push notifications (on iPhone, add Looty to the home screen first).
 - **Android**: UnifiedPush, with no Google services. Install a UnifiedPush distributor (for example ntfy) and choose it in the app.

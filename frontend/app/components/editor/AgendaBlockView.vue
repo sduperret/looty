@@ -4,6 +4,7 @@ import { CalendarDays, CheckCircle2, Circle, GripVertical } from 'lucide-vue-nex
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { CalEvent, CalTask } from '~/composables/useCalendar'
 import { api } from '~/composables/api'
+import { confirmBlockedTask } from '~/composables/useBoard'
 import { useI18n } from '~/composables/useI18n'
 import { useAccess } from '~/composables/useAccess'
 import { useWorkspace, links } from '~/composables/useWorkspace'
@@ -70,6 +71,7 @@ const groups = computed(() => {
 
 async function toggle(r: Row) {
   if (!editable.value || !allows('boards', 'validate')) return
+  if (!r.done && !(await confirmBlockedTask(r.id))) return
   await api(`/api/boards/tasks/${r.id}/toggle_validation`, { method: 'PUT' })
   qc.invalidateQueries({ queryKey: ['ws', wsId.value, 'calendar-events'] })
 }

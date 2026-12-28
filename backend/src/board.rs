@@ -128,6 +128,9 @@ pub struct TaskWithEnrichment {
     pub wont_do: Vec<String>,
     /// Groupes reliés (GLOSSARY) : la tâche suit leurs membres.
     pub groups: Vec<Uuid>,
+    /// Tâches à terminer avant celle-ci, et celles qui l'attendent (GLOSSARY : dépendance).
+    pub blocked_by: Vec<crate::dependencies::TaskRef>,
+    pub blocks: Vec<crate::dependencies::TaskRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub github: Option<crate::github_sync::IssueRef>,
 }
@@ -203,6 +206,7 @@ pub fn routes() -> Router<AppState> {
         .route("/tasks/{task_id}/groups/{group_id}", post(crate::group_links::add_task_group).delete(crate::group_links::remove_task_group))
         .route("/tasks/{task_id}/subtasks", post(create_subtask))
         .route("/tasks/{task_id}/parent", put(set_task_parent))
+        .route("/tasks/{task_id}/blockers/{blocker_id}", put(crate::dependencies::add_blocker).delete(crate::dependencies::remove_blocker))
         .route("/tasks/{task_id}/toggle_validation", put(toggle_task_validation))
         .route("/tasks/{task_id}/toggle_wont_do", put(toggle_task_wont_do))
         .route("/tasks/{task_id}/attachments", get(get_task_attachments).post(upload_attachment))
@@ -273,7 +277,8 @@ pub async fn load_task_enriched(pool: &PgPool, task_id: Uuid) -> ApiResult<TaskW
         .await?;
     let groups: Vec<Uuid> = sqlx::query_scalar("SELECT group_id FROM task_groups WHERE task_id = $1").bind(task_id).fetch_all(pool).await?;
     let github = crate::github_sync::issue_of(pool, task_id).await?;
-    Ok(TaskWithEnrichment { task, labels, assignees, validations, wont_do, groups, github })
+    let crate::dependencies::Links { blocked_by, blocks } = crate::dependencies::links_of(pool, task_id).await?;
+    Ok(TaskWithEnrichment { task, labels, assignees, validations, wont_do, groups, blocked_by, blocks, github })
 }
 
 pub(crate) async fn emit_task(state: &AppState, workspace_id: Uuid, kind: &str, task_id: Uuid) {
@@ -319,7 +324,7 @@ async fn notify_completed(state: &AppState, task_id: Uuid, actor: Option<Uuid>, 
 }
 
 /// Nom à afficher quand l'action vient de GitHub et que son auteur n'est pas membre de l'espace.
-fn signed_by(mut data: serde_json::Value, actor: Option<Uuid>, login: Option<&str>) -> serde_json::Value {
+pub(crate) fn signed_by(mut data: serde_json::Value, actor: Option<Uuid>, login: Option<&str>) -> serde_json::Value {
     if actor.is_none() {
         data["actor"] = login.unwrap_or("GitHub").into();
     }
@@ -332,6 +337,7 @@ async fn task_completed(state: &AppState, task_id: Uuid, actor: Uuid) {
     // Sous-tâche : sa parente attendait peut-être ce dernier « fait » (voir `complete_waiting_parent`), et ainsi de suite.
     for _ in 0..20 {
         notify_completed(state, done, Some(actor), None).await;
+        after_completion(state, done, true, Some(actor), None).await;
         if let Some(Err(e)) = crate::bg::guard("next occurrence", spawn_next_occurrence(state, done, actor)).await {
             tracing::warn!("next occurrence of {done}: {e:?}");
         }
@@ -343,6 +349,13 @@ async fn task_completed(state: &AppState, task_id: Uuid, actor: Uuid) {
                 break;
             }
         }
+    }
+}
+
+/// Les tâches qui attendaient celle-ci sont débloquées, ou de nouveau bloquées.
+async fn after_completion(state: &AppState, task_id: Uuid, done: bool, actor: Option<Uuid>, login: Option<&str>) {
+    if let Ok(ctx) = task_ctx(&state.pool, task_id).await {
+        crate::dependencies::completion_changed(state, ctx.workspace_id, task_id, done, actor, login).await;
     }
 }
 
@@ -596,10 +609,14 @@ pub(crate) async fn set_completed_externally(state: &AppState, board_id: Uuid, t
     if done {
         match actor {
             Some(a) => task_completed(state, task_id, a).await,
-            None => notify_completed(state, task_id, None, login).await,
+            None => {
+                notify_completed(state, task_id, None, login).await;
+                after_completion(state, task_id, true, None, login).await;
+            }
         }
         return Ok(());
     }
+    after_completion(state, task_id, false, actor, login).await;
     // Rouverte alors qu'on ne sait plus d'où elle venait : elle ne reste pas dans « terminé ».
     let done_column = board_automations(pool, board_id).await?.done_column();
     if done_column == Some(fetch_task(pool, task_id).await?.column_id) {
@@ -817,9 +834,11 @@ pub(crate) async fn get_board(
         true => HashMap::new(),
         false => crate::github_sync::issues_of_board(&pool, board_id).await?.into_iter().map(|i| (i.task_id, i)).collect(),
     };
+    let mut links = crate::dependencies::links_of_board(&pool, board_id, user.id).await?;
     let mut tasks_of: HashMap<Uuid, Vec<TaskWithEnrichment>> = HashMap::new();
     for task in tasks {
         let id = task.id;
+        let crate::dependencies::Links { blocked_by, blocks } = links.remove(&id).unwrap_or_default();
         tasks_of.entry(task.column_id).or_default().push(TaskWithEnrichment {
             task,
             labels: labels_of.remove(&id).unwrap_or_default(),
@@ -827,6 +846,8 @@ pub(crate) async fn get_board(
             validations: validations_of.remove(&id).unwrap_or_default(),
             wont_do: wont_do_of.remove(&id).unwrap_or_default(),
             groups: groups_of.remove(&id).unwrap_or_default(),
+            blocked_by,
+            blocks,
             github: issues.remove(&id),
         });
     }
@@ -1354,6 +1375,8 @@ pub(crate) async fn update_task(
         apply_completion_automation(pool, ctx.board_id, &task).await?;
         if task.is_completed {
             task_completed(&state, task_id, user.id).await;
+        } else {
+            after_completion(&state, task_id, false, Some(user.id), None).await;
         }
     }
 
@@ -1508,11 +1531,17 @@ pub(crate) async fn move_task(
                         .execute(pool)
                         .await?;
                     sqlx::query("DELETE FROM task_validations WHERE task_id = $1").bind(task_id).execute(pool).await?;
+                    after_completion(&state, task_id, false, Some(user.id), None).await;
                 }
             }
         }
     }
 
+    if other_board {
+        let moved: Vec<Uuid> = moved_subtasks.iter().copied().chain([task_id]).collect();
+        let linked = crate::dependencies::neighbours(pool, &moved).await;
+        crate::dependencies::refresh(&state, ctx.workspace_id, &linked).await;
+    }
     let t = load_task_enriched(pool, task_id).await?;
     state.emit(ctx.workspace_id, serde_json::json!({ "type": "TASK_MOVED", "task": &t, "from_column_id": old.column_id })).await;
     for sub in moved_subtasks {
@@ -1772,6 +1801,8 @@ async fn toggle_task_validation(
         apply_completion_automation(pool, ctx.board_id, &task).await?;
         if task.is_completed {
             task_completed(&state, task_id, user.id).await;
+        } else {
+            after_completion(&state, task_id, false, Some(user.id), None).await;
         }
     }
 
@@ -1936,6 +1967,8 @@ async fn toggle_task_wont_do(
         apply_completion_automation(pool, ctx.board_id, &task).await?;
         if task.is_completed {
             task_completed(&state, task_id, user.id).await;
+        } else {
+            after_completion(&state, task_id, false, Some(user.id), None).await;
         }
     }
     let t = load_task_enriched(pool, task_id).await?;
@@ -2479,6 +2512,8 @@ pub async fn sync_apply_remote(state: &AppState, task_id: Uuid, user_id: Uuid, m
             apply_completion_automation(pool, ctx.board_id, &task).await?;
             if task.is_completed {
                 task_completed(state, task_id, user_id).await;
+            } else {
+                after_completion(state, task_id, false, Some(user_id), None).await;
             }
         }
     }

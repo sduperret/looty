@@ -230,6 +230,10 @@ _Avoid_: tâche répétée, routine, modèle
 Copie d'une tâche récurrente créée à sa fin : même tableau, contenu, étiquettes et personnes, dates décalées d'autant de périodes qu'il faut pour tomber dans le futur. Une seule par tâche.
 _Avoid_: clone, duplicata
 
+**Dépendance**:
+Lien entre deux tâches d'un même espace : l'une est *bloquée par* l'autre, qui la *bloque*. Une tâche est « bloquée » tant qu'une de ces tâches est ouverte. Looty avertit quand on la termine quand même, sans l'interdire, et ne change jamais ses dates. À ne pas confondre avec une sous-tâche, qui fait partie de sa tâche parente.
+_Avoid_: prérequis, prédécesseur, tâche liée (réservé aux issues GitHub)
+
 ## Pages
 
 **Diagramme**:

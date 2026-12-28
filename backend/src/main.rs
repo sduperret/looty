@@ -23,6 +23,7 @@ mod ics_feed;
 mod dav;
 mod db;
 mod delivery;
+mod dependencies;
 mod diagram_styles;
 mod demo;
 mod demo_mode;

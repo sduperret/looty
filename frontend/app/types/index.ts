@@ -101,6 +101,9 @@ export interface Column {
 
 export type Priority = 0 | 1 | 2 | 3 | 4
 
+/** L'autre bout d'une dépendance, parfois dans un autre tableau. */
+export interface TaskRef { id: string; title: string; is_completed: boolean; board_id: string }
+
 export interface Task {
   id: string
   column_id: string
@@ -124,6 +127,9 @@ export interface Task {
   wont_do?: string[]
   /** Groupes reliés : la tâche suit leurs membres. */
   groups?: string[]
+  /** Dépendances (GLOSSARY) : à lire avec `utils/taskLinks`. */
+  blocked_by?: TaskRef[]
+  blocks?: TaskRef[]
   /** Élément personnel : seule cette personne la voit (GLOSSARY). */
   private_to?: string | null
   previous_column_id?: string | null
@@ -239,6 +245,8 @@ export interface MyTask {
   assigned_to_me: boolean
   /** Tâche individuelle : ma part est faite, d'autres n'ont pas fini. */
   done_by_me: boolean
+  /** Attend une autre tâche encore ouverte. */
+  is_blocked: boolean
   assignees: string[]
   labels: { id: string; name: string; color: string }[]
 }

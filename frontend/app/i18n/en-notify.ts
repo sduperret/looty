@@ -6,7 +6,7 @@ export default {
     push_invalid_endpoint: 'This browser’s push service is not allowed', push_invalid_keys: 'Invalid push subscription', push_too_many: 'Too many devices (20 max)',
     invalid_event: 'Unknown notification type', invalid_value: 'Invalid value',
   },
-  inbox: { kinds: { due_soon: 'Due soon: {title}', completed: '{name} completed {title}' } },
+  inbox: { kinds: { due_soon: 'Due soon: {title}', completed: '{name} completed {title}', unblocked: '{title} is no longer blocked' } },
   settings: {
     nav: { notifications: 'Notifications', email: 'Email' },
     notify: {
@@ -20,11 +20,11 @@ export default {
       events: 'What you receive', eventsHint: 'Pick a channel for each kind of event.', email: 'Email', push: 'Push',
       ev: {
         task_assigned: 'Assigned to a task', task_mention: 'Mentioned in a task', doc_mention: 'Mentioned in a document',
-        task_comment: 'Comments on my tasks', task_due: 'Due date reminders', task_completed: 'My tasks completed by someone else',
+        task_comment: 'Comments on my tasks', task_due: 'Due date reminders', task_completed: 'My tasks completed by someone else', task_unblocked: 'My tasks unblocked',
       },
       evHint: {
         task_assigned: 'Someone assigns you to a task.', task_mention: 'Someone @mentions you in a task comment.', doc_mention: 'Someone @mentions you in a wiki page.',
-        task_comment: 'New comments on tasks assigned to you.', task_due: 'Tasks assigned to you due in the next 24 hours.', task_completed: 'Someone completes a task assigned to you.',
+        task_comment: 'New comments on tasks assigned to you.', task_due: 'Tasks assigned to you due in the next 24 hours.', task_completed: 'Someone completes a task assigned to you.', task_unblocked: 'The last task blocking one of yours is done.',
       },
       noDeviceNote: 'Push is only sent to devices where you enabled it.',
       emailDelayNote: 'Emails are sent a couple of minutes later, and skipped if you have already read the notification in Looty.',

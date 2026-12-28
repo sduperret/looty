@@ -55,6 +55,12 @@ export default {
     priority: 'Priorité', reopen: 'Rouvrir', requireAll: 'Tous doivent valider', startDate: 'Début', status: 'Statut', unassigned: 'Non assignée',
     fullForm: 'Formulaire complet', quickForm: 'Création rapide',
   },
+  taskLinks: {
+    blockedBy: 'Bloquée par', blocks: 'Bloque', blocked: 'Bloquée', add: 'Ajouter une tâche…', remove: 'Retirer « {title} »', done: 'Terminée',
+    waitsFor: 'Attend : {titles}', datesConflict: 'Les dates se chevauchent', blockedFilter: 'Bloquées', blockedFilterHint: 'Seulement les tâches qui en attendent une autre.',
+    confirmTitle: 'Cette tâche est encore bloquée', confirmMessage: 'À terminer d’abord : {titles}.', confirmLabel: 'Terminer quand même',
+    added: 'fait attendre la tâche après « {title} »', removed: 'ne fait plus attendre la tâche après « {title} »',
+  },
   timeline: {
     days: 'Jours', weeks: 'Semaines', hint: 'Glissez une barre pour la déplacer, ses bords pour la redimensionner.',
     unscheduled: 'Non planifiées', clickToSchedule: 'Cliquez pour planifier à cette date',

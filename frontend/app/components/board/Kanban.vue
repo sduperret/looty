@@ -8,6 +8,7 @@ import { columnProgress, positionBetween, allTasks } from '~/composables/useBoar
 import { useBreakpoint } from '~/composables/useBreakpoint'
 import { useI18n } from '~/composables/useI18n'
 import { childrenOf } from '~/utils/taskTree'
+import { openBlockers } from '~/utils/taskLinks'
 
 const props = defineProps<{
   board: Board
@@ -199,6 +200,7 @@ const sortableOpts = computed(() => ({
               :key="tk.id"
               :task="tk"
               :children="children"
+              :blockers="openBlockers(tk, byId, fullBoard.id)"
               :parent="tk.parent_id ? byId.get(tk.parent_id) : undefined"
               :focused="focusedId === tk.id"
               :can-write="canWrite"

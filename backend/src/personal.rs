@@ -143,6 +143,8 @@ async fn emit_tasks(state: &AppState, ws: Uuid, tasks: &[Uuid], owner: Option<Uu
         }
         crate::board::emit_task(state, ws, if personal { "TASK_UPDATED" } else { "TASK_CREATED" }, t).await;
     }
+    let linked = crate::dependencies::neighbours(&state.pool, tasks).await;
+    crate::dependencies::refresh(state, ws, &linked).await;
 }
 
 async fn set_board(state: &AppState, user: &AuthUser, id: Uuid, owner: Option<Uuid>) -> ApiResult<()> {

@@ -37,6 +37,8 @@ const OPS: &[Op] = &[
     op("delete", "/api/boards/tasks/{task_id}", "Tasks", "Delete a task", None),
     op("put", "/api/boards/tasks/{task_id}/move", "Tasks", "Move a task to a column and position", Some("TaskMove")),
     op("put", "/api/boards/tasks/{task_id}/parent", "Tasks", "File a task under another one of the same board (null: take it out)", Some("TaskParent")),
+    op("put", "/api/boards/tasks/{task_id}/blockers/{blocker_id}", "Tasks", "Make a task wait for another one of the workspace (blocked_by)", None),
+    op("delete", "/api/boards/tasks/{task_id}/blockers/{blocker_id}", "Tasks", "Remove a dependency", None),
     op("get", "/api/workspaces/{workspace_id}/pages", "Documents", "List documents", None),
     op("post", "/api/workspaces/{workspace_id}/pages", "Documents", "Create a document, optionally from a template", Some("PageCreate")),
     op("get", "/api/workspaces/{workspace_id}/pages/{page_id}", "Documents", "Get a document", None),

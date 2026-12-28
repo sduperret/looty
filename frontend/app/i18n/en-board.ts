@@ -55,6 +55,12 @@ export default {
     priority: 'Priority', reopen: 'Reopen', requireAll: 'Everyone must validate', startDate: 'Start', status: 'Status', unassigned: 'Unassigned',
     fullForm: 'Full form', quickForm: 'Quick create',
   },
+  taskLinks: {
+    blockedBy: 'Blocked by', blocks: 'Blocks', blocked: 'Blocked', add: 'Add a task…', remove: 'Remove “{title}”', done: 'Completed',
+    waitsFor: 'Waiting for: {titles}', datesConflict: 'Dates overlap', blockedFilter: 'Blocked', blockedFilterHint: 'Only the tasks waiting for another one.',
+    confirmTitle: 'This task is still blocked', confirmMessage: 'To finish first: {titles}.', confirmLabel: 'Complete anyway',
+    added: 'made the task wait for “{title}”', removed: 'no longer makes the task wait for “{title}”',
+  },
   timeline: {
     days: 'Days', weeks: 'Weeks', hint: 'Drag a bar to move it, its edges to resize.',
     unscheduled: 'Unscheduled', clickToSchedule: 'Click to schedule on this date',
