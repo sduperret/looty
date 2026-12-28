@@ -62,7 +62,7 @@ pub(crate) fn imap_err(e: impl std::fmt::Display) -> ApiError {
 }
 
 /// Connexion et authentification (TLS direct ou STARTTLS).
-async fn connect(host: &str, port: u16, security: &str, user: &str, pass: &str) -> ApiResult<Imap> {
+pub(crate) async fn connect(host: &str, port: u16, security: &str, user: &str, pass: &str) -> ApiResult<Imap> {
     let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await.map_err(|_| ApiError::bad_request("mail_unreachable"))?.collect();
     if addrs.is_empty() {
         return Err(ApiError::bad_request("mail_unreachable"));

@@ -18,6 +18,7 @@ await p.route((u) => u.pathname.startsWith('/api/mail/'), (route) => {
   const path = new URL(route.request().url()).pathname
   const id = path.split('/')[4]
   if (path === '/api/mail/accounts') return route.fulfill({ json: accounts })
+  if (path === '/api/mail/intake') return route.fulfill({ json: { enabled: false } })
   if (route.request().method() === 'DELETE') { removed.push(id); accounts = accounts.filter((a) => a.id !== id); return route.fulfill({ json: {} }) }
   if (path.endsWith('/folders')) return route.fulfill({ json: { delimiter: '/', folders: foldersOf(id) } })
   if (path.endsWith('/folder')) {

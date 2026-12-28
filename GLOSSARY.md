@@ -377,6 +377,18 @@ _Avoid_: callback, notification (réservé aux notifications de la boîte de ré
 Tableau (colonnes, étiquettes, tâches types) ou document enregistré par un administrateur d'un espace, proposé aux membres qui peuvent créer. Looty en fournit quelques-uns (suivi de projet, rétrospective, compte rendu de réunion, notes de cours, compte rendu de TP). Un élément personnel ne devient jamais un modèle. Pour les présentations : cinq modèles fournis (rapport, pitch, cours, réunion, portfolio) et les présentations qu'un administrateur marque « modèle », partagées avec tout l'espace ; la copie ne reprend ni commentaires, ni versions, ni pièces jointes.
 _Avoid_: gabarit, template (en français)
 
+**Adresse de l'instance**:
+Adresse d'une boîte mail réservée à Looty et configurée par l'administrateur de l'instance : un *membre* y écrit pour créer une tâche. Chaque tableau en propose une variante (`looty+site@example.com`). Elle n'est pas secrète : le droit vient de l'expéditeur.
+_Avoid_: adresse secrète, boîte du tableau
+
+**Adresse reconnue**:
+Adresse e-mail dont Looty sait qu'elle appartient à une personne : déclarée vérifiée par son fournisseur de connexion, vérifiée sur son compte local, ou ajoutée à la main puis confirmée par un lien.
+_Avoid_: alias (réservé au nom du tableau dans son adresse)
+
+**Mail à confirmer**:
+Mail envoyé à l'*adresse de l'instance* depuis une *adresse reconnue*, mais dont la signature ne prouve pas l'auteur. Il attend dans la boîte de réception de la personne, qui crée la tâche ou l'ignore, et la quitte après 14 jours.
+_Avoid_: brouillon, tâche en attente
+
 **Tableau relié**:
 Tableau partagé rattaché à un ou plusieurs dépôts GitHub par un administrateur de l'espace : leurs issues ouvertes y deviennent des tâches. Délier un dépôt garde ses tâches, sans lien.
 _Avoid_: tableau synchronisé, miroir

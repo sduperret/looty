@@ -285,6 +285,7 @@ fun notificationText(n: Notification): String {
         "completed" -> stringResource(R.string.n_completed, who)
         "unblocked" -> stringResource(R.string.n_unblocked)
         "mail" -> stringResource(R.string.n_mail)
+        "mail_confirm" -> stringResource(R.string.n_mail_confirm)
         "announcement" -> stringResource(R.string.n_announcement, who)
         "app_update" -> stringResource(R.string.update_available_title)
         else -> stringResource(R.string.n_other)

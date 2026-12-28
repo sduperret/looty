@@ -32,6 +32,8 @@ pub const EVENTS: &[(&str, bool, bool)] = &[
     ("task_unblocked", false, true),
     ("mail_received", false, true),
     ("moodle_received", false, true),
+    // Mails envoyés à l'adresse de l'instance, à confirmer avant d'en faire des tâches (ADR 0029).
+    ("mail_confirm", false, true),
     ("announcement", true, true),
     // Partage d'une page (l'e-mail du premier partage à une personne extérieure part à part) et demandes d'accès.
     ("page_shared", false, true),
@@ -53,6 +55,7 @@ pub fn event_of(kind: &str, target: &str) -> &'static str {
         "unblocked" => "task_unblocked",
         "mail" => "mail_received",
         "moodle" => "moodle_received",
+        "mail_confirm" => "mail_confirm",
         "announcement" => "announcement",
         "share" => "page_shared",
         "access_request" => "access_request",
@@ -418,6 +421,8 @@ async fn message(state: &AppState, p: &Pending) -> Rendered {
             (Some(from), _) => format!("Nouveau message de {from} : {title}"),
             _ => "Nouveau message".into(),
         },
+        ("mail_confirm", false) => "Emails are waiting for your confirmation to become tasks".into(),
+        ("mail_confirm", true) => "Des mails attendent votre confirmation pour devenir des tâches".into(),
         ("moodle_received", false) => match p.data["from"].as_str() {
             Some(from) => format!("Moodle — {from}: {title}"),
             None => format!("Moodle: {title}"),

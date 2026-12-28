@@ -3,6 +3,7 @@ import {
   Mail, MailOpen, RefreshCw, ExternalLink, Plus, MoreHorizontal, Pencil, Trash2, Paperclip, AlertTriangle, ArrowLeft, Image, Star,
   Inbox, Send, FileText, Archive, ShieldAlert, Folder, FolderPlus, ChevronRight, Reply, ReplyAll, Forward, FolderInput, Search, X,
   CornerUpLeft, PenSquare, Eraser, CheckCheck, PanelLeft, Download, CirclePlus,
+  MailPlus,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { useQueryClient, type InfiniteData } from '@tanstack/vue-query'
@@ -12,13 +13,14 @@ import { useAppHandoff } from '~/composables/useAppHandoff'
 import { api, errorMessage } from '~/composables/api'
 import { useI18n } from '~/composables/useI18n'
 import { useBreakpoint } from '~/composables/useBreakpoint'
-import { useWorkspace } from '~/composables/useWorkspace'
+import { useUi } from '~/composables/useUi'
 import { confirmDialog, promptDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
 import {
   useMailAccounts, useMailFolders, useMailFolder, useFolderMessage, useMailInvalidate, useComposeDraft, useComposeDirty, mailDoc, mailKeys, mailActions, attachmentUrl,
   type MailAccount, type MailFolder, type FolderSummary, type MailAddress, type MailFilter, type FolderRole, type ComposeDraft,
 } from '~/composables/useMail'
+import { useMyIntake } from '~/composables/useMailIntake'
 
 definePageMeta({ layout: 'workspace' })
 
@@ -347,6 +349,8 @@ const bulkMoveOpen = ref(false)
 // --- Comptes : actions ---
 const dialogOpen = ref(false)
 const editing = ref<MailAccount | null>(null)
+const { data: intake } = useMyIntake()
+const taskMailOpen = ref(false)
 function addAccount() { editing.value = null; dialogOpen.value = true }
 function onSaved(a: MailAccount) { if (!editing.value) go(a.id) }
 const refreshing = ref(false)
@@ -386,24 +390,20 @@ const readMoreOpen = ref(false)
 
 // Actions rapides sous l'en-tête : archiver (dossier d'archives du compte) et créer une tâche à partir du message.
 const archiveFolder = computed(() => folders.value.find((f) => f.role === 'archive' && f.selectable) ?? null)
-const { boards, wsId } = useWorkspace()
-const taskOpen = ref(false)
-async function createTask(boardId: string) {
+const { openCreateTask } = useUi()
+const drafting = ref(false)
+/** Ouvre « Nouvelle tâche » remplie d'après le message : rien n'est créé avant validation. */
+async function createTask() {
   const m = message.value
-  if (!m) return
+  const a = account.value
+  if (!m || !a || drafting.value) return
+  drafting.value = true
   try {
-    const board = await api<{ name: string; columns: { id: string; position: number }[] }>(`/api/boards/${boardId}`)
-    const col = [...board.columns].sort((a, b) => a.position - b.position)[0]
-    if (!col) return
-    await api(`/api/boards/columns/${col.id}/tasks`, { method: 'POST', body: { title: m.subject || current.value?.subject || t('mail.noSubject') } })
-    qc.invalidateQueries({ queryKey: ['board', boardId] })
-    qc.invalidateQueries({ queryKey: ['ws', wsId.value, 'my-tasks'] })
-    toast.success(t('mail.taskCreated', { board: board.name }))
-  } catch (e) { toast.error(errorMessage(e)) }
+    const d = await api<{ title: string; description: string; removed: string[]; attachments: { index: number; name: string; size: number }[] }>(`/api/mail/accounts/${a.id}/folder/task-draft?${new URLSearchParams({ name: m.folder, uid: String(m.uid) })}`)
+    if (selected.value !== m.uid) return
+    openCreateTask({ title: d.title || t('mail.noSubject'), html: d.description, mail: { account: a.id, folder: m.folder, uid: m.uid, attachments: d.attachments, removed: d.removed } })
+  } catch { /* `api` a déjà affiché l'erreur */ } finally { drafting.value = false }
 }
-const taskItems = computed<MenuItem[]>(() => (boards.data.value ?? []).length
-  ? (boards.data.value ?? []).map((b) => ({ label: b.name, onSelect: () => createTask(b.id) }))
-  : [{ label: t('mail.taskNoBoard'), disabled: true, onSelect: () => {} }])
 function openWebmail(a: MailAccount | null) { if (a?.webmail_url) window.open(a.webmail_url, '_blank', 'noopener') }
 
 // --- Raccourcis clavier ---
@@ -454,6 +454,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
     <div v-if="loadingAccounts" class="mail-empty"><UiSpinner /></div>
     <UiEmpty v-else-if="!account" class="mail-empty" :icon="Mail" :title="t('mail.emptyTitle')" :description="t('mail.emptyHint')">
       <UiButton variant="primary" :icon="Plus" @click="addAccount">{{ t('mail.addAccount') }}</UiButton>
+      <UiButton v-if="intake?.enabled" variant="ghost" :icon="MailPlus" @click="taskMailOpen = true">{{ t('mailIntake.open') }}</UiButton>
     </UiEmpty>
 
     <div v-else class="mail" :class="{ reading: selected != null, docked, 'folders-open': paneVisible }">
@@ -493,6 +494,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
           </span>
         </div>
         <button v-if="folders.length" class="n-new" @click="newFolder()"><FolderPlus :size="13" /> {{ t('mail.newFolder') }}</button>
+        <button v-if="intake?.enabled" class="n-new n-tasks" @click="taskMailOpen = true"><MailPlus :size="13" /> {{ t('mailIntake.open') }}</button>
       </nav>
       <div v-if="foldersOpen && !docked" class="m-nav-backdrop" @click="foldersOpen = false" />
 
@@ -584,9 +586,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
           </header>
           <div class="r-acts" role="toolbar" :aria-label="t('mail.actions')">
             <UiButton v-if="isMobile" size="sm" variant="ghost" :icon="ArrowLeft" :aria-label="t('common.close')" @click="selected = null" />
-            <UiMenu v-model:open="taskOpen" :items="taskItems" placement="bottom-start">
-              <UiButton size="sm" variant="primary" :icon="CirclePlus" :disabled="!message">{{ t('mail.createTask') }}</UiButton>
-            </UiMenu>
+            <UiButton size="sm" variant="primary" :icon="CirclePlus" :disabled="!message" :loading="drafting" @click="createTask">{{ t('mail.createTask') }}</UiButton>
             <UiTooltip :text="t('mail.reply')" shortcut="R"><UiButton size="sm" variant="ghost" :icon="Reply" :disabled="!message" @click="reply(false)">{{ t('mail.reply') }}</UiButton></UiTooltip>
             <UiButton v-if="archiveFolder && current && folderName !== archiveFolder.name" size="sm" variant="ghost" :icon="Archive" @click="moveTo([current], archiveFolder.name)">{{ t('mail.archiveAction') }}</UiButton>
             <span class="l-spacer" />
@@ -617,6 +617,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
       </section>
     </div>
 
+    <MailTaskByMail v-if="intake?.enabled" v-model:open="taskMailOpen" />
     <MailAccountDialog v-model:open="dialogOpen" :account="editing" @saved="onSaved" />
     <MailCompose />
     </AppDemoLock>
@@ -625,7 +626,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 
 <style scoped>
 .page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.mail-empty { flex: 1; display: grid; place-items: center; }
+.mail-empty { flex: 1; display: grid; place-items: center; align-content: center; }
 .mail { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 380px) 1fr; position: relative; }
 
 .m-nav { overflow-y: auto; border-right: 1px solid var(--border); padding: 8px 6px; display: flex; flex-direction: column; gap: 1px; background: var(--bg-panel); position: absolute; inset: 0 auto 0 0; width: 260px; z-index: 20; transform: translateX(-100%); visibility: hidden; transition: transform .18s, visibility 0s .18s; box-shadow: var(--shadow-lg); }
@@ -662,6 +663,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 .n-more:hover { background: var(--bg-active); color: var(--text); }
 @media (hover: none) { .n-more { opacity: 1; } }
 .n-new { flex: none; display: flex; align-items: center; gap: 6px; padding: 5px 8px; margin-top: 4px; font-size: var(--fs-sm); color: var(--text-3); border-radius: var(--r-sm); text-align: left; }
+.n-tasks { margin-top: auto; }
 .n-new:hover { background: var(--bg-hover); color: var(--text-2); }
 .n-error { margin: 4px 8px; font-size: var(--fs-sm); color: var(--red); }
 
