@@ -1,0 +1,67 @@
+---
+title: "Incoming webhooks"
+seoTitle: "Create Looty tasks from Uptime Kuma, n8n or a script"
+description: "Give another tool a secret address on a Looty board: it creates tasks, updates them and completes them, with no access token and nothing to read."
+---
+
+An incoming webhook is a secret address on a board. Another tool sends a message there and Looty creates a task. A site goes down: the task appears. It comes back: the task is completed.
+
+For the other direction, from Looty to your tools, see [API, access tokens and webhooks](/docs/use/features/api-webhooks/).
+
+## Create a webhook
+
+You need the right to manage boards.
+
+1. In *Board settings > Extensions*, turn on **Incoming webhook**.
+2. Choose **New webhook**, give it the name of the tool, and choose the column where tasks arrive.
+3. Copy the address. It is shown only once.
+
+Whoever has the address can create tasks in this board, but can read nothing. The webhook only acts on the tasks it created, as long as they stay in the board. If the address leaks, choose **New address**: the old one stops working at once.
+
+## Send a message
+
+Send JSON with `POST`:
+
+```sh
+curl -X POST 'https://looty.example.org/api/hooks/board/SECRET' \
+  -d '{"title": "Backup failed", "description": "See https://backup.example.org", "key": "backup"}'
+```
+
+| Field | Role |
+|---|---|
+| `title` | Title of the task. Required, except with `done`. Cut after 255 characters. |
+| `description` | Plain text. Addresses become links. Cut after 10,000 characters. |
+| `priority` | `1` urgent, `2` high, `3` medium, `4` low, `0` none. |
+| `due_date` | `2027-01-31`, or a full date such as `2027-01-31T18:00:00Z`. |
+| `key` | Your identifier for the subject. If an open task already has this key, it is updated and no other one is created. |
+| `done` | `true` completes the open task with this `key`. The other fields are then ignored. |
+
+Without a `key`, each message creates a task. Once a task is completed, the next message with its key creates a new one.
+
+Looty answers `{"status": "created"}`, `updated`, `completed` or `ignored`. An error gives its reason, for example `{"error": "title_required"}`. The same information is in **Messages received**, which keeps the last 20, without their content.
+
+A webhook accepts 60 messages a minute, 64 KB each, and 500 open tasks. Beyond that, it refuses messages.
+
+## Uptime Kuma
+
+Add a notification of type **Webhook**, paste the address, choose **Custom body**, and enter:
+
+```liquid
+{
+  "title": {{ msg | json }},
+  "description": {{ hostnameOrURL | json }},
+  "key": {{ monitorJSON.id | default: "test" | json }},
+  "done": {% if heartbeatJSON.status == 1 %}true{% else %}false{% endif %}
+}
+```
+
+Each monitor has one task: created when the monitor goes down, completed when it is up again. The **Test** button creates a task too.
+
+## n8n and other automation tools
+
+In n8n, use an **HTTP Request** node: method `POST`, the webhook's address, and a JSON body with the fields above. This is also the way for a tool that does not let you choose what it sends: n8n receives its message and sends Looty the right fields.
+
+## If nothing arrives
+
+- **Messages received** is empty: the message did not reach Looty. Check the address, that the extension is on, and that no proxy asks for a sign-in on `/api/hooks/`. The person who hosts Looty can read [Addresses called by other services](/docs/host/install/#addresses-called-by-other-services).
+- The message is **Refused** or **Ignored**: the list gives the reason. A task that became a GitHub issue is no longer changed by the webhook.

@@ -14,6 +14,7 @@ mod setup;
 mod doctor;
 mod board;
 mod board_export;
+mod board_hooks;
 mod caldav;
 mod calendar;
 mod classes;
@@ -283,6 +284,7 @@ fn app(state: state::AppState) -> Router {
         .nest("/mail/intake", mail_intake::routes())
         .nest("/boards/{board_id}/mail", mail_intake::board_routes())
         .nest("/boards/{board_id}/extensions", extensions::routes())
+        .nest("/boards/{board_id}/hooks", board_hooks::board_routes())
         .nest("/workspaces/{workspace_id}/trash", trash::workspace_routes())
         .nest("/workspaces/{workspace_id}/events", events::workspace_routes())
         .nest("/workspaces/{workspace_id}/activity", activity::workspace_routes())

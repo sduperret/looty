@@ -20,11 +20,13 @@ Un jeton agit en votre nom et **n’a jamais plus de droits que vous** : si vous
 - **Espaces choisis** : il n’atteint que les espaces cochés ; le reste répond `403 token_workspace_scope`. Un jeton limité à des espaces ne peut pas utiliser les routes qui ne dépendent pas d’un espace (courrier, réglages…).
 - **Expiration** : passé la date, il répond `401 token_expired`.
 
-Un jeton ne peut jamais créer ni révoquer de jetons, ni demander la suppression de votre compte. Révoquez un jeton depuis la même page : il cesse de fonctionner immédiatement. Les jetons sont distincts des mots de passe d’application utilisés pour CalDAV.
+Un jeton ne peut jamais créer ni révoquer de jetons, ni gérer les [webhooks entrants](/fr/docs/use/features/incoming-webhooks/), ni demander la suppression de votre compte. Révoquez un jeton depuis la même page : il cesse de fonctionner immédiatement. Les jetons sont distincts des mots de passe d’application utilisés pour CalDAV.
 
 Le jeton n’est affiché qu’une fois, à la création : seule son empreinte est conservée.
 
 ## Webhooks
+
+Ces messages vont de Looty vers vos outils. Pour créer des tâches depuis un autre outil, utilisez un [webhook entrant](/fr/docs/use/features/incoming-webhooks/).
 
 Les administrateurs d’un espace ajoutent des webhooks dans **Réglages > Webhooks** : une adresse `https://` et les événements à envoyer.
 

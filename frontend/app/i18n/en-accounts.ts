@@ -1,5 +1,6 @@
 export default {
   errors: {
+    too_many_hooks: 'This board already has 20 webhooks', extension_off: 'This extension is off on this board',
     too_many_attempts: 'Too many attempts: wait a few minutes and try again',
     password_too_short: 'The password must have at least 12 characters',
     password_too_long: 'The password is too long',
@@ -130,6 +131,7 @@ export default {
       reachable: 'Public address and certificate',
       base_url: 'BASE_URL',
       proxy: 'Reverse proxy headers',
+      integrations: 'Address for webhooks and MCP',
       ws: 'Real-time updates (WebSocket /api/ws)',
       collab: 'Live editing (WebSocket /collab)',
       caldav: 'CalDAV discovery',
@@ -164,6 +166,8 @@ export default {
       host_mismatch: 'The proxy forwards another host name than BASE_URL: set the Host (or X-Forwarded-Host) header.',
       no_forwarded_proto: 'The proxy does not send X-Forwarded-Proto: https.',
       no_forwarded_for: 'The proxy does not send X-Forwarded-For: attempt limits would see the proxy, not the visitor.',
+      integrations_shape: 'INTEGRATIONS_BASE_URL must be an address with no path, such as https://hooks.example.org. It is ignored for now.',
+      integrations_blocked: 'Something other than Looty answers at this address: outside services cannot reach /api/hooks. Check that the proxy lets it through without a login page.',
       caldav_bad_status: 'Discovery at /.well-known/caldav does not answer as expected.',
       oidc_ok: 'The provider answers; the return address to register is shown.',
       oidc_none: 'No sign-in method: add an OpenID Connect provider or turn on local accounts.',

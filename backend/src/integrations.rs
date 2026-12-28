@@ -8,7 +8,7 @@ pub const GITHUB: &str = "/api/hooks/github";
 pub const MCP: &str = "/api/mcp";
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/github", post(crate::github::webhook))
+    Router::new().route("/github", post(crate::github::webhook)).nest("/board", crate::board_hooks::public_routes())
 }
 
 /// Valeur de `INTEGRATIONS_BASE_URL` ; vide compte comme absente.
@@ -23,7 +23,7 @@ pub fn valid(url: &str) -> bool {
     })
 }
 
-/// Une valeur mal formée est ignorée.
+/// Une valeur mal formée est ignorée ; le diagnostic la signale.
 pub fn resolve(configured: Option<&str>, base_url: &str) -> String {
     configured.filter(|v| valid(v)).unwrap_or(base_url).trim_end_matches('/').to_string()
 }

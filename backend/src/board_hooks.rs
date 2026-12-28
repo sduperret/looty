@@ -1,0 +1,606 @@
+//! Webhooks entrants d'un tableau (GLOSSARY, ADR 0032) : une adresse secrète où un autre outil crée,
+//! met à jour et termine ses propres tâches. Elle ne donne rien à lire.
+
+use axum::{
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path, State},
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post, put},
+    Json, Router,
+};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64URL;
+use base64::Engine;
+use chrono::{DateTime, NaiveDate, Utc};
+use dashmap::DashMap;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sqlx::PgPool;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+use uuid::Uuid;
+
+use crate::access::{board_workspace_for, hash_token, level, require_perm, AuthUser};
+use crate::error::{ApiError, ApiResult};
+use crate::state::AppState;
+
+const MAX_BODY: usize = 64 * 1024;
+const MAX_TITLE: usize = 255;
+const MAX_DESCRIPTION: usize = 10_000;
+const MAX_KEY: usize = 200;
+const MAX_HOOKS: i64 = 20;
+const PER_MINUTE: u32 = 60;
+/// Un outil mal réglé ne remplit pas le tableau sans fin.
+const MAX_OPEN: i64 = 500;
+const KEPT_MESSAGES: i64 = 20;
+
+pub fn public_routes() -> Router<AppState> {
+    Router::new().route("/{secret}", post(receive)).layer(DefaultBodyLimit::max(MAX_BODY))
+}
+
+pub fn board_routes() -> Router<AppState> {
+    Router::new().route("/", get(list).post(create)).route("/{id}", put(update).delete(remove)).route("/{id}/secret", post(renew)).route("/{id}/messages", get(messages))
+}
+
+// ---------------------------------------------------------------------------
+// Réglages
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Hook {
+    id: Uuid,
+    name: String,
+    column_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    last_received_at: Option<DateTime<Utc>>,
+}
+
+async fn manage(pool: &PgPool, user: &AuthUser, board: Uuid) -> ApiResult<()> {
+    let ws = board_workspace_for(pool, user, board).await?;
+    require_perm(pool, user, ws, |p| p.boards >= level::MANAGE).await?;
+    Ok(())
+}
+
+async fn list(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>) -> ApiResult<Json<Vec<Hook>>> {
+    manage(&state.pool, &user, board).await?;
+    Ok(Json(sqlx::query_as("SELECT id, name, column_id, created_at, last_received_at FROM board_hooks WHERE board_id = $1 ORDER BY created_at").bind(board).fetch_all(&state.pool).await?))
+}
+
+#[derive(Deserialize)]
+struct HookReq {
+    name: String,
+    column_id: Option<Uuid>,
+}
+
+async fn check(pool: &PgPool, board: Uuid, p: &HookReq) -> ApiResult<String> {
+    let name = p.name.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err(ApiError::bad_request("invalid_name"));
+    }
+    if let Some(c) = p.column_id {
+        let ok: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM board_columns WHERE id = $1 AND board_id = $2)").bind(c).bind(board).fetch_one(pool).await?;
+        if !ok {
+            return Err(ApiError::NotFound);
+        }
+    }
+    Ok(name.to_string())
+}
+
+fn new_secret() -> String {
+    B64URL.encode(rand::random::<[u8; 32]>())
+}
+
+fn address(state: &AppState, secret: &str) -> String {
+    format!("{}/api/hooks/board/{secret}", state.integrations_url)
+}
+
+async fn create(State(state): State<AppState>, user: AuthUser, Path(board): Path<Uuid>, Json(p): Json<HookReq>) -> ApiResult<Json<Value>> {
+    let pool = &state.pool;
+    manage(pool, &user, board).await?;
+    if !crate::extensions::is_on(pool, board, crate::extensions::WEBHOOK).await? {
+        return Err(ApiError::bad_request("extension_off"));
+    }
+    let name = check(pool, board, &p).await?;
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM board_hooks WHERE board_id = $1").bind(board).fetch_one(pool).await?;
+    if count >= MAX_HOOKS {
+        return Err(ApiError::bad_request("too_many_hooks"));
+    }
+    let secret = new_secret();
+    let id: Uuid = sqlx::query_scalar("INSERT INTO board_hooks (board_id, name, column_id, secret_hash) VALUES ($1, $2, $3, $4) RETURNING id")
+        .bind(board)
+        .bind(name)
+        .bind(p.column_id)
+        .bind(hash_token(&secret))
+        .fetch_one(pool)
+        .await?;
+    Ok(Json(json!({ "id": id, "url": address(&state, &secret) })))
+}
+
+fn found(n: u64) -> ApiResult<StatusCode> {
+    if n == 0 { Err(ApiError::NotFound) } else { Ok(StatusCode::NO_CONTENT) }
+}
+
+async fn update(State(state): State<AppState>, user: AuthUser, Path((board, id)): Path<(Uuid, Uuid)>, Json(p): Json<HookReq>) -> ApiResult<StatusCode> {
+    let pool = &state.pool;
+    manage(pool, &user, board).await?;
+    let name = check(pool, board, &p).await?;
+    found(sqlx::query("UPDATE board_hooks SET name = $3, column_id = $4 WHERE id = $1 AND board_id = $2").bind(id).bind(board).bind(name).bind(p.column_id).execute(pool).await?.rows_affected())
+}
+
+async fn remove(State(state): State<AppState>, user: AuthUser, Path((board, id)): Path<(Uuid, Uuid)>) -> ApiResult<StatusCode> {
+    manage(&state.pool, &user, board).await?;
+    found(sqlx::query("DELETE FROM board_hooks WHERE id = $1 AND board_id = $2").bind(id).bind(board).execute(&state.pool).await?.rows_affected())
+}
+
+async fn renew(State(state): State<AppState>, user: AuthUser, Path((board, id)): Path<(Uuid, Uuid)>) -> ApiResult<Json<Value>> {
+    manage(&state.pool, &user, board).await?;
+    let secret = new_secret();
+    found(sqlx::query("UPDATE board_hooks SET secret_hash = $3 WHERE id = $1 AND board_id = $2").bind(id).bind(board).bind(hash_token(&secret)).execute(&state.pool).await?.rows_affected())?;
+    Ok(Json(json!({ "id": id, "url": address(&state, &secret) })))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Received {
+    status: String,
+    reason: Option<String>,
+    /// Absente si la tâche a été supprimée ou est devenue l'élément personnel de quelqu'un.
+    task_id: Option<Uuid>,
+    task_title: Option<String>,
+    received_at: DateTime<Utc>,
+}
+
+async fn messages(State(state): State<AppState>, user: AuthUser, Path((board, id)): Path<(Uuid, Uuid)>) -> ApiResult<Json<Vec<Received>>> {
+    manage(&state.pool, &user, board).await?;
+    Ok(Json(
+        sqlx::query_as(
+            "SELECT m.status, m.reason, t.id AS task_id, t.title AS task_title, m.received_at
+             FROM board_hook_messages m JOIN board_hooks h ON h.id = m.hook_id JOIN boards b ON b.id = h.board_id
+             LEFT JOIN (tasks t JOIN board_columns c ON c.id = t.column_id) ON t.id = m.task_id AND c.board_id = h.board_id AND t.private_to IS NOT DISTINCT FROM b.private_to
+             WHERE m.hook_id = $1 AND h.board_id = $2 ORDER BY m.id DESC LIMIT $3",
+        )
+        .bind(id)
+        .bind(board)
+        .bind(KEPT_MESSAGES)
+        .fetch_all(&state.pool)
+        .await?,
+    ))
+}
+
+/// Webhooks d'où viennent les tâches d'un tableau.
+pub(crate) async fn sources_of_board(pool: &PgPool, board: Uuid) -> ApiResult<Vec<(Uuid, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT k.task_id, COALESCE(h.name, k.hook_name) FROM board_hook_tasks k LEFT JOIN board_hooks h ON h.id = k.hook_id
+         JOIN tasks t ON t.id = k.task_id JOIN board_columns c ON c.id = t.column_id WHERE c.board_id = $1",
+    )
+    .bind(board)
+    .fetch_all(pool)
+    .await?)
+}
+
+pub(crate) async fn source_of(pool: &PgPool, task: Uuid) -> ApiResult<Option<String>> {
+    Ok(sqlx::query_scalar("SELECT COALESCE(h.name, k.hook_name) FROM board_hook_tasks k LEFT JOIN board_hooks h ON h.id = k.hook_id WHERE k.task_id = $1").bind(task).fetch_optional(pool).await?)
+}
+
+// ---------------------------------------------------------------------------
+// Messages reçus
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, PartialEq, Default)]
+struct Message {
+    title: String,
+    description: Option<String>,
+    priority: Option<i32>,
+    due_date: Option<DateTime<Utc>>,
+    key: Option<String>,
+    done: bool,
+}
+
+fn cut(s: &str, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
+fn text(v: &Value, name: &str, code: &'static str) -> Result<Option<String>, &'static str> {
+    match &v[name] {
+        Value::Null => Ok(None),
+        // Un octet nul ferait échouer PostgreSQL.
+        Value::String(s) => Ok(Some(s.replace('\0', "").trim().to_string()).filter(|s| !s.is_empty())),
+        _ => Err(code),
+    }
+}
+
+/// Jour seul : midi UTC, le même jour dans presque tous les fuseaux.
+fn date(s: &str) -> Option<DateTime<Utc>> {
+    if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+        return d.and_hms_opt(12, 0, 0).map(|d| d.and_utc());
+    }
+    DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&Utc))
+}
+
+fn parse(body: &[u8]) -> Result<Message, &'static str> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| "invalid_json")?;
+    if !v.is_object() {
+        return Err("invalid_json");
+    }
+    let key = match &v["key"] {
+        Value::Number(n) => Some(n.to_string()),
+        _ => text(&v, "key", "invalid_key")?,
+    };
+    if key.as_ref().is_some_and(|k| k.chars().count() > MAX_KEY) {
+        return Err("invalid_key");
+    }
+    let done = match &v["done"] {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        _ => return Err("invalid_done"),
+    };
+    if done {
+        // Le reste ne sert pas : le même modèle de message peut annoncer la panne et le retour à la normale.
+        return if key.is_some() { Ok(Message { key, done, ..Default::default() }) } else { Err("key_required") };
+    }
+    let title = text(&v, "title", "invalid_title")?.ok_or("title_required")?;
+    let priority = match &v["priority"] {
+        Value::Null => None,
+        p => Some(p.as_i64().filter(|p| (0..=4).contains(p)).ok_or("invalid_priority")? as i32),
+    };
+    let due_date = match text(&v, "due_date", "invalid_due_date")? {
+        None => None,
+        Some(s) => Some(date(&s).filter(|d| (1970..=9999).contains(&chrono::Datelike::year(d))).ok_or("invalid_due_date")?),
+    };
+    let description = text(&v, "description", "invalid_description")?.map(|d| crate::board::sanitize_rich_text(&crate::mail_task::text_to_html(&cut(&d, MAX_DESCRIPTION))));
+    let title = cut(&title.split_whitespace().collect::<Vec<_>>().join(" "), MAX_TITLE);
+    Ok(Message { title, description, priority, due_date, key, done })
+}
+
+/// Rang du message dans la minute en cours.
+fn hit(hook: Uuid) -> u32 {
+    static SEEN: OnceLock<DashMap<Uuid, (Instant, u32)>> = OnceLock::new();
+    let mut e = SEEN.get_or_init(DashMap::new).entry(hook).or_insert((Instant::now(), 0));
+    if e.0.elapsed() >= Duration::from_secs(60) {
+        *e = (Instant::now(), 0);
+    }
+    e.1 = e.1.saturating_add(1);
+    e.1
+}
+
+fn lock_of(hook: Uuid) -> Arc<tokio::sync::Mutex<()>> {
+    static L: OnceLock<DashMap<Uuid, Arc<tokio::sync::Mutex<()>>>> = OnceLock::new();
+    L.get_or_init(DashMap::new).entry(hook).or_default().clone()
+}
+
+#[derive(sqlx::FromRow)]
+struct Target {
+    id: Uuid,
+    name: String,
+    column_id: Option<Uuid>,
+    board_id: Uuid,
+    workspace_id: Uuid,
+    private_to: Option<Uuid>,
+}
+
+async fn record(pool: &PgPool, hook: Uuid, status: &str, reason: Option<&str>, task: Option<Uuid>) -> ApiResult<()> {
+    sqlx::query("INSERT INTO board_hook_messages (hook_id, status, reason, task_id) VALUES ($1, $2, $3, $4)").bind(hook).bind(status).bind(reason).bind(task).execute(pool).await?;
+    sqlx::query("DELETE FROM board_hook_messages WHERE hook_id = $1 AND id NOT IN (SELECT id FROM board_hook_messages WHERE hook_id = $1 ORDER BY id DESC LIMIT $2)").bind(hook).bind(KEPT_MESSAGES).execute(pool).await?;
+    sqlx::query("UPDATE board_hooks SET last_received_at = NOW() WHERE id = $1").bind(hook).execute(pool).await?;
+    Ok(())
+}
+
+async fn receive(State(state): State<AppState>, Path(secret): Path<String>, body: Bytes) -> ApiResult<Response> {
+    let pool = &state.pool;
+    // Adresse inconnue ou extension inactive : même réponse.
+    let hook: Target = sqlx::query_as(
+        "SELECT h.id, h.name, h.column_id, h.board_id, b.workspace_id, b.private_to FROM board_hooks h JOIN boards b ON b.id = h.board_id
+         WHERE h.secret_hash = $1 AND $2 = ANY(b.extensions)",
+    )
+    .bind(hash_token(&secret))
+    .bind(crate::extensions::WEBHOOK)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    let rank = hit(hook.id);
+    if rank > PER_MINUTE {
+        if rank == PER_MINUTE + 1 {
+            record(pool, hook.id, "refused", Some("too_many_messages"), None).await?;
+        }
+        return Ok((StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "60")], Json(json!({ "error": "too_many_messages" }))).into_response());
+    }
+    // Deux messages de même clé reçus ensemble créeraient deux tâches.
+    let lock = lock_of(hook.id);
+    let _one = lock.lock().await;
+    let result = match parse(&body) {
+        Ok(m) => apply(&state, &hook, &m).await?,
+        Err(code) => Err(code),
+    };
+    match result {
+        Ok((status, reason, task)) => {
+            record(pool, hook.id, status, reason, task).await?;
+            Ok(Json(json!({ "status": status })).into_response())
+        }
+        Err(code) => {
+            record(pool, hook.id, "refused", Some(code), None).await?;
+            Err(ApiError::bad_request(code))
+        }
+    }
+}
+
+type Outcome = Result<(&'static str, Option<&'static str>, Option<Uuid>), &'static str>;
+
+async fn apply(state: &AppState, hook: &Target, m: &Message) -> ApiResult<Outcome> {
+    let pool = &state.pool;
+    // Une tâche partie dans un autre tableau, ou devenue l'élément personnel de quelqu'un, n'est plus au webhook.
+    let open: Option<(Uuid, bool)> = match &m.key {
+        None => None,
+        Some(k) => {
+            sqlx::query_as(
+                "SELECT t.id, EXISTS(SELECT 1 FROM github_issues g WHERE g.task_id = t.id) FROM board_hook_tasks k JOIN tasks t ON t.id = k.task_id JOIN board_columns c ON c.id = t.column_id
+                 WHERE k.hook_id = $1 AND k.key = $2 AND NOT t.is_completed AND c.board_id = $3 AND t.private_to IS NOT DISTINCT FROM $4 ORDER BY t.created_at DESC LIMIT 1",
+            )
+            .bind(hook.id)
+            .bind(k)
+            .bind(hook.board_id)
+            .bind(hook.private_to)
+            .fetch_optional(pool)
+            .await?
+        }
+    };
+    match open {
+        // Son texte et son état se décident sur GitHub, au nom d'une personne (ADR 0026).
+        Some((task, true)) => Ok(Ok(("ignored", Some("linked_to_issue"), Some(task)))),
+        Some((task, false)) if m.done => {
+            crate::board::set_completed_externally(state, hook.board_id, task, true, None, Some(&hook.name), None).await?;
+            crate::board::emit_task(state, hook.workspace_id, "TASK_UPDATED", task).await;
+            Ok(Ok(("completed", None, Some(task))))
+        }
+        Some((task, false)) => {
+            let changed = sqlx::query(
+                "UPDATE tasks SET title = $2, description = COALESCE($3, description), priority = COALESCE($4, priority), due_date = COALESCE($5, due_date), updated_at = NOW()
+                 WHERE id = $1 AND (title, description, priority, due_date) IS DISTINCT FROM ($2, COALESCE($3, description), COALESCE($4, priority), COALESCE($5, due_date))",
+            )
+            .bind(task)
+            .bind(&m.title)
+            .bind(&m.description)
+            .bind(m.priority)
+            .bind(m.due_date)
+            .execute(pool)
+            .await?
+            .rows_affected();
+            if changed > 0 {
+                crate::board::emit_task(state, hook.workspace_id, "TASK_UPDATED", task).await;
+            }
+            Ok(Ok(("updated", None, Some(task))))
+        }
+        None if m.done => Ok(Ok(("ignored", Some("nothing_to_complete"), None))),
+        None => add(state, hook, m).await,
+    }
+}
+
+async fn add(state: &AppState, hook: &Target, m: &Message) -> ApiResult<Outcome> {
+    let pool = &state.pool;
+    let open: i64 = sqlx::query_scalar("SELECT count(*) FROM board_hook_tasks k JOIN tasks t ON t.id = k.task_id WHERE k.hook_id = $1 AND NOT t.is_completed").bind(hook.id).fetch_one(pool).await?;
+    if open >= MAX_OPEN {
+        return Ok(Err("too_many_open_tasks"));
+    }
+    let column: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM board_columns WHERE board_id = $1 ORDER BY (id = $2) IS TRUE DESC, position LIMIT 1").bind(hook.board_id).bind(hook.column_id).fetch_optional(pool).await?;
+    let Some(column) = column else { return Ok(Err("board_has_no_column")) };
+    let position = crate::board::next_task_position(pool, column).await?;
+    let mut tx = pool.begin().await?;
+    let task: Uuid = sqlx::query_scalar("INSERT INTO tasks (column_id, title, description, position, priority, due_date, private_to) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id")
+        .bind(column)
+        .bind(&m.title)
+        .bind(&m.description)
+        .bind(position)
+        .bind(m.priority.unwrap_or(0))
+        .bind(m.due_date)
+        .bind(hook.private_to)
+        .fetch_one(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO board_hook_tasks (task_id, hook_id, hook_name, key) VALUES ($1, $2, $3, $4)").bind(task).bind(hook.id).bind(&hook.name).bind(&m.key).execute(&mut *tx).await?;
+    tx.commit().await?;
+    crate::board::emit_task(state, hook.workspace_id, "TASK_CREATED", task).await;
+    Ok(Ok(("created", None, Some(task))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, http::Request};
+    use std::collections::HashMap;
+    use tower::ServiceExt;
+    use tower_sessions::{
+        cookie::time::{Duration as Span, OffsetDateTime},
+        session::{Id, Record},
+        SessionStore,
+    };
+
+    struct W {
+        pool: PgPool,
+        app: Router,
+        ana: Uuid,
+        ben: Uuid,
+        board: Uuid,
+        cols: Vec<Uuid>,
+    }
+
+    impl W {
+        async fn new(pool: PgPool) -> W {
+            crate::session_store::PgSessionStore::new(pool.clone()).migrate().await.unwrap();
+            let mut state = AppState::new(pool.clone(), "https://looty.example.org".into());
+            state.integrations_url = "https://hooks.example.org".into();
+            let ws: Uuid = sqlx::query_scalar("INSERT INTO workspaces (name) VALUES ('Team') RETURNING id").fetch_one(&pool).await.unwrap();
+            let mut people = Vec::new();
+            for (n, role) in [("ana", "owner"), ("ben", "viewer")] {
+                let u: Uuid = sqlx::query_scalar("INSERT INTO users (email, name) VALUES ($1 || '@example.org', $1) RETURNING id").bind(n).fetch_one(&pool).await.unwrap();
+                sqlx::query("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)").bind(ws).bind(u.to_string()).bind(role).execute(&pool).await.unwrap();
+                people.push(u);
+            }
+            let board: Uuid = sqlx::query_scalar("INSERT INTO boards (workspace_id, name) VALUES ($1, 'B') RETURNING id").bind(ws).fetch_one(&pool).await.unwrap();
+            let mut cols = Vec::new();
+            for (i, c) in ["Todo", "Alerts", "Done"].iter().enumerate() {
+                cols.push(sqlx::query_scalar("INSERT INTO board_columns (board_id, name, position) VALUES ($1, $2, $3) RETURNING id").bind(board).bind(c).bind(i as f64 + 1.0).fetch_one(&pool).await.unwrap());
+            }
+            W { app: crate::app(state), pool, ana: people[0], ben: people[1], board, cols }
+        }
+
+        async fn api(&self, user: Uuid, method: &str, path: &str, body: Value) -> (u16, Value) {
+            let mut r = Record { id: Id::default(), data: HashMap::from([(crate::access::SESSION_USER_KEY.to_string(), json!(user))]), expiry_date: OffsetDateTime::now_utc() + Span::days(1) };
+            crate::session_store::PgSessionStore::new(self.pool.clone()).create(&mut r).await.unwrap();
+            let req = Request::builder().method(method).uri(format!("/api/boards/{}{path}", self.board)).header("cookie", format!("looty_session={}", r.id)).header("content-type", "application/json");
+            self.read(req.body(Body::from(body.to_string())).unwrap()).await
+        }
+
+        async fn read(&self, req: Request<Body>) -> (u16, Value) {
+            let res = self.app.clone().oneshot(req).await.unwrap();
+            let status = res.status().as_u16();
+            let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+            (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        }
+
+        /// Webhook prêt à servir : son identifiant et le chemin de son adresse.
+        async fn hook(&self, column: Option<Uuid>) -> (String, String) {
+            assert_eq!(self.api(self.ana, "PUT", "/extensions/webhook", json!({ "active": true })).await.0, 200);
+            let (s, v) = self.api(self.ana, "POST", "/hooks", json!({ "name": "Kuma", "column_id": column })).await;
+            assert_eq!(s, 200, "{v}");
+            (v["id"].as_str().unwrap().into(), v["url"].as_str().unwrap().strip_prefix("https://hooks.example.org").unwrap().into())
+        }
+
+        async fn send(&self, path: &str, body: impl ToString) -> (u16, Value) {
+            // Uptime Kuma envoie son JSON avec ce type.
+            self.read(Request::builder().method("POST").uri(path).header("content-type", "application/x-www-form-urlencoded").body(Body::from(body.to_string())).unwrap()).await
+        }
+
+        async fn tasks(&self) -> Vec<(String, bool, Uuid)> {
+            sqlx::query_as("SELECT title, is_completed, column_id FROM tasks ORDER BY created_at").fetch_all(&self.pool).await.unwrap()
+        }
+    }
+
+    #[test]
+    fn messages_are_read_strictly() {
+        let ok = |v: Value| parse(v.to_string().as_bytes()).unwrap();
+        let m = ok(json!({ "title": "  Site\n down ", "description": "See https://a.test/<b>\u{0}", "priority": 4, "due_date": "2027-01-31", "key": 12 }));
+        assert_eq!((m.title.as_str(), m.key.as_deref(), m.priority), ("Site down", Some("12"), Some(4)));
+        assert_eq!(m.due_date.unwrap().to_rfc3339(), "2027-01-31T12:00:00+00:00");
+        let html = m.description.unwrap();
+        assert!(html.contains("href=\"https://a.test/") && !html.contains("<b>"), "{html}");
+        assert_eq!(ok(json!({ "title": "é".repeat(400) })).title.chars().count(), 255);
+        assert_eq!(ok(json!({ "title": "x", "key": "  " })).key, None);
+        assert!(ok(json!({ "done": true, "key": "a", "priority": "whatever" })).done);
+        for (v, code) in [
+            (json!([]), "invalid_json"),
+            (json!({}), "title_required"),
+            (json!({ "title": " " }), "title_required"),
+            (json!({ "title": 3 }), "invalid_title"),
+            (json!({ "title": "x", "priority": 5 }), "invalid_priority"),
+            (json!({ "title": "x", "due_date": "tomorrow" }), "invalid_due_date"),
+            (json!({ "title": "x", "done": "yes" }), "invalid_done"),
+            (json!({ "done": true }), "key_required"),
+            (json!({ "title": "x", "key": "k".repeat(201) }), "invalid_key"),
+        ] {
+            assert_eq!(parse(v.to_string().as_bytes()), Err(code), "{v}");
+        }
+        assert_eq!(parse(b"title=x"), Err("invalid_json"));
+    }
+
+    #[sqlx::test]
+    async fn an_alert_is_created_once_then_completed_then_starts_again(pool: PgPool) {
+        let w = W::new(pool).await;
+        let (id, url) = w.hook(Some(w.cols[1])).await;
+        assert_eq!(w.send(&url, json!({ "title": "Site down", "key": 7, "done": false })).await, (200, json!({ "status": "created" })));
+        assert_eq!(w.send(&url, json!({ "title": "Site down for 5 min", "key": 7, "priority": 3 })).await.1["status"], "updated");
+        assert_eq!(w.tasks().await, [("Site down for 5 min".to_string(), false, w.cols[1])]);
+        assert_eq!(w.send(&url, json!({ "title": "Site up", "key": 7, "done": true })).await.1["status"], "completed");
+        assert_eq!(w.send(&url, json!({ "title": "Site up", "key": 7, "done": true })).await.1["status"], "ignored");
+        assert_eq!(w.tasks().await, [("Site down for 5 min".to_string(), true, w.cols[1])]);
+        assert_eq!(w.send(&url, json!({ "title": "Down again", "key": 7 })).await.1["status"], "created");
+        assert_eq!(w.send(&url, json!({ "title": "No key" })).await.1["status"], "created");
+        assert_eq!(w.send(&url, json!({ "title": "No key" })).await.1["status"], "created");
+        assert_eq!(w.tasks().await.len(), 4);
+
+        assert_eq!(w.send(&url, "not json").await, (400, json!({ "error": "invalid_json" })));
+        let (_, log) = w.api(w.ana, "GET", &format!("/hooks/{id}/messages"), Value::Null).await;
+        assert_eq!((&log[0]["status"], &log[0]["reason"]), (&json!("refused"), &json!("invalid_json")));
+        assert_eq!((&log[1]["status"], &log[1]["task_title"]), (&json!("created"), &json!("No key")));
+
+        let (_, board) = w.api(w.ana, "GET", "", Value::Null).await;
+        assert_eq!(board["columns"][1]["tasks"][0]["webhook"], "Kuma");
+        assert_eq!(w.api(w.ana, "DELETE", &format!("/hooks/{id}"), Value::Null).await.0, 204);
+        assert_eq!(w.send(&url, json!({ "title": "x" })).await.0, 404);
+        let (_, board) = w.api(w.ana, "GET", "", Value::Null).await;
+        assert_eq!(board["columns"][1]["tasks"][0]["webhook"], "Kuma", "the task still says where it came from");
+    }
+
+    #[sqlx::test]
+    async fn messages_received_together_make_one_task(pool: PgPool) {
+        let w = W::new(pool).await;
+        let (_, url) = w.hook(None).await;
+        futures::future::join_all((0..6).map(|_| w.send(&url, json!({ "title": "Down", "key": "a" })))).await;
+        assert_eq!(w.tasks().await, [("Down".to_string(), false, w.cols[0])]);
+    }
+
+    #[sqlx::test]
+    async fn a_hook_never_reaches_beyond_its_own_tasks(pool: PgPool) {
+        let w = W::new(pool).await;
+        let (_, one) = w.hook(None).await;
+        let (_, two) = w.hook(None).await;
+        w.send(&one, json!({ "title": "One", "key": "k" })).await;
+        assert_eq!(w.send(&two, json!({ "key": "k", "done": true })).await.1["status"], "ignored");
+        // Déplacée dans un autre tableau : elle n'est plus à portée.
+        let other: Uuid = sqlx::query_scalar("INSERT INTO boards (workspace_id, name) SELECT workspace_id, 'Other' FROM boards WHERE id = $1 RETURNING id").bind(w.board).fetch_one(&w.pool).await.unwrap();
+        let col: Uuid = sqlx::query_scalar("INSERT INTO board_columns (board_id, name, position) VALUES ($1, 'X', 1) RETURNING id").bind(other).fetch_one(&w.pool).await.unwrap();
+        sqlx::query("UPDATE tasks SET column_id = $1").bind(col).execute(&w.pool).await.unwrap();
+        assert_eq!(w.send(&one, json!({ "key": "k", "done": true })).await.1["status"], "ignored");
+        assert_eq!(w.send(&one, json!({ "title": "Again", "key": "k" })).await.1["status"], "created");
+        assert_eq!(w.tasks().await[0], ("One".to_string(), false, col));
+    }
+
+    #[sqlx::test]
+    async fn an_inactive_extension_answers_like_an_unknown_address(pool: PgPool) {
+        let w = W::new(pool).await;
+        let (id, url) = w.hook(None).await;
+        w.api(w.ana, "PUT", "/extensions/webhook", json!({ "active": false })).await;
+        let off = w.send(&url, json!({ "title": "x" })).await;
+        assert_eq!(off, w.send("/api/hooks/board/unknown", json!({ "title": "x" })).await);
+        assert_eq!(off.0, 404);
+        assert_eq!(w.api(w.ana, "POST", "/hooks", json!({ "name": "n" })).await.1["error"], "extension_off");
+        w.api(w.ana, "PUT", "/extensions/webhook", json!({ "active": true })).await;
+        assert_eq!(w.send(&url, json!({ "title": "x" })).await.0, 200, "the address comes back unchanged");
+
+        let (_, v) = w.api(w.ana, "POST", &format!("/hooks/{id}/secret"), Value::Null).await;
+        let new = v["url"].as_str().unwrap().strip_prefix("https://hooks.example.org").unwrap();
+        assert_eq!((w.send(&url, json!({ "title": "x" })).await.0, w.send(new, json!({ "title": "x" })).await.0), (404, 200));
+    }
+
+    #[sqlx::test]
+    async fn only_board_managers_see_the_hooks(pool: PgPool) {
+        let w = W::new(pool).await;
+        let (id, _) = w.hook(None).await;
+        for (m, p) in [("GET", "/hooks".to_string()), ("POST", "/hooks".into()), ("PUT", format!("/hooks/{id}")), ("DELETE", format!("/hooks/{id}")), ("POST", format!("/hooks/{id}/secret")), ("GET", format!("/hooks/{id}/messages"))] {
+            assert_eq!(w.api(w.ben, m, &p, json!({ "name": "n" })).await.0, 403, "{m} {p}");
+        }
+        let (_, v) = w.api(w.ana, "GET", "/hooks", Value::Null).await;
+        assert!(v[0].get("secret_hash").is_none() && v[0].get("url").is_none(), "{v}");
+        assert_eq!(w.api(w.ana, "PUT", &format!("/hooks/{id}"), json!({ "name": "n", "column_id": Uuid::new_v4() })).await.0, 404);
+    }
+
+    #[sqlx::test]
+    async fn floods_and_large_messages_are_refused(pool: PgPool) {
+        let w = W::new(pool).await;
+        let (id, url) = w.hook(None).await;
+        assert_eq!(w.send(&url, "x".repeat(MAX_BODY + 1)).await.0, 413);
+        for _ in 0..PER_MINUTE {
+            assert_eq!(w.send(&url, json!({ "title": "x", "key": "k" })).await.0, 200);
+        }
+        assert_eq!((w.send(&url, json!({ "title": "x" })).await.0, w.send(&url, json!({ "title": "x" })).await.0), (429, 429));
+        let (_, log) = w.api(w.ana, "GET", &format!("/hooks/{id}/messages"), Value::Null).await;
+        let reasons: Vec<_> = log.as_array().unwrap().iter().filter(|m| m["reason"] == "too_many_messages").collect();
+        assert_eq!((log.as_array().unwrap().len(), reasons.len()), (KEPT_MESSAGES as usize, 1));
+    }
+
+    #[sqlx::test]
+    async fn on_a_personal_board_the_task_stays_personal(pool: PgPool) {
+        let w = W::new(pool).await;
+        sqlx::query("UPDATE boards SET private_to = $1").bind(w.ana).execute(&w.pool).await.unwrap();
+        let (_, url) = w.hook(None).await;
+        w.send(&url, json!({ "title": "Mine" })).await;
+        assert_eq!(sqlx::query_scalar::<_, Option<Uuid>>("SELECT private_to FROM tasks").fetch_one(&w.pool).await.unwrap(), Some(w.ana));
+    }
+}

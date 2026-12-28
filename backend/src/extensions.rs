@@ -16,7 +16,8 @@ use crate::state::AppState;
 
 pub const GITHUB: &str = "github";
 pub const EMAIL: &str = "email";
-const ALL: [&str; 2] = [GITHUB, EMAIL];
+pub const WEBHOOK: &str = "webhook";
+const ALL: [&str; 3] = [GITHUB, EMAIL, WEBHOOK];
 
 /// Extensions qu'un modèle peut transmettre : un dépôt GitHub appartient à son tableau.
 pub fn for_template(list: &[String]) -> Vec<String> {
@@ -66,6 +67,7 @@ async fn describe(pool: &PgPool, user: &AuthUser, ctx: &Ctx) -> ApiResult<Vec<Ex
                 Err(ApiError::Forbidden) => Some("admins_only"),
                 Err(e) => return Err(e),
             },
+            WEBHOOK => None,
             _ => (!crate::mail_intake::config(pool).await?.is_some_and(|c| c.active())).then_some("not_configured"),
         };
         out.push(Extension { key, active, blocked });

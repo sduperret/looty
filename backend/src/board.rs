@@ -136,6 +136,9 @@ pub struct TaskWithEnrichment {
     pub blocks: Vec<crate::dependencies::TaskRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub github: Option<crate::github_sync::IssueRef>,
+    /// Nom du webhook entrant qui a créé la tâche.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webhook: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -282,7 +285,8 @@ pub async fn load_task_enriched(pool: &PgPool, task_id: Uuid) -> ApiResult<TaskW
     let groups: Vec<Uuid> = sqlx::query_scalar("SELECT group_id FROM task_groups WHERE task_id = $1").bind(task_id).fetch_all(pool).await?;
     let github = crate::github_sync::issue_of(pool, task_id).await?;
     let crate::dependencies::Links { blocked_by, blocks } = crate::dependencies::links_of(pool, task_id).await?;
-    Ok(TaskWithEnrichment { task, labels, assignees, validations, wont_do, groups, blocked_by, blocks, github })
+    let webhook = crate::board_hooks::source_of(pool, task_id).await?;
+    Ok(TaskWithEnrichment { task, labels, assignees, validations, wont_do, groups, blocked_by, blocks, github, webhook })
 }
 
 pub(crate) async fn emit_task(state: &AppState, workspace_id: Uuid, kind: &str, task_id: Uuid) {
@@ -840,6 +844,7 @@ pub(crate) async fn get_board(
         true => HashMap::new(),
         false => crate::github_sync::issues_of_board(&pool, board_id).await?.into_iter().map(|i| (i.task_id, i)).collect(),
     };
+    let mut hooks: HashMap<Uuid, String> = crate::board_hooks::sources_of_board(&pool, board_id).await?.into_iter().collect();
     let mut links = crate::dependencies::links_of_board(&pool, board_id, user.id).await?;
     let mut tasks_of: HashMap<Uuid, Vec<TaskWithEnrichment>> = HashMap::new();
     for task in tasks {
@@ -855,6 +860,7 @@ pub(crate) async fn get_board(
             blocked_by,
             blocks,
             github: issues.remove(&id),
+            webhook: hooks.remove(&id),
         });
     }
     let columns = columns

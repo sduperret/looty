@@ -51,6 +51,7 @@ pub async fn run(pool: Option<&PgPool>, base_url: &str, local_accounts: bool, he
     let mut out = vec![check_base_url(base_url)];
     out.push(check_reachable(base_url).await);
     out.push(check_proxy(base_url, headers));
+    out.push(check_integrations(crate::integrations::configured().as_deref(), base_url).await);
     out.push(check_caldav(base_url).await);
     match pool {
         Some(pool) => {
@@ -134,6 +135,24 @@ async fn check_reachable(base: &str) -> Check {
                 check("reachable", Status::Warn, "self_unreachable", text)
             }
         }
+    }
+}
+
+/// Webhooks et MCP : l'adresse donnée aux services extérieurs mène bien à Looty, sans page de connexion devant.
+async fn check_integrations(configured: Option<&str>, base: &str) -> Check {
+    if let Some(bad) = configured.filter(|v| !crate::integrations::valid(v)) {
+        return check("integrations", Status::Error, "integrations_shape", bad);
+    }
+    let url = crate::integrations::resolve(configured, base);
+    let Some(http) = client(false) else { return check("integrations", Status::Error, "client", "") };
+    // Adresse inconnue exprès : seul Looty y répond ainsi.
+    match http.post(format!("{url}/api/hooks/board/diagnostic")).send().await {
+        Ok(r) => {
+            let status = r.status();
+            let looty = status.as_u16() == 404 && r.json::<serde_json::Value>().await.is_ok_and(|v| v["error"] == "not_found");
+            if looty { check("integrations", Status::Ok, "", url) } else { check("integrations", Status::Warn, "integrations_blocked", format!("{url} : HTTP {status}")) }
+        }
+        Err(e) => check("integrations", Status::Warn, "self_unreachable", format!("{url} : {}", chain(&e))),
     }
 }
 
@@ -357,6 +376,24 @@ mod tests {
         assert_eq!(check_base_url("https://looty.example.org/").code, "base_url_shape");
         assert_eq!(check_base_url("https://looty.example.org/app").code, "base_url_shape");
         assert_eq!(check_base_url("looty.example.org").code, "base_url_invalid");
+    }
+
+    #[tokio::test]
+    async fn a_login_page_in_front_of_the_webhooks_is_reported() {
+        assert_eq!(check_integrations(Some("https://x.test/looty"), "https://looty.example.org").await.code, "integrations_shape");
+        let serve = |status: u16, body: &'static str| async move {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", l.local_addr().unwrap());
+            let app = axum::Router::new().fallback(move || async move { (axum::http::StatusCode::from_u16(status).unwrap(), body) });
+            tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+            url
+        };
+        let looty = serve(404, r#"{"error":"not_found"}"#).await;
+        assert_eq!(check_integrations(Some(&looty), "https://looty.example.org").await.status, Status::Ok);
+        for (status, body) in [(302, ""), (200, "<form>"), (404, "404 page not found")] {
+            let url = serve(status, body).await;
+            assert_eq!(check_integrations(None, &url).await.code, "integrations_blocked", "{status}");
+        }
     }
 
     #[test]

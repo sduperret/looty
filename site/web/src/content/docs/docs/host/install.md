@@ -51,12 +51,13 @@ If your proxy asks people to sign in before they reach Looty (Authelia, Authenti
 |---|---|---|---|
 | `/api/hooks/github` | GitHub | signature of the message | issues are updated every five minutes instead of at once |
 | `/api/github/webhook` | GitHub, for apps created before 0.123.0 | signature of the message | same |
+| `/api/hooks/board/…` | [incoming webhooks](/docs/use/features/incoming-webhooks/) | secret in the address | no task is created |
 | `/api/mcp` | [Claude and other tools](/docs/use/features/ai-tools/) | key in `Authorization` | the tool cannot connect |
 | `/api/ics/…` | calendar subscriptions | secret in the address | the calendar no longer updates |
 | `/dav`, `/.well-known/caldav` | CalDAV apps | app password | synchronization stops |
 | `/api/tunnels/agent` | [PC tunnels](/docs/host/operate/tunnels/) | tunnel token in `Authorization` | the computer cannot connect |
 
-Forward the `Authorization` and `X-Hub-Signature-256` headers and the body without changing them: a rewritten body no longer matches its signature. Some addresses hold a secret (`/api/ics/`): hide them in your proxy's logs if other people read them.
+Forward the `Authorization` and `X-Hub-Signature-256` headers and the body without changing them: a rewritten body no longer matches its signature. Some addresses hold a secret (`/api/hooks/board/`, `/api/ics/`): hide them in your proxy's logs if other people read them.
 
 The Android and desktop apps use the rest of `/api`: a sign-in page in front of all of Looty stops them from working.
 
@@ -109,6 +110,8 @@ hooks.example.org {
 ```
 
 Then set `INTEGRATIONS_BASE_URL=https://hooks.example.org` in `.env` and restart. Looty shows this address for new webhooks, for MCP and to GitHub when the app is created. Addresses already given to a tool do not change by themselves: update them there. For an existing GitHub app, change the *Webhook URL* in its settings on GitHub.
+
+*Administration > Diagnostic* checks that Looty answers at this address. The check starts from the server: it does not prove that the address is open from the internet.
 
 ### Timeouts and long-lived connections
 

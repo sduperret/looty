@@ -51,12 +51,13 @@ Si votre proxy demande une connexion avant d'atteindre Looty (Authelia, Authenti
 |---|---|---|---|
 | `/api/hooks/github` | GitHub | signature du message | les issues sont mises à jour toutes les cinq minutes, et non tout de suite |
 | `/api/github/webhook` | GitHub, pour les applications créées avant la 0.123.0 | signature du message | idem |
+| `/api/hooks/board/…` | [webhooks entrants](/fr/docs/use/features/incoming-webhooks/) | secret dans l'adresse | aucune tâche n'est créée |
 | `/api/mcp` | [Claude et autres outils](/fr/docs/use/features/ai-tools/) | clé dans `Authorization` | l'outil ne peut pas se connecter |
 | `/api/ics/…` | abonnements à un calendrier | secret dans l'adresse | le calendrier ne se met plus à jour |
 | `/dav`, `/.well-known/caldav` | applications CalDAV | mot de passe d'application | la synchronisation s'arrête |
 | `/api/tunnels/agent` | [tunnels PC](/fr/docs/host/operate/tunnels/) | jeton de tunnel dans `Authorization` | l'ordinateur ne peut pas se connecter |
 
-Transmettez sans les modifier les en-têtes `Authorization` et `X-Hub-Signature-256` ainsi que le corps : un corps réécrit ne correspond plus à sa signature. Certaines adresses contiennent un secret (`/api/ics/`) : masquez-les dans les journaux du proxy si d'autres personnes les lisent.
+Transmettez sans les modifier les en-têtes `Authorization` et `X-Hub-Signature-256` ainsi que le corps : un corps réécrit ne correspond plus à sa signature. Certaines adresses contiennent un secret (`/api/hooks/board/`, `/api/ics/`) : masquez-les dans les journaux du proxy si d'autres personnes les lisent.
 
 Les applications Android et de bureau utilisent le reste de `/api` : une page de connexion devant tout Looty les empêche de fonctionner.
 
@@ -109,6 +110,8 @@ hooks.example.org {
 ```
 
 Réglez ensuite `INTEGRATIONS_BASE_URL=https://hooks.example.org` dans `.env` et redémarrez. Looty affiche cette adresse pour les nouveaux webhooks et pour MCP, et la donne à GitHub à la création de l'application. Les adresses déjà données à un outil ne changent pas toutes seules : mettez-les à jour chez lui. Pour une application GitHub existante, changez la *Webhook URL* dans ses réglages sur GitHub.
+
+*Administration > Diagnostic* vérifie que Looty répond à cette adresse. Le contrôle part du serveur : il ne prouve pas que l'adresse est ouverte depuis Internet.
 
 ### Délais et connexions longues
 

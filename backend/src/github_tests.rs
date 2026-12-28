@@ -1663,7 +1663,7 @@ async fn the_github_extension_follows_the_linked_repositories(pool: PgPool) {
     let github = format!("{list}/github");
     let on = |v: &Value, key: &str| v.as_array().unwrap().iter().find(|e| e["key"] == key).unwrap()["active"].clone();
     let (_, v) = w.api(w.ana, "GET", &list, Value::Null).await;
-    assert_eq!(v, json!([{ "key": "github", "active": true }, { "key": "email", "active": false, "blocked": "not_configured" }]), "linking turned it on");
+    assert_eq!(v, json!([{ "key": "github", "active": true }, { "key": "email", "active": false, "blocked": "not_configured" }, { "key": "webhook", "active": false }]), "linking turned it on");
 
     // Gérer les tableaux ne suffit pas pour GitHub.
     let (_, v) = w.api(w.ben, "GET", &list, Value::Null).await;
@@ -1689,7 +1689,7 @@ async fn the_github_extension_follows_the_linked_repositories(pool: PgPool) {
 
     sqlx::query("UPDATE boards SET private_to = $2 WHERE id = $1").bind(w.board).bind(w.ana).execute(&w.pool).await.unwrap();
     let (_, v) = w.api(w.ana, "GET", &list, Value::Null).await;
-    assert_eq!(v.as_array().unwrap().len(), 1, "no GitHub on a personal board: {v}");
+    assert_eq!(v.as_array().unwrap().iter().map(|e| e["key"].as_str().unwrap()).collect::<Vec<_>>(), ["email", "webhook"], "no GitHub on a personal board: {v}");
 }
 
 #[sqlx::test]

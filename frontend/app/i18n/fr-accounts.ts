@@ -1,5 +1,6 @@
 export default {
   errors: {
+    too_many_hooks: 'Ce tableau a déjà 20 webhooks', extension_off: 'Cette extension est inactive sur ce tableau',
     too_many_attempts: 'Trop de tentatives : patientez quelques minutes avant de réessayer',
     password_too_short: 'Le mot de passe doit avoir au moins 12 caractères',
     password_too_long: 'Le mot de passe est trop long',
@@ -130,6 +131,7 @@ export default {
       reachable: 'Adresse publique et certificat',
       base_url: 'BASE_URL',
       proxy: 'En-têtes du proxy inverse',
+      integrations: 'Adresse pour les webhooks et MCP',
       ws: 'Mises à jour en direct (WebSocket /api/ws)',
       collab: 'Édition en direct (WebSocket /collab)',
       caldav: 'Découverte CalDAV',
@@ -164,6 +166,8 @@ export default {
       host_mismatch: 'Le proxy transmet un autre nom d’hôte que BASE_URL : réglez l’en-tête Host (ou X-Forwarded-Host).',
       no_forwarded_proto: 'Le proxy n’envoie pas X-Forwarded-Proto: https.',
       no_forwarded_for: 'Le proxy n’envoie pas X-Forwarded-For : les limites de tentatives verraient le proxy, pas le visiteur.',
+      integrations_shape: 'INTEGRATIONS_BASE_URL doit être une adresse sans chemin, comme https://hooks.example.org. Elle est ignorée pour l’instant.',
+      integrations_blocked: 'Autre chose que Looty répond à cette adresse : les services extérieurs n’atteignent pas /api/hooks. Vérifiez que le proxy la laisse passer sans page de connexion.',
       caldav_bad_status: 'La découverte sur /.well-known/caldav ne répond pas comme prévu.',
       oidc_ok: 'Le fournisseur répond ; l’adresse de retour à déclarer est indiquée.',
       oidc_none: 'Aucune méthode de connexion : ajoutez un fournisseur OpenID Connect ou activez les comptes locaux.',
