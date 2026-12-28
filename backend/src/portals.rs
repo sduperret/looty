@@ -14,9 +14,12 @@ mod draft;
 mod duplicate;
 mod files;
 mod html;
+mod messages;
 mod search;
 pub mod site;
+mod sites;
 pub(crate) mod store;
+pub(crate) mod visits;
 #[cfg(test)]
 mod tests;
 
@@ -41,6 +44,7 @@ use build::{Node, Space, Status};
 /// Versions publiées gardées.
 const KEEP_VERSIONS: i64 = 5;
 const MAX_NODES: i64 = 1000;
+const MAX_CSS: usize = 20_000;
 const MAX_LOGO: usize = 2 * 1024 * 1024;
 
 pub fn workspace_routes() -> Router<AppState> {
@@ -55,6 +59,12 @@ pub fn workspace_routes() -> Router<AppState> {
         .route("/{id}/files", post(files::upload).layer(DefaultBodyLimit::max(files::MAX_REQUEST)))
         .route("/{id}/files/drive", post(files::from_drive))
         .route("/{id}/access", put(access::set))
+        .route("/{id}/options", put(put_options))
+        .route("/{id}/visits", get(visits::show))
+        .route("/{id}/messages", get(messages::list))
+        .route("/{id}/messages/{message}", axum::routing::delete(messages::remove))
+        .route("/{id}/messages/{message}/approve", post(messages::approve))
+        .route("/{id}/messages/{message}/file", get(messages::file))
         .route("/{id}/duplicate", post(duplicate::duplicate))
         .route("/{id}/versions", get(versions))
         .route("/{id}/versions/{version}/restore", post(restore_version))
@@ -118,6 +128,18 @@ pub struct Appearance {
     pub credit: bool,
     #[serde(default)]
     pub logo: Option<Uuid>,
+    /// Feuille de style libre : gardée ici, publiée et servie seulement si l'instance l'admet.
+    #[serde(default)]
+    pub css: String,
+}
+
+/// Feuille de style libre : rien n'y est chargé d'ailleurs (un visiteur ne contacte aucun autre site sans l'avoir
+/// voulu). Les échappements sont refusés avec : ils cacheraient un `url(`.
+fn css_ok(css: &str) -> bool {
+    let c = css.to_ascii_lowercase();
+    css.len() <= MAX_CSS
+        && !["\\", "</", "@import", "image-set(", "image(", "src("].iter().any(|x| c.contains(x))
+        && c.split("url(").skip(1).all(|u| u.trim_start().trim_start_matches(['"', '\'']).starts_with("data:image/"))
 }
 
 impl Appearance {
@@ -126,6 +148,9 @@ impl Appearance {
     }
 
     fn check(&self) -> ApiResult<()> {
+        if !css_ok(&self.css) {
+            return Err(ApiError::bad_request("portal_css"));
+        }
         let ok = crate::theme::THEMES.contains(&self.theme.as_str())
             && crate::theme::ACCENTS.contains(&self.accent.as_str())
             && matches!(self.menu.as_str(), "left" | "top")
@@ -171,7 +196,15 @@ struct PortalRow {
     title: String,
     private_to: Option<Uuid>,
     code: String,
+    /// Ouvert aux visiteurs (`portal_open`).
     online: bool,
+    /// Plus en ligne parce que sa date de fin est passée.
+    ended: bool,
+    closes_at: Option<DateTime<Utc>>,
+    copies: bool,
+    indexed: bool,
+    comments: bool,
+    contributions: bool,
     must_publish: bool,
     current_version: Option<Uuid>,
     access_mode: String,
@@ -183,7 +216,7 @@ struct PortalRow {
 
 async fn row(pool: &PgPool, id: Uuid) -> ApiResult<PortalRow> {
     sqlx::query_as(
-        "SELECT p.title, p.private_to, r.code, r.online, r.must_publish, r.current_version, r.access_mode, r.appearance, r.published_at, r.cut_at,
+        "SELECT p.title, p.private_to, r.code, portal_open(r) AS online, r.online AND NOT portal_open(r) AS ended, r.closes_at, r.copies, r.indexed, r.comments, r.contributions, r.must_publish, r.current_version, r.access_mode, r.appearance, r.published_at, r.cut_at,
                 (SELECT name FROM users u WHERE u.id = r.published_by) AS published_by
          FROM portals r JOIN pages p ON p.id = r.page_id WHERE r.page_id = $1",
     )
@@ -277,6 +310,14 @@ async fn overview(State(state): State<AppState>, user: AuthUser, Path((ws, id)):
         "can_publish": r.publish,
         "can_cut": r.cut,
         "online": p.online,
+        "ended": p.ended,
+        "closes_at": p.closes_at,
+        "copies": p.copies,
+        "indexed": p.indexed,
+        "comments": p.comments,
+        "contributions": p.contributions,
+        "messages_pending": if r.compose { messages::pending(pool, id).await? } else { 0 },
+        "css_allowed": crate::admin::portals_custom_css(pool).await?,
         "must_publish": p.must_publish,
         "version": number,
         "published_at": p.published_at,
@@ -295,7 +336,7 @@ async fn overview(State(state): State<AppState>, user: AuthUser, Path((ws, id)):
 fn node_json(n: &Node, space: &Space, own: &HashSet<Uuid>, files: &HashMap<Uuid, build::FileRef>, sets: &HashMap<Uuid, build::StudyRef>) -> Value {
     let mut v = json!({
         "id": n.id, "parent_id": n.parent_id, "position": n.position, "kind": n.kind, "title": n.title, "hidden": n.hidden,
-        "with_subpages": n.with_subpages, "offer_sources": n.offer_sources, "icon": build::emoji(n.icon.as_deref()),
+        "with_subpages": n.with_subpages, "offer_sources": n.offer_sources, "runnable": n.runnable, "icon": build::emoji(n.icon.as_deref()),
         "type": n.kind, "readable": true, "own": false,
     });
     if let ("page", Some(t)) = (n.kind.as_str(), n.target_id) {
@@ -458,6 +499,7 @@ struct UpdateNode {
     position: Option<f64>,
     with_subpages: Option<bool>,
     offer_sources: Option<bool>,
+    runnable: Option<bool>,
     hidden: Option<bool>,
 }
 
@@ -481,7 +523,7 @@ async fn update_node(State(state): State<AppState>, user: AuthUser, Path((ws, id
     }
     sqlx::query(
         "UPDATE portal_nodes SET title = CASE WHEN $2 THEN $3 ELSE title END, parent_id = CASE WHEN $4 THEN $5 ELSE parent_id END,
-            position = COALESCE($6, position), with_subpages = COALESCE($7, with_subpages), hidden = COALESCE($8, hidden), offer_sources = COALESCE($9, offer_sources) WHERE id = $1",
+            position = COALESCE($6, position), with_subpages = COALESCE($7, with_subpages), hidden = COALESCE($8, hidden), offer_sources = COALESCE($9, offer_sources), runnable = COALESCE($10, runnable) WHERE id = $1",
     )
     .bind(node)
     .bind(title.is_some())
@@ -492,6 +534,7 @@ async fn update_node(State(state): State<AppState>, user: AuthUser, Path((ws, id
     .bind(b.with_subpages.filter(|_| n.kind == "page"))
     .bind(b.hidden)
     .bind(b.offer_sources.filter(|_| n.kind == "page"))
+    .bind(b.runnable.filter(|_| n.kind == "page"))
     .execute(pool)
     .await?;
     touch(pool, id).await?;
@@ -521,6 +564,42 @@ async fn remove_node(State(state): State<AppState>, user: AuthUser, Path((ws, id
         store::collect(pool, id).await?;
     }
     touch(pool, id).await?;
+    changed(&state, ws, id).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct OptionsReq {
+    /// Moment où le portail cesse de répondre ; `null` : pas de fin.
+    #[serde(default, deserialize_with = "double_option")]
+    closes_at: Option<Option<DateTime<Utc>>>,
+    copies: Option<bool>,
+    /// Les moteurs de recherche peuvent l'indexer (portail ouvert à qui a l'adresse seulement).
+    indexed: Option<bool>,
+    /// Commentaires des visiteurs, affichés après validation ; dépôt de messages et de fichiers.
+    comments: Option<bool>,
+    contributions: Option<bool>,
+}
+
+/// Date de fin, copies, référencement et messages des visiteurs : effet immédiat, sans nouvelle publication.
+async fn put_options(State(state): State<AppState>, user: AuthUser, Path((ws, id)): Path<(Uuid, Uuid)>, Json(b): Json<OptionsReq>) -> ApiResult<StatusCode> {
+    require_publish(&state.pool, &user, ws, id).await?;
+    if b.closes_at.flatten().is_some_and(|c| c <= Utc::now()) {
+        return Err(ApiError::bad_request("portal_end_past"));
+    }
+    if b.indexed == Some(true) && row(&state.pool, id).await?.access_mode != "link" {
+        return Err(ApiError::bad_request("portal_index_link_only"));
+    }
+    sqlx::query("UPDATE portals SET closes_at = CASE WHEN $2 THEN $3 ELSE closes_at END, copies = COALESCE($4, copies), indexed = COALESCE($5, indexed), comments = COALESCE($6, comments), contributions = COALESCE($7, contributions), updated_at = NOW() WHERE page_id = $1")
+        .bind(id)
+        .bind(b.closes_at.is_some())
+        .bind(b.closes_at.flatten())
+        .bind(b.copies)
+        .bind(b.indexed)
+        .bind(b.comments)
+        .bind(b.contributions)
+        .execute(&state.pool)
+        .await?;
     changed(&state, ws, id).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -567,6 +646,9 @@ async fn blockers(state: &AppState, ws: Uuid, id: Uuid, plan: &build::Plan) -> A
     }
     if p.access_mode != "accounts" && !crate::admin::portals_without_account(&state.pool).await? {
         out.push("accounts_required");
+    }
+    if p.closes_at.is_some_and(|c| c <= Utc::now()) {
+        out.push("ended");
     }
     if plan.items.is_empty() {
         out.push("empty");
@@ -760,6 +842,9 @@ async fn resume(State(state): State<AppState>, user: AuthUser, Path((ws, id)): P
     if p.access_mode != "accounts" && !crate::admin::portals_without_account(&state.pool).await? {
         return Err(ApiError::bad_request("portal_accounts_required"));
     }
+    if p.closes_at.is_some_and(|c| c <= Utc::now()) {
+        return Err(ApiError::bad_request("portal_ended"));
+    }
     let done = sqlx::query("UPDATE portals SET online = TRUE, cut_at = NULL, updated_at = NOW() WHERE page_id = $1 AND NOT must_publish AND current_version IS NOT NULL").bind(id).execute(&state.pool).await?;
     if done.rows_affected() == 0 {
         return Err(ApiError::Conflict("portal_must_publish".into()));
@@ -856,7 +941,7 @@ async fn showing(State(state): State<AppState>, user: AuthUser, Path((ws, kind, 
         return Err(ApiError::NotFound);
     }
     let rows: Vec<(Uuid, String, bool, bool, String)> = sqlx::query_as(
-        "SELECT p.id, p.title, r.online, EXISTS(SELECT 1 FROM portal_items i WHERE i.version_id = r.current_version AND i.kind = $1 AND i.source_id = $2), r.code
+        "SELECT p.id, p.title, portal_open(r), EXISTS(SELECT 1 FROM portal_items i WHERE i.version_id = r.current_version AND i.kind = $1 AND i.source_id = $2), r.code
          FROM portals r JOIN pages p ON p.id = r.page_id
          WHERE p.workspace_id = $3 AND EXISTS(SELECT 1 FROM portal_items i WHERE i.portal_id = r.page_id AND i.kind = $1 AND i.source_id = $2)
          ORDER BY p.title",
@@ -880,7 +965,7 @@ pub async fn online_list(state: &AppState, ws: Option<Uuid>) -> ApiResult<Vec<Va
     let rows: Vec<(Uuid, String, Option<String>, String, String, Uuid, String, Option<DateTime<Utc>>, Option<String>)> = sqlx::query_as(
         "SELECT p.id, p.title, p.icon, r.code, r.access_mode, w.id, w.name, r.published_at, u.name
          FROM portals r JOIN pages p ON p.id = r.page_id JOIN workspaces w ON w.id = p.workspace_id LEFT JOIN users u ON u.id = r.published_by
-         WHERE r.online AND ($1::uuid IS NULL OR w.id = $1) ORDER BY r.published_at DESC LIMIT 500",
+         WHERE portal_open(r) AND ($1::uuid IS NULL OR w.id = $1) ORDER BY r.published_at DESC LIMIT 500",
     )
     .bind(ws)
     .fetch_all(&state.pool)

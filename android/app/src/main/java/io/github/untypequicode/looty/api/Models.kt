@@ -64,11 +64,15 @@ import kotlinx.serialization.json.JsonObject
     /** Élément personnel : visible de cette seule personne. */
     val private_to: String? = null,
     val created_by: String? = null,
-    /** Vue d'ouverture : « doc », « canvas » ou « slides » (présentation). */
+    /** Vue d'ouverture : « doc », « canvas », « slides » (présentation) ou « portal » (portail). */
     val default_view: String? = null,
 ) {
     /** Présentation : s'ouvre dans l'éditeur web de diapositives, pas dans le lecteur de texte. */
     val isSlides: Boolean get() = default_view == "slides"
+    /** Portail : s'ouvre sur sa composition, dans l'interface web. */
+    val isPortal: Boolean get() = default_view == "portal"
+    /** Rien à lire dans le lecteur de texte : l'interface web affiche ce document. */
+    val opensInWeb: Boolean get() = isSlides || isPortal
 }
 /** Commentaire d'un document (fil : parent_id null ; réponses : parent_id du fil). */
 @Serializable data class DocComment(
@@ -185,7 +189,14 @@ import kotlinx.serialization.json.JsonObject
 
 // --- Tableaux et tâches (G2) ---
 @Serializable data class Label(val id: String, val name: String, val color: String = "#5e6ad2")
-@Serializable data class TaskIssue(val number: Long, val url: String, val repo: String)
+@Serializable data class TaskIssue(val number: Long, val url: String, val repo: String) {
+    /** « #142 », « 142 » ou « site#142 », comme dans la recherche du web. */
+    fun matches(query: String): Boolean {
+        val q = query.trim().lowercase()
+        if (Regex("#?\\d+").matches(q)) return "$number".startsWith(q.removePrefix("#"))
+        return Regex(".*#\\d+").matches(q) && "$repo#$number".lowercase().endsWith(q)
+    }
+}
 @Serializable data class Task(
     val id: String,
     val column_id: String,

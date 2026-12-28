@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Eye, FilePlus2, HardDrive, Upload, FolderPlus, Link2, PanelsTopLeft, Send, TriangleAlert, FolderTree, Palette, KeyRound, History } from 'lucide-vue-next'
+import { Eye, FilePlus2, HardDrive, Upload, FolderPlus, Link2, PanelsTopLeft, Send, TriangleAlert, FolderTree, Palette, KeyRound, History, ChartColumn, MessageSquareText } from 'lucide-vue-next'
 import type { Page } from '~/types'
 import { usePortal, type PortalNode } from '~/composables/usePortal'
 import { useStudySets } from '~/composables/useStudy'
@@ -12,19 +12,19 @@ import { useI18n } from '~/composables/useI18n'
 
 /** Composition d'un portail (GLOSSARY, ADR 0028) : ce qu'il contient, à quoi il ressemble, qui l'ouvre, et sa publication. */
 const props = defineProps<{ page: Page; canEdit: boolean }>()
-const { t, relativeTime } = useI18n()
+const { t, relativeTime, formatDateTime } = useI18n()
 const route = useRoute()
 const { wsId, pages } = useWorkspace()
 const studies = useStudySets(wsId)
 const { createPage, updatePage, deletePage } = usePages()
 const id = computed(() => props.page.id)
-const { query, portal, pending, preview, publish, addNode, updateNode, removeNode, setLook, putLogo, removeLogo, cut, resume, renewAddress, addFiles, copyFromDrive, setAccess, setQuota, restore } = usePortal(wsId, id)
+const { query, portal, pending, preview, publish, addNode, updateNode, removeNode, setLook, saveCss, putLogo, removeLogo, cut, resume, renewAddress, addFiles, copyFromDrive, setAccess, setOptions, setQuota, restore, approveMessage, removeMessage } = usePortal(wsId, id)
 /** Droit du serveur, et mode d'édition des documents de la personne. */
 const editable = computed(() => props.canEdit && !!portal.value?.can_edit)
 
-type Tab = 'content' | 'look' | 'access' | 'versions'
+type Tab = 'content' | 'look' | 'access' | 'versions' | 'messages' | 'visits'
 const tab = computed<Tab>({
-  get: () => (['look', 'access', 'versions'].includes(String(route.query.tab)) ? (route.query.tab as Tab) : 'content'),
+  get: () => (['look', 'access', 'versions', 'messages', 'visits'].includes(String(route.query.tab)) ? (route.query.tab as Tab) : 'content'),
   set: (v) => { void navigateTo({ query: { ...route.query, tab: v === 'content' ? undefined : v } }, { replace: true }) },
 })
 const tabs = computed(() => [
@@ -32,12 +32,19 @@ const tabs = computed(() => [
   { value: 'look' as const, label: t('portal.tabs.look'), icon: Palette },
   { value: 'access' as const, label: t('portal.tabs.access'), icon: KeyRound },
   { value: 'versions' as const, label: t('portal.tabs.versions'), icon: History },
+  { value: 'messages' as const, label: portal.value?.messages_pending ? `${t('portal.tabs.messages')} (${portal.value.messages_pending})` : t('portal.tabs.messages'), icon: MessageSquareText },
+  { value: 'visits' as const, label: t('portal.tabs.visits'), icon: ChartColumn },
 ])
+
+// Petit écran : les onglets défilent, celui qui est ouvert reste visible.
+const tabsEl = ref<{ $el: HTMLElement } | null>(null)
+watch([tab, tabsEl], async () => { await nextTick(); tabsEl.value?.$el.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'center' }) })
 
 const state = computed(() => {
   const p = portal.value
   if (!p) return null
   if (p.online) return { tone: 'on', label: t('portal.state.online'), hint: t(p.published_by ? 'portal.state.published' : 'portal.state.publishedNoName', { n: p.version ?? 1, time: relativeTime(p.published_at!), name: p.published_by ?? '' }) }
+  if (p.ended) return { tone: 'off', label: t('portal.state.ended'), hint: t('portal.state.endedHint', { date: formatDateTime(p.closes_at!) }) }
   if (p.must_publish) return { tone: 'off', label: t('portal.state.offline'), hint: t('portal.state.mustPublish') }
   if (p.version === null) return { tone: 'off', label: t('portal.state.never'), hint: t('portal.state.neverHint') }
   return { tone: 'off', label: t('portal.state.cut'), hint: t('portal.state.cutHint') }
@@ -126,6 +133,7 @@ const logoUrl = computed(() => (portal.value?.appearance.logo ? `/api/workspaces
           <span class="pz-dot" :class="state.tone" aria-hidden="true" />
           <span><b>{{ state.label }}</b> <span class="pz-hint">{{ state.hint }}</span></span>
           <span v-if="changes" class="pz-hint pz-changes">{{ changes }}</span>
+          <span v-if="portal.online && portal.closes_at" class="pz-hint pz-changes">{{ t('portal.state.until', { date: formatDateTime(portal.closes_at) }) }}</span>
         </div>
         <div v-else class="skeleton" style="height: 18px; width: 260px; margin: 6px 0" />
         <div v-if="portal?.can_edit" class="pz-actions">
@@ -137,7 +145,7 @@ const logoUrl = computed(() => (portal.value?.appearance.logo ? `/api/workspaces
         <p v-if="portal?.personal" class="pz-warn"><TriangleAlert :size="15" /> {{ t('portal.state.personalHint') }}</p>
       </header>
 
-      <UiSegmented v-if="portal?.can_edit" v-model="tab" :options="tabs" class="pz-tabs" />
+      <UiSegmented v-if="portal?.can_edit" ref="tabsEl" v-model="tab" :options="tabs" class="pz-tabs" />
 
       <template v-if="!portal"><div v-for="n in 4" :key="n" class="skeleton" style="height: 42px; margin-bottom: 8px" /></template>
       <template v-else-if="tab === 'content' || !portal.can_edit">
@@ -157,9 +165,11 @@ const logoUrl = computed(() => (portal.value?.appearance.logo ? `/api/workspaces
         <p v-if="editable && portal.nodes.length" class="pz-quota">{{ t('portal.quota.used', { used: fileSize(portal.quota.used), total: fileSize(portal.quota.limit) }) }} <button v-if="portal.quota.can_change" type="button" @click="changeQuota">{{ t('portal.quota.change') }}</button></p>
         <input ref="picker" type="file" multiple hidden data-testid="portal-files" @change="onFiles(($event.target as HTMLInputElement).files)" />
       </template>
-      <PortalLookPanel v-else-if="tab === 'look'" :look="portal.appearance" :nodes="portal.nodes" :can-edit="editable" :logo-url="logoUrl" @change="(l) => setLook(l).catch(() => {})" @logo="(f) => putLogo(f).catch(() => {})" @remove-logo="removeLogo().catch(() => {})" />
+      <PortalLookPanel v-else-if="tab === 'look'" :look="portal.appearance" :nodes="portal.nodes" :can-edit="editable" :logo-url="logoUrl" :css-allowed="portal.css_allowed" :save-css="saveCss" @change="(l) => setLook(l).catch(() => {})" @logo="(f) => putLogo(f).catch(() => {})" @remove-logo="removeLogo().catch(() => {})" />
       <PortalVersionsPanel v-else-if="tab === 'versions'" :ws-id="wsId" :portal="portal" :restore="restore" />
-      <PortalAccessPanel v-else :portal="portal" :renew="renewAddress" :cut="cut" :resume="resume" :set-access="setAccess" />
+      <PortalMessagesPanel v-else-if="tab === 'messages'" :ws-id="wsId" :portal="portal" :can-edit="editable" :set-options="setOptions" :approve="approveMessage" :remove="removeMessage" />
+      <PortalVisitsPanel v-else-if="tab === 'visits'" :ws-id="wsId" :portal="portal" />
+      <PortalAccessPanel v-else :portal="portal" :renew="renewAddress" :cut="cut" :resume="resume" :set-access="setAccess" :set-options="setOptions" />
     </div>
     <PortalLinkDialog v-if="portal" v-model:open="linkOpen" :pages="pages.data.value ?? []" :studies="studies.data.value ?? []" :portal-id="id" :nodes="portal.nodes" :busy="busy" @link="link" />
     <PortalDriveDialog v-model:open="driveOpen" :ws-id="wsId" :busy="busy" @copy="fromDrive" />
@@ -183,10 +193,11 @@ const logoUrl = computed(() => (portal.value?.appearance.logo ? `/api/workspaces
 .pz-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .pz-warn { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--orange-soft); }
 .pz-warn svg { flex: none; }
-.pz-tabs { margin-bottom: 24px; max-width: 100%; }
+.pz-tabs { margin-bottom: 24px; max-width: 100%; overflow-x: auto; }
+.pz-tabs :deep(.seg-btn) { flex: none; white-space: nowrap; }
 .pz-add { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .pz-quota { margin: 14px 0 0; color: var(--text-2); font-size: var(--fs-sm); }
 .pz-quota button { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; border-radius: var(--r-xs); }
 .pz-quota button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--border-focus); }
-@media (max-width: 639px) { .pz-col { padding: 24px 16px 80px; } .pz-title { font-size: 24px; } .pz-changes::before { display: none; } .pz-changes { flex-basis: 100%; padding-left: 19px; } }
+@media (max-width: 639px) { .pz-tabs :deep(svg) { display: none; } .pz-col { padding: 24px 16px 80px; } .pz-title { font-size: 24px; } .pz-changes::before { display: none; } .pz-changes { flex-basis: 100%; padding-left: 19px; } }
 </style>

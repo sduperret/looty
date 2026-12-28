@@ -4,6 +4,232 @@
   "releases": [
     {
       "platform": "web",
+      "version": "0.119.0",
+      "date": "2026-12-28",
+      "title": {
+        "en": "GitHub issues at a glance, and a safer server",
+        "fr": "Les issues GitHub d’un coup d’œil, et un serveur mieux protégé"
+      },
+      "notes": {
+        "en": [
+          "**GitHub issues are easier to follow**: the same marker in lists, boards and tasks, a banner that leads to the issue, and `B` copies a branch name.",
+          "**New tasks can become issues**: an administrator can choose a repository per board. It is off by default, and each person can untick it.",
+          "**Security**: LaTeX documents are compiled by a user without rights, the addresses Looty connects to are checked at connection time, and the interface can no longer be shown inside another site.",
+          "**If you run the server**: the first LaTeX compilation closes `backend/uploads` and `backend/backups` to the machine's other users. A script that copies them must run as root. Projects no longer read `latexmkrc` settings."
+        ],
+        "fr": [
+          "**Les issues GitHub se suivent mieux** : le même repère dans les listes, les tableaux et les tâches, un bandeau qui mène à l’issue, et `B` copie un nom de branche.",
+          "**Les nouvelles tâches peuvent devenir des issues** : un administrateur peut choisir un dépôt par tableau. C’est désactivé par défaut, et chacun peut décocher la case.",
+          "**Sécurité** : les documents LaTeX sont compilés par un utilisateur sans droits, les adresses auxquelles Looty se connecte sont vérifiées au moment de la connexion, et l’interface ne peut plus être affichée dans un autre site.",
+          "**Si vous gérez le serveur** : la première compilation LaTeX ferme `backend/uploads` et `backend/backups` aux autres utilisateurs de la machine. Un script qui les copie doit tourner en root. Les projets ne lisent plus les réglages `latexmkrc`."
+        ]
+      },
+      "contributors": [{ "login": "sduperret", "prs": [609] }]
+    },
+    {
+      "platform": "android",
+      "version": "0.40.0",
+      "date": "2026-12-28",
+      "title": {
+        "en": "GitHub issues at a glance",
+        "fr": "Les issues GitHub d’un coup d’œil"
+      },
+      "notes": {
+        "en": [
+          "The GitHub issue of a task shows in the boards and at the top of the task, and leads to GitHub in one tap. Its description is edited there (server 0.119 or later)."
+        ],
+        "fr": [
+          "L’issue GitHub d’une tâche s’affiche dans les tableaux et en haut de la tâche, et mène à GitHub d’un appui. Sa description se modifie là-bas (serveur 0.119 ou plus récent)."
+        ]
+      },
+      "contributors": [{ "login": "sduperret", "prs": [609] }]
+    },
+    {
+      "platform": "desktop",
+      "version": "0.10.1",
+      "date": "2026-12-28",
+      "title": {
+        "en": "Safer LaTeX compilation on your PC",
+        "fr": "Compilation LaTeX plus sûre sur votre PC"
+      },
+      "notes": {
+        "en": [
+          "A LaTeX project compiled on your PC can no longer run commands through its own settings: `latexmkrc` files are not read any more. Bibliographies and indexes are made as before."
+        ],
+        "fr": [
+          "Un projet LaTeX compilé sur votre PC ne peut plus lancer de commandes par ses propres réglages : les fichiers `latexmkrc` ne sont plus lus. Les bibliographies et les index se font comme avant."
+        ]
+      },
+      "contributors": [{ "login": "sduperret", "prs": [609] }]
+    },
+    {
+      "platform": "web",
+      "version": "0.118.0",
+      "date": "2026-12-28",
+      "title": {
+        "en": "Claude creates quizzes, cards and whole sets of pages",
+        "fr": "Claude crée des QCM, des fiches et des ensembles de pages"
+      },
+      "notes": {
+        "en": [
+          "**A connected AI tool can create a training**: quiz, questions or flashcards. It can also link one to a portal.",
+          "**It creates up to thirty pages at once**, already arranged under one another.",
+          "**In a portal**, it can choose the look and the home page, take out a section or a linked document, and see what the next publication would show. Publishing is still your decision."
+        ],
+        "fr": [
+          "**Un outil d’IA relié peut créer un entraînement** : QCM, questions ou fiches de révision. Il peut aussi le relier à un portail.",
+          "**Il crée jusqu’à trente pages à la fois**, déjà rangées les unes sous les autres.",
+          "**Dans un portail**, il peut choisir l’apparence et l’accueil, sortir une section ou un document relié, et voir ce que montrerait la prochaine publication. Publier reste votre décision."
+        ]
+      }
+    },
+    {
+      "platform": "web",
+      "version": "0.117.0",
+      "date": "2026-12-28",
+      "title": {
+        "en": "Claude reads whole courses, images included",
+        "fr": "Claude lit des cours entiers, images comprises"
+      },
+      "notes": {
+        "en": [
+          "**A connected AI tool sees the images of a page**, reads up to twenty pages at once, and can list one branch of a large workspace.",
+          "**It can fold a part of a page**, such as the answer of an exercise, and link to your other pages.",
+          "It now receives your workspace's own LaTeX commands with the pages that use them."
+        ],
+        "fr": [
+          "**Un outil d’IA relié voit les images d’une page**, lit jusqu’à vingt pages à la fois, et peut lister une seule branche d’un grand espace.",
+          "**Il peut replier une partie d’une page**, comme la correction d’un exercice, et faire des liens vers vos autres pages.",
+          "Il reçoit maintenant les commandes LaTeX de votre espace avec les pages qui s’en servent."
+        ]
+      }
+    },
+    {
+      "platform": "web",
+      "version": "0.116.0",
+      "date": "2026-12-28",
+      "title": {
+        "en": "Portals: visitors can write to you",
+        "fr": "Portails : les visiteurs peuvent vous écrire"
+      },
+      "notes": {
+        "en": [
+          "**Comments**: visitors can comment on a portal's documents without an account. Nothing shows before you approve it.",
+          "**Contributions**: they can send you a message or a file, which only the people who compose the portal can read. You can add the file to the portal in one click.",
+          "Both are off at first, in the portal's new *Messages* tab."
+        ],
+        "fr": [
+          "**Commentaires** : les visiteurs peuvent commenter les documents d’un portail sans compte. Rien ne s’affiche avant votre accord.",
+          "**Contributions** : ils peuvent vous envoyer un message ou un fichier, que seules les personnes qui composent le portail peuvent lire. Vous ajoutez le fichier au portail en un clic.",
+          "Les deux sont désactivés au départ, dans le nouvel onglet *Messages* du portail."
+        ]
+      }
+    },
+    {
+      "platform": "web",
+      "version": "0.115.0",
+      "date": "2026-12-28",
+      "title": {
+        "en": "Portals: search engines and your own CSS",
+        "fr": "Portails : moteurs de recherche et CSS libre"
+      },
+      "notes": {
+        "en": [
+          "**Search engines can index a portal**, if you choose it in the *Access* tab. It is off by default, and only possible when anyone with the address can open the portal.",
+          "**Your own CSS** can be added to a portal's theme, once an administrator allows it for the instance. It cannot load anything from another site."
+        ],
+        "fr": [
+          "**Les moteurs de recherche peuvent indexer un portail**, si vous le choisissez dans l’onglet *Accès*. C’est désactivé par défaut, et possible seulement quand toute personne qui a l’adresse peut l’ouvrir.",
+          "**Votre propre CSS** peut s’ajouter au thème d’un portail, une fois qu’un administrateur l’a autorisé pour l’instance. Il ne peut rien charger d’un autre site."
+        ]
+      }
+    },
+    {
+      "platform": "android",
+      "version": "0.39.0",
+      "date": "2026-12-28",
+      "title": {
+        "en": "Portals on your phone",
+        "fr": "Les portails sur votre téléphone"
+      },
+      "notes": {
+        "en": [
+          "**A portal opens on its composition** instead of an empty page, and has its own icon in the documents (server 0.108 or later).",
+          "**One “+” button** in the documents creates a document, a presentation, a portal or a personal document."
+        ],
+        "fr": [
+          "**Un portail s’ouvre sur sa composition** au lieu d’une page vide, et a sa propre icône dans les documents (serveur 0.108 ou plus récent).",
+          "**Un seul bouton « + »** dans les documents crée un document, une présentation, un portail ou un document personnel."
+        ]
+      }
+    },
+    {
+      "platform": "web",
+      "version": "0.114.0",
+      "date": "2026-12-28",
+      "title": {
+        "en": "Portals: websites, and notebooks that run",
+        "fr": "Portails : des sites, et des notebooks qui s’exécutent"
+      },
+      "notes": {
+        "en": [
+          "**An HTML website project shows as a website in a portal**, in the page or in full page. Before, only its text was published.",
+          "**Visitors can run a Python notebook** in their browser and change its code, if you allow it in its menu. Nothing is saved, nor run on the server.",
+          "Both run isolated: their code cannot use the account of the person reading them."
+        ],
+        "fr": [
+          "**Un projet de site HTML s’affiche comme un site dans un portail**, dans la page ou en pleine page. Avant, seul son texte était publié.",
+          "**Les visiteurs peuvent exécuter un notebook Python** dans leur navigateur et en modifier le code, si vous l’autorisez dans son menu. Rien n’est enregistré, ni exécuté sur le serveur.",
+          "Les deux s’exécutent isolés : leur code ne peut pas se servir du compte de la personne qui les lit."
+        ]
+      }
+    },
+    {
+      "platform": "web",
+      "version": "0.113.0",
+      "date": "2026-12-27",
+      "title": {
+        "en": "Claude can correct pages and create projects",
+        "fr": "Claude peut corriger des pages et créer des projets"
+      },
+      "notes": {
+        "en": [
+          "**A connected AI tool can correct a page**, rewrite it, rename it or move it to the trash. The earlier version stays in the history, and nothing is ever deleted for good.",
+          "**It can create notebooks, LaTeX projects and websites**, and write their files. Before it replaces or removes a file, the earlier version is kept for 30 days in the project’s menu.",
+          "It still needs your agreement to write. On a page with a public link, you see each correction before it goes online.",
+          "Old pages with a table or an image are now read whole, formulas included. The tool is told what it cannot see."
+        ],
+        "fr": [
+          "**Un outil d’IA relié peut corriger une page**, la récrire, la renommer ou la mettre à la corbeille. La version d’avant reste dans l’historique, et rien n’est jamais supprimé définitivement.",
+          "**Il peut créer des notebooks, des projets LaTeX et des sites**, et écrire leurs fichiers. Avant de remplacer ou de supprimer un fichier, il en garde la version d’avant 30 jours, dans le menu du projet.",
+          "Il lui faut toujours votre accord pour écrire. Sur une page qui a un lien public, vous voyez chaque correction avant qu’elle soit en ligne.",
+          "Les anciennes pages avec un tableau ou une image sont maintenant lues en entier, formules comprises. L’outil sait ce qu’il ne voit pas."
+        ]
+      }
+    },
+    {
+      "platform": "web",
+      "version": "0.112.0",
+      "date": "2026-12-27",
+      "title": {
+        "en": "Portals: end date, visits and copies",
+        "fr": "Portails : date de fin, visites et copies"
+      },
+      "notes": {
+        "en": [
+          "**End date**: a portal can stop answering by itself at the time you choose.",
+          "**Visits**: a new tab shows visits per day and the most opened documents. Only numbers are kept, nothing about the visitors.",
+          "**Copies**: if you allow it, visitors can download the whole portal, or keep it in their browser to read without a connection."
+        ],
+        "fr": [
+          "**Date de fin** : un portail peut cesser de répondre tout seul au moment choisi.",
+          "**Visites** : un nouvel onglet montre les visites par jour et les documents les plus ouverts. Seuls des nombres sont gardés, rien sur les visiteurs.",
+          "**Copies** : si vous l’autorisez, les visiteurs peuvent télécharger tout le portail, ou le garder dans leur navigateur pour le lire sans connexion."
+        ]
+      }
+    },
+    {
+      "platform": "web",
       "version": "0.111.1",
       "date": "2026-12-27",
       "title": {

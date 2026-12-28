@@ -13,7 +13,7 @@ Decision: **a portal is an item of the workspace tree, and visitors only ever re
 - **In the tree.** A portal sits among pages, as trainings do (ADR 0011). Its own pages are ordinary pages stored under it, so live editing, history, trash and rights already work. The cost: members who can read the workspace's documents see a portal in preparation, unless it is personal.
 - **Linked documents** (pages, LaTeX and notebook projects, presentations, trainings) are neither moved nor duplicated. Their place and title in the portal are independent of the workspace. They come from the portal's own workspace only.
 - **Sub-pages**: linking a page is "this page only" or "with its sub-pages". In the second case, sub-pages added later enter at the next publication, listed as new and can be unticked.
-- **Projects** show the compiled PDF or the notebook, read-only. A per-project option, off by default, offers the sources for download.
+- **Projects** show the compiled PDF, the notebook (read-only, unless visitors may run it) or the website. A per-project option, off by default, offers the sources for download.
 - **Files** are uploaded to the portal or copied from the Drive. The copy does not expire and goes away with the portal. The portals of a workspace share a storage limit separate from the Drive's: 1 GB by default, set by workspace administrators.
 - **Personal items** (ADR 0002) cannot be linked. A portal may be personal while it is prepared, but must be shared with the workspace before publishing, so its administrators can see what goes out. In a personal space, publishing works normally.
 - **Duplicating** a portal, in the same workspace only, copies its own pages, appearance and files, and keeps links to the same documents. The copy is unpublished, with a new address and no access settings.
@@ -50,7 +50,7 @@ Cutting a portal, or moving it to the trash, closes all its addresses at once. R
 - Workspace members who can see the portal can always open its published version.
 - The address is a readable name followed by a secret code (`/p/l2-info-x7Kd9…`). Only the code counts. Renewing it kills the old address.
 - The password is stored hashed, with limited attempts. Changing it asks everyone again.
-- Portals are not indexed (`noindex`) in the first version.
+- Portals are not indexed (`noindex`) unless someone chooses it, see below.
 - **Every request is checked**: page, image, file and training alike go through one check of the portal's state and access mode, and are served only if they belong to the online version. Knowing an identifier or a file name gives nothing.
 - Instance administrators see online portals with the public links, can cut them, and can forbid portals without accounts on the whole instance (allowed by default). Forbidding cuts the ones concerned at once.
 - In the demo, composing and previewing work, publishing is refused by the server.
@@ -100,11 +100,22 @@ This extends ADR 0027 without changing its protocol or its tokens.
 - A portal moved to another workspace loses its versions: their documents came from the former one.
 - A withdrawn linked document also leaves the structure; an own page stays there, hidden.
 
-- **MCP** (`portals/client.rs`, tools in `mcp/tools.rs`): the tools call the interface's own functions, so its rights apply. The request to publish stores no content. The agreement page asks for the publication preview of the moment, and the answer carries its fingerprint, so an edit slipped in after the person looked is refused. The secret address is never returned to a client. Items can be hidden but not removed, and files and trainings are not offered: ADR 0027 keeps deletion, the Drive and study sets out of the tools.
+- **MCP** (`portals/client.rs`, tools in `mcp/tools.rs`): the tools call the interface's own functions, so its rights apply. The request to publish stores no content. The agreement page asks for the publication preview of the moment, and the answer carries its fingerprint, so an edit slipped in after the person looked is refused. The secret address is never returned to a client. Since #621, a client can also link a training, choose the look (not the free CSS nor the logo), read the publication preview, and take out a section or a linked document, which stays in the workspace. An own page or an uploaded file can only be hidden: taking it out would lose it.
+
+## Added after the first version
+
+- **End date** (#610): `portal_open` (SQL) is the only definition of "open to visitors", read on every request. No job closes a portal.
+- **Visits** (#611): one counter per day and per document, nothing about the visitor, so no number of people. People who can edit the portal are not counted. Kept 365 days.
+- **Copies** (#612): one option, off by default, in effect without publishing. The archive is made in the visitor's browser from what they can already read. The offline copy lives in browser caches read by `portal-sw.js`, whose scope is `/p/`: the rest of Looty never goes through it. The server is always asked first, and a refusal erases the copy.
+- **HTML websites** (#613, `portals/sites.rs`): files are frozen and served with a CSP `sandbox` that gives them no origin, so their code reaches neither the session nor Looty's answers. Such a frame sends no cookies, so its address carries a signed pass (6 hours) that only says who asks: the account, or the revision of the password already given. The ordinary gate (`admit`) runs again on every file, so a cut, a new password or a removed person takes effect at once.
+- **Running notebooks** (#614): one option per notebook, off by default, frozen at publication like the rest because it makes the project's other files readable. Python runs in a Worker inside a frame without an origin (`utils/isolatedWorker.ts`): in an ordinary Worker, someone else's code could act with the account of a signed-in visitor. Only the Python files of the interface allow other origins (CORS).
+- **Android** (#617): the app lists and creates portals, and opens the web composition, as it does for presentations.
+- **Search engines** (#618, decided by the owner): one option per portal, off by default, only while the mode is "secret link". Leaving that mode clears it, so coming back never exposes the portal again. Only the page's own `robots` tag changes: the API's answers stay `noindex`.
+- **Free CSS** (#618): refused unless an instance administrator allows it, because a style sheet can hide or imitate parts of the interface. It is frozen in the version, but read against the setting on every visit, so turning it off removes it at once. It cannot load anything (`@import`, `url()` other than an embedded image, escapes that would hide one), which keeps the rule that external content waits for a click. The password and sign-in screens never receive it, nor does the downloaded archive.
+- **Comments and contributions** (#618, `portals/messages.rs`): two options, off by default, in effect without publishing. A comment is tied to a document's public key and shows once someone who composes the portal approves it. A contribution (message, or a file of 20 MB at most) is read by those people only; an accepted file joins the structure and follows the ordinary publication. Of the visitor, only the name they typed is kept. Their address limits sending (5 per quarter of an hour) and is forgotten within a day. A portal stops receiving at 200 waiting messages, and files count in the portal storage.
 
 ## Second version
 
 Wanted by the owner, but not in the first version. Nothing above should make these impossible.
 
-- **Extensions of the same model**: visit statistics, automatic end date, downloading the whole portal, offline reading, a domain per portal, HTML "site" projects, documents from several workspaces, running notebooks in the visitor's browser, composing from the Android app (members can already edit own pages there).
-- **Need their own decision first**, because they change a rule set here: public indexing (portals are `noindex`), free CSS (it can hide or imitate parts of the interface), visitor comments and contributions without an account (visitors only read, so moderation and abuse must be settled).
+- **Extensions of the same model**: a domain per portal, documents from several workspaces.

@@ -28,6 +28,7 @@ const applySub = ref(false)
 
 watch(open, (v) => {
   if (!v) return
+  if (props.initialTab) tab.value = props.initialTab
   doneColumn.value = props.board.automations?.on_complete_move_to ?? ''
   autoValidate.value = !!props.board.automations?.auto_validate_on_move
   applySub.value = !!props.board.automations?.apply_to_subtasks

@@ -87,7 +87,8 @@ pub async fn set(State(state): State<AppState>, user: AuthUser, Path((ws, id)): 
     let mut tx = pool.begin().await?;
     sqlx::query(
         "UPDATE portals SET access_mode = $2, accounts_scope = COALESCE($3, accounts_scope), password_hash = COALESCE($4, password_hash),
-            password_rev = password_rev + CASE WHEN $4 IS NULL THEN 0 ELSE 1 END, updated_at = NOW() WHERE page_id = $1",
+            password_rev = password_rev + CASE WHEN $4 IS NULL THEN 0 ELSE 1 END,
+            indexed = indexed AND $2 = 'link', updated_at = NOW() WHERE page_id = $1",
     )
     .bind(id)
     .bind(&b.mode)
@@ -155,7 +156,7 @@ pub struct UnlockReq {
 pub async fn unlock(State(state): State<AppState>, Path(code): Path<String>, headers: HeaderMap, Json(b): Json<UnlockReq>) -> ApiResult<Response> {
     let pool = &state.pool;
     let (id, hash, rev): (Uuid, Option<String>, i32) = sqlx::query_as(
-        "SELECT r.page_id, r.password_hash, r.password_rev FROM portals r JOIN pages p ON p.id = r.page_id WHERE r.code = $1 AND r.online AND r.access_mode = 'password' AND p.private_to IS NULL",
+        "SELECT r.page_id, r.password_hash, r.password_rev FROM portals r JOIN pages p ON p.id = r.page_id WHERE r.code = $1 AND portal_open(r) AND r.access_mode = 'password' AND p.private_to IS NULL",
     )
     .bind(&code)
     .fetch_optional(pool)

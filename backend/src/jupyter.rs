@@ -37,7 +37,7 @@ use reqwest::{Method, Url};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, Message as TMsg};
@@ -101,21 +101,26 @@ pub(crate) fn parse_base(raw: &str) -> ApiResult<Url> {
 
 /// Vérifie l'adresse puis la résolution DNS (pas d'adresse privée sauf autorisation).
 async fn check_base(raw: &str) -> ApiResult<Url> {
+    checked_addrs(raw).await.map(|(url, _)| url)
+}
+
+/// Même contrôle, avec les adresses vérifiées (à utiliser telles quelles, sans nouvelle résolution).
+async fn checked_addrs(raw: &str) -> ApiResult<(Url, Vec<SocketAddr>)> {
     let private_ok = allow_private();
     let url = parse_base(raw)?;
     let host = url.host_str().unwrap_or_default().trim_start_matches('[').trim_end_matches(']').to_string();
     let port = url.port_or_known_default().unwrap_or(443);
-    let ips: Vec<IpAddr> = match host.parse::<IpAddr>() {
-        Ok(ip) => vec![ip],
-        Err(_) => tokio::net::lookup_host((host.as_str(), port)).await.map_err(|_| ApiError::bad_request("jupyter_unreachable"))?.map(|a| a.ip()).collect(),
+    let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
+        Ok(ip) => vec![SocketAddr::new(ip, port)],
+        Err(_) => tokio::net::lookup_host((host.as_str(), port)).await.map_err(|_| ApiError::bad_request("jupyter_unreachable"))?.collect(),
     };
-    if ips.is_empty() {
+    if addrs.is_empty() {
         return Err(ApiError::bad_request("jupyter_unreachable"));
     }
-    if !private_ok && ips.iter().any(|ip| crate::caldav::is_private(*ip)) {
+    if !private_ok && addrs.iter().any(|a| crate::caldav::is_private(a.ip())) {
         return Err(ApiError::bad_request("jupyter_private_address"));
     }
-    Ok(url)
+    Ok((url, addrs))
 }
 
 fn valid_kernel_name(s: &str) -> bool {
@@ -129,7 +134,7 @@ fn valid_kernel_name(s: &str) -> bool {
 fn http() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
-        reqwest::Client::builder()
+        crate::net_guard::client_builder(allow_private)
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(8))
@@ -659,7 +664,7 @@ async fn connect_upstream(server: &Server, kid: &str) -> ApiResult<Upstream> {
         return connect_tunnel(route, server.token.as_deref(), kid).await;
     }
     // Résolution revérifiée à chaque connexion.
-    let base = check_base(server.base.as_str()).await?;
+    let (base, addrs) = checked_addrs(server.base.as_str()).await?;
     let mut url = base.join(&format!("api/kernels/{kid}/channels")).map_err(|_| ApiError::bad_request("jupyter_invalid_url"))?;
     let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
     url.set_scheme(scheme).map_err(|_| ApiError::bad_request("jupyter_invalid_url"))?;
@@ -669,7 +674,10 @@ async fn connect_upstream(server: &Server, kid: &str) -> ApiResult<Upstream> {
         let v = format!("token {t}").parse().map_err(|_| ApiError::bad_request("jupyter_auth_failed"))?;
         req.headers_mut().insert("authorization", v);
     }
-    let connect = tokio_tungstenite::connect_async(req);
+    let connect = async {
+        let tcp = tokio::net::TcpStream::connect(&addrs[..]).await.map_err(tungstenite::Error::Io)?;
+        tokio_tungstenite::client_async_tls(req, tcp).await
+    };
     match tokio::time::timeout(Duration::from_secs(15), connect).await {
         Err(_) => Err(ApiError::bad_request("jupyter_timeout")),
         Ok(Ok((ws, _))) => {

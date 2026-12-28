@@ -16,6 +16,8 @@ export interface PortalNode {
   hidden: boolean
   with_subpages: boolean
   offer_sources: boolean
+  /** Notebook que les visiteurs peuvent exécuter. */
+  runnable: boolean
   /** Page écrite pour ce portail, rangée sous lui. */
   own: boolean
   /** Faux : la personne ne peut pas lire ce document ; rien d'autre n'en est dit. */
@@ -27,7 +29,7 @@ export interface PortalNode {
   /** Fichier du portail : sa taille. */
   size?: number
 }
-export interface PortalLook { theme: string; accent: string; menu: 'left' | 'top'; home: 'first' | 'page' | 'tiles'; home_page: string | null; footer: string; credit: boolean; logo: string | null }
+export interface PortalLook { theme: string; accent: string; menu: 'left' | 'top'; home: 'first' | 'page' | 'tiles'; home_page: string | null; footer: string; credit: boolean; logo: string | null; css: string }
 export interface Portal {
   id: string
   title: string
@@ -36,6 +38,19 @@ export interface Portal {
   can_publish: boolean
   can_cut: boolean
   online: boolean
+  /** Hors ligne parce que sa date de fin est passée. */
+  ended: boolean
+  closes_at: string | null
+  /** Les visiteurs peuvent en garder une copie. */
+  copies: boolean
+  /** Les moteurs de recherche peuvent l'indexer. */
+  indexed: boolean
+  /** Messages des visiteurs : commentaires validés, contributions ; combien attendent. */
+  comments: boolean
+  contributions: boolean
+  messages_pending: number
+  /** L'instance admet une feuille de style libre. */
+  css_allowed: boolean
   must_publish: boolean
   version: number | null
   published_at: string | null
@@ -57,11 +72,13 @@ export interface Portal {
   quota: { used: number; limit: number; can_change: boolean }
 }
 
+export interface PortalVisits { days: { day: string; visits: number; reads: number }[]; visits: number; reads: number; top: { key: string; count: number; title: string | null }[] }
+export interface PortalMessage { id: string; kind: 'comment' | 'contribution'; author: string; body: string; at: string; approved: boolean; file: { name: string; size: number } | null; document: string | null }
 export interface PortalVersion { id: string; number: number; published_at: string; published_by: string | null; items: number; current: boolean }
 export interface AccessChange { mode: 'link' | 'password' | 'accounts'; password?: string; scope?: 'instance' | 'chosen'; users?: string[]; groups?: string[] }
 
 export type EntryStatus = 'new' | 'changed' | 'unchanged' | 'kept' | 'left_out' | 'section'
-export interface PreviewNotes { boards: number; agendas: number; mentions: number; links: number; external: number; missing: number; embeds: number; no_pdf?: boolean; site_project?: boolean }
+export interface PreviewNotes { boards: number; agendas: number; mentions: number; links: number; external: number; missing: number; embeds: number; site_files: number; run_files: number; no_pdf?: boolean }
 export interface PreviewEntry { key: string; kind: string; type: PortalType; node_id: string | null; title: string; icon: string | null; status: EntryStatus; reason: string | null; notes: PreviewNotes; children: PreviewEntry[] }
 export interface PortalPreview {
   entries: PreviewEntry[]
@@ -104,7 +121,7 @@ export function usePortal(ws: Ref<string>, id: Ref<string>) {
   return {
     query, portal, pending, refresh, preview, base,
     addNode: (body: { kind: PortalNode['kind']; target_id?: string; title?: string; parent_id?: string | null; with_subpages?: boolean }) => call<{ id: string }>('/nodes', 'POST', body),
-    updateNode: (node: string, body: Partial<Pick<PortalNode, 'parent_id' | 'position' | 'with_subpages' | 'offer_sources' | 'hidden'>> & { title?: string }) => {
+    updateNode: (node: string, body: Partial<Pick<PortalNode, 'parent_id' | 'position' | 'with_subpages' | 'offer_sources' | 'runnable' | 'hidden'>> & { title?: string }) => {
       // Tout de suite à l'écran : un rangement ne doit pas revenir en arrière le temps d'une requête.
       qc.setQueryData<Portal>(portalKeys.one(ws.value, id.value), (p) => p && { ...p, nodes: p.nodes.map((n) => (n.id === node ? { ...n, ...body, title: body.title !== undefined ? body.title || null : n.title } : n)) })
       return call(`/nodes/${node}`, 'PATCH', body)
@@ -114,6 +131,8 @@ export function usePortal(ws: Ref<string>, id: Ref<string>) {
       qc.setQueryData<Portal>(portalKeys.one(ws.value, id.value), (p) => p && { ...p, appearance: look })
       return call('', 'PATCH', { appearance: look })
     },
+    /** Sans l'afficher d'avance : le serveur peut refuser la feuille, et le champ garde ce qui y est écrit. */
+    saveCss: (css: string) => call('', 'PATCH', { appearance: { ...portal.value!.appearance, css } }),
     putLogo: (file: File) => {
       const form = new FormData()
       form.append('file', file)
@@ -129,9 +148,12 @@ export function usePortal(ws: Ref<string>, id: Ref<string>) {
     },
     copyFromDrive: (file: string, parent: string | null) => call('/files/drive', 'POST', { file_id: file, parent_id: parent }),
     setAccess: (a: AccessChange) => call('/access', 'PUT', a),
+    setOptions: (o: { closes_at?: string | null; copies?: boolean; indexed?: boolean; comments?: boolean; contributions?: boolean }) => call('/options', 'PUT', o),
     setQuota: async (mb: number) => { await api(`/api/workspaces/${ws.value}/portals/settings`, { method: 'PUT', body: { quota_mb: mb } }); await refresh() },
     restore: (version: string) => call(`/versions/${version}/restore`, 'POST'),
     duplicate: (title: string) => api<{ id: string }>(`${base.value}/duplicate`, { method: 'POST', body: { title } }),
+    approveMessage: (m: string) => call(`/messages/${m}/approve`, 'POST'),
+    removeMessage: (m: string) => call(`/messages/${m}`, 'DELETE'),
     cut: () => call('/cut', 'POST'),
     resume: () => call('/resume', 'POST'),
     renewAddress: () => call<{ url: string }>('/address', 'POST'),

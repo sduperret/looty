@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, FileQuestion, Menu, Moon, Search, RefreshCw, Sun, X } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, CloudOff, Download, FileQuestion, Menu, MessageSquareText, Moon, Search, RefreshCw, Sun, X } from 'lucide-vue-next'
 import { usePortalSite, type PortalItem } from '~/composables/usePortalSite'
 import { forceAppearance, usePortalMode } from '~/composables/useTheme'
 import { externalOnClick } from '~/editor/visitorMode'
@@ -18,7 +18,7 @@ const props = defineProps<{ base: string; itemKey: string | null }>()
 const { t, formatDate } = useI18n()
 const router = useRouter()
 const route = useRoute()
-const { site, refusal, gateLook, load, item, search, unlock, closedNow } = usePortalSite(toRef(props, 'base'))
+const { site, refusal, gateLook, load, item, search, offline, unlock, closedNow } = usePortalSite(toRef(props, 'base'))
 
 // --- Apparence : thème et couleur du portail ; clair ou sombre, au choix du visiteur ---
 const { dark, toggle: toggleMode } = usePortalMode()
@@ -159,6 +159,9 @@ function onKey(e: KeyboardEvent) {
 }
 useEventListener('keydown', onKey)
 const drawer = ref(false)
+/** Copie : proposée par le portail, sauf dans l'aperçu de qui compose. */
+const copying = ref(false)
+const contributing = ref(false)
 /** Petit écran : le tiroir montre toujours tout le menu. */
 const narrow = useMediaQuery('(max-width: 899px)')
 const drawerEl = ref<HTMLElement | null>(null)
@@ -171,10 +174,19 @@ watch(drawer, async (v) => {
 })
 watch(() => route.fullPath, () => { drawer.value = false })
 
+/** Première phrase du document, pour les moteurs de recherche. */
+const summary = computed(() => {
+  if (!site.value?.indexed || !doc.value?.html) return ''
+  return (new DOMParser().parseFromString(doc.value.html, 'text/html').querySelector('p')?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
+})
+const indexed = computed(() => !!site.value?.indexed && !site.value.draft && !failed.value)
 useHead(() => ({
   title: site.value ? [doc.value?.title || entry.value?.title, site.value.title].filter((x, i, a) => x && a.indexOf(x) === i).join(' · ') : t('portal.site.portal'),
   titleTemplate: (x?: string) => x ?? '',
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }, { name: 'referrer', content: 'same-origin' }],
+  meta: [{ name: 'robots', content: indexed.value ? 'index, follow' : 'noindex, nofollow' }, { name: 'referrer', content: 'same-origin' }, ...(summary.value ? [{ name: 'description', content: summary.value }] : [])],
+  link: indexed.value ? [{ rel: 'canonical', href: location.origin + (entry.value?.path && !tiles.value ? entry.value.path : site.value!.path) }] : [],
+  // Jamais sur l'écran d'entrée : une feuille de style pourrait en faire autre chose.
+  style: site.value?.css && !refusal.value ? [{ key: 'portal-css', innerHTML: site.value.css }] : [],
 }))
 </script>
 
@@ -195,6 +207,8 @@ useHead(() => ({
         <NuxtLink :to="site.path" class="psite-name"><img v-if="site.logo" :src="site.logo" alt="" class="psite-logo" /><span v-else-if="site.icon" aria-hidden="true">{{ site.icon }}</span><span>{{ site.title }}</span></NuxtLink>
         <nav class="psite-tabs" :aria-label="t('portal.site.sections')"><NuxtLink v-for="e in nav" :key="e.key" :to="tabPath(e)" :class="{ on: branch?.key === e.key }" :aria-current="branch?.key === e.key ? 'true' : undefined">{{ e.title || t('docs.untitled') }}</NuxtLink></nav>
         <button type="button" class="psite-find" @click="searching = true"><Search :size="15" aria-hidden="true" /> {{ t('common.search') }} <UiKbd :keys="['mod', 'K']" /></button>
+        <button v-if="site.contributions && !offline" type="button" class="psite-icbtn" :aria-label="t('portal.form.contribute')" @click="contributing = true"><MessageSquareText :size="17" /></button>
+        <button v-if="site.copies" type="button" class="psite-icbtn" :aria-label="t('portal.keep.open')" @click="copying = true"><Download :size="17" /></button>
         <button type="button" class="psite-icbtn" :aria-label="t(dark ? 'portal.site.light' : 'portal.site.dark')" @click="toggleMode"><component :is="dark ? Sun : Moon" :size="17" /></button>
       </header>
       <Transition name="psite-fade"><div v-if="drawer" class="psite-shade" @click="drawer = false" /></Transition>
@@ -209,13 +223,16 @@ useHead(() => ({
           <PortalSiteTree v-if="site" :entries="narrow ? nav : sideEntries" :current="entry?.key ?? null" :open="open" @toggle="fold" @go="drawer = false" />
           <template v-else><div v-for="n in 6" :key="n" class="skeleton" :style="{ height: '16px', width: `${50 + (n * 17) % 40}%`, margin: '14px 10px' }" /></template>
         </nav>
-        <div class="psite-side-foot">
-          <button type="button" class="psite-mode" @click="toggleMode"><component :is="dark ? Sun : Moon" :size="15" /> {{ t(dark ? 'portal.site.light' : 'portal.site.dark') }}</button>
+        <div class="psite-side-foot" :class="{ copies: site?.copies || site?.contributions }">
+          <button v-if="site?.contributions && !offline" type="button" class="psite-mode" data-testid="portal-contribute" @click="drawer = false; contributing = true"><MessageSquareText :size="15" /> {{ t('portal.form.contribute') }}</button>
+          <button v-if="site?.copies" type="button" class="psite-mode" data-testid="portal-copy" @click="drawer = false; copying = true"><Download :size="15" /> {{ t('portal.keep.open') }}</button>
+          <button type="button" class="psite-mode psite-light" @click="toggleMode"><component :is="dark ? Sun : Moon" :size="15" /> {{ t(dark ? 'portal.site.light' : 'portal.site.dark') }}</button>
         </div>
       </aside>
 
       <main id="psite-main" ref="scroller" class="psite-main" tabindex="-1" @scroll.passive="onScroll">
         <slot name="banner" />
+        <p v-if="offline" class="psite-offline" role="status"><CloudOff :size="15" aria-hidden="true" /> {{ t('portal.keep.reading') }}</p>
         <div class="psite-cols">
           <article ref="article" class="psite-article" :class="{ wide }" @click="onLink">
             <template v-if="failed">
@@ -235,7 +252,8 @@ useHead(() => ({
                 <summary>{{ t('portal.site.onThisPage') }}</summary>
                 <a v-for="h in headings" :key="h.id" :href="`#${h.id}`" :style="{ paddingLeft: `${h.level * 14}px` }" @click.prevent.stop="jump(h.id)">{{ h.text }}</a>
               </details>
-              <PortalSiteContent :item="doc" :base="base" class="psite-body" />
+              <PortalSiteContent :item="doc" :base="base" :offline="offline" class="psite-body" />
+              <PortalSiteComments v-if="site?.comments && !offline" :key="doc.key" :base="base" :item-key="doc.key" />
               <nav v-if="around.prev || around.next" class="psite-around" :aria-label="t('portal.site.around')">
                 <NuxtLink v-if="around.prev" :to="around.prev.path!" class="psite-step"><ArrowLeft :size="16" aria-hidden="true" /><span><small>{{ t('reader.previous') }}</small>{{ around.prev.title || t('docs.untitled') }}</span></NuxtLink>
                 <NuxtLink v-if="around.next" :to="around.next.path!" class="psite-step next"><span><small>{{ t('reader.next') }}</small>{{ around.next.title || t('docs.untitled') }}</span><ArrowRight :size="16" aria-hidden="true" /></NuxtLink>
@@ -256,6 +274,8 @@ useHead(() => ({
           </footer>
         </div>
       </main>
+      <PortalSiteCopy v-if="site && !site.draft && !offline" v-model:open="copying" :site="site" :base="base" />
+      <UiDialog v-if="site?.contributions" v-model:open="contributing" :title="t('portal.form.contribute')" :width="520"><PortalSiteForm kind="contribution" :url="`${base}/contributions`" /></UiDialog>
       <PortalSiteSearch v-model:open="searching" :search="search" />
     </template>
   </div>
@@ -276,6 +296,8 @@ useHead(() => ({
 .psite-side-foot { padding: 8px 10px calc(10px + var(--safe-bottom, 0px)); border-top: 1px solid var(--border); }
 .psite-mode { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 0 10px; border-radius: var(--r-sm); color: var(--text-2); font-size: var(--fs-md); }
 .psite-mode:hover { background: var(--bg-hover); color: var(--text); }
+.psite-offline { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 8px 18px; background: var(--orange-soft); font-size: var(--fs-md); }
+.psite-offline svg { flex: none; }
 .psite-icbtn { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--text-2); }
 .psite-icbtn:hover { background: var(--bg-hover); color: var(--text); }
 .psite-bar, .psite-close, .psite-shade { display: none; }
@@ -350,7 +372,8 @@ useHead(() => ({
   .psite-side { position: fixed; z-index: 31; inset: 0 auto 0 0; width: min(336px, 88vw); padding-top: var(--safe-top, 0px); border-right: 0; box-shadow: var(--shadow-lg); transform: translateX(-102%); visibility: hidden; transition: transform var(--dur) var(--ease-out), visibility 0s linear var(--dur); }
   .psite-side.open { transform: none; visibility: visible; transition: transform var(--dur) var(--ease-out); }
   .psite-side-head { padding: 12px 8px 10px 20px; }
-  .psite-side-foot { display: none; }
+  .psite-side-foot:not(.copies), .psite-light { display: none; }
+  .psite-mode { min-height: 44px; }
   .psite-close { display: grid; }
   .psite-nav { padding-bottom: calc(24px + var(--safe-bottom, 0px)); }
   .psite-cols { padding: 0 18px; }

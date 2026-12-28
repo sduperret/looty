@@ -27,7 +27,8 @@ To link a document, you must be able to **edit** it. A [personal item](/docs/use
 |---|---|
 | Page | Text, formulas, diagrams, graphs, images and PDFs. Task boards and agendas are removed, people mentioned stay as plain text. |
 | LaTeX project | Its last compiled PDF |
-| Notebook | Text, code and saved outputs, without running anything |
+| Notebook | Text, code and saved outputs. Visitors can also run it, if you allow it. |
+| HTML website | The website itself, in the page or in full page |
 | Presentation | The slides and the slide show, **without the speaker notes** nor the workspace items placed on a slide |
 | Training | Playable without an account |
 | File | A preview when the browser can show it, and a download |
@@ -36,11 +37,21 @@ Authors, comments and history are never shown. A link to a document that is not 
 
 A project's sources are not offered, unless you turn on **Offer the sources for download** in its menu.
 
+### Let visitors run a notebook
+
+In a Python notebook's menu, **Let visitors run it** is off at first. Once published, visitors can change the code and run it **in their browser**. Nothing is saved, nor run on the server. The first run downloads Python.
+
+The project's other files (data, modules) then become readable by visitors, because the code needs them. The publication list says how many.
+
+A website or a notebook runs isolated: its code cannot use the Looty account of the person reading it. A website that needs the browser's storage (`localStorage`, cookies) will not find it there.
+
 ## Appearance
 
 Choose one of the ten [themes](/docs/use/features/themes/), a colour, a logo, a footer, the menu (a tree on the left, or the sections at the top) and the home page: the first document, a page of your choice, or one tile per section. Visitors only choose between light and dark.
 
 **Preview** shows the portal as visitors would see it, before publishing.
+
+If the instance's administrators allow it, a **Style sheet** field adds your own CSS to the theme. It cannot load anything from another site, and it never applies to the password or sign-in screen. For example, `.psite { --accent: teal; }` changes the accent colour.
 
 ## Publish
 
@@ -60,9 +71,37 @@ In the **Access** tab, choose:
 - **The address and a password**, the same for everyone. Changing it asks everyone again.
 - **People with an account** on your instance: all of them, or chosen people and groups.
 
-A change takes effect at once, without publishing again. Workspace members who can see the portal can always open it. Search engines are asked not to index portals.
+A change takes effect at once, without publishing again. Workspace members who can see the portal can always open it.
+
+### Search engines
+
+Search engines are asked to ignore portals. When anyone with the address can open yours, the **Access** tab can let them index it: anyone can then find it by searching. Choosing a password or accounts later turns this off, but results can take weeks to disappear.
+
+## Let visitors keep a copy
+
+In the **Access** tab, *Visitor copies* is off at first. Once turned on, a **Keep a copy** button appears in the portal:
+
+- **Download the portal**: an archive with a table of contents, one page per document and the files. It opens in a browser, without Looty or a connection.
+- **Read offline**: the portal stays in the visitor's browser and opens at the same address without a connection. It updates when the network is back. Websites and running notebooks need a connection. If the portal was taken offline or closed in the meantime, the copy is erased.
+
+A downloaded archive cannot be taken back.
+
+## Comments and contributions
+
+Both are off at first, in the **Messages** tab. Visitors need no account:
+
+- **Comments**: visitors can comment on each document. A comment only shows after you approve it. You can delete it at any time.
+- **Contributions**: a **Send a message** button lets visitors send you a message, with a file of 20 MB at most. Only people who can edit the portal can read it. *Add to the portal* puts the file in its content; it goes online at the next publication.
+
+You are told when a first message arrives. The name is whatever the visitor typed: nothing proves who wrote. Files come from strangers, so open them with care. They count in the workspace's portal storage.
+
+## Visits
+
+The **Visits** tab shows visits per day and the most opened documents. Looty only keeps numbers, for twelve months at most: no address, account or device. So there is no way to know how many different people came. Visits by people who can edit the portal do not count.
 
 ## Take something back
+
+- **Set an end date**, in the *Access* tab: after that time, the portal stops answering. Moving or removing the date opens it again.
 
 - **Withdraw a document**: open it. *In 1 portal* at the top of the page shows where it is online, and withdraws it. Everyone who can edit the document can do so, even without access to the portal. It disappears at once, from every version kept: going back to an earlier version does not bring it back.
 - **Change the address**: the old one stops working.
@@ -79,4 +118,5 @@ Visitors answer quizzes and review cards without an account. Their answers and p
 - The portals of a workspace share **1 GB**, separate from the Drive. It covers uploaded files and the copies in the versions kept. Workspace administrators change the limit at the bottom of a portal's *Content* tab.
 - Portals online are listed with the public links, in the workspace and instance settings. Administrators can take them offline there.
 - **Administration > Instance** can forbid portals open without an account. Those concerned are taken offline at once.
+- The same page can allow **free style sheets**, off at first. A style sheet can imitate another screen: turn it on only if you trust the people who compose portals.
 - In the demo, composing and previewing work, publishing does not.

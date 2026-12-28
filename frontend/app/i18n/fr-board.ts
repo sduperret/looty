@@ -17,7 +17,7 @@ export default {
     edited: 'modifié', deleteTitle: 'Supprimer ce commentaire ?', empty: 'Aucun commentaire pour l’instant. Écrivez le premier ci-dessous.',
   },
   filters: {
-    clear: 'Tout effacer', searchTasks: 'Rechercher une tâche…', completed: 'Tâches terminées', doneShow: 'Afficher', doneHide: 'Masquer', doneMine: 'Masquer les miennes',
+    clear: 'Tout effacer', searchTasks: 'Rechercher une tâche…', searchIssues: 'Titre ou #numéro…', completed: 'Tâches terminées', doneShow: 'Afficher', doneHide: 'Masquer', doneMine: 'Masquer les miennes',
     showSubtasks: 'Afficher les sous-tâches comme cartes', showing: '{shown} sur {total}', wontDoHint: 'Seulement les tâches que vous avez marquées « Je ne ferai pas ».', unassigned: 'Non assignée',
     due: { overdue: 'En retard', today: 'Aujourd’hui', week: 'Cette semaine', none: 'Sans échéance' },
   },

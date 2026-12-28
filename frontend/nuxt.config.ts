@@ -13,6 +13,8 @@ const webrDir = fileURLToPath(new URL('./node_modules/webr/dist', import.meta.ur
 
 // Les images de bibliothèques de WebR (*.data.gz) sont déjà compressées et décompressées par WebR : Nitro ajouterait
 // « Content-Encoding: gzip » à cause de l'extension, le navigateur les décompresserait avant WebR (échec). « identity » l'en empêche.
+// Python d'un notebook de portail : exécuté dans un cadre sans origine, qui ne peut charger que des fichiers partagés ainsi.
+const open = { 'access-control-allow-origin': '*' }
 const webrHeaders = { headers: { 'content-encoding': 'identity' } }
 
 // La précompression de Nitro (compressPublicAssets) ne doit pas toucher WebR ni Pyodide : leurs réponses portent
@@ -59,7 +61,7 @@ export default defineNuxtConfig({
   // En production le reverse proxy (Traefik) route /api, /uploads, /pages, /dav et /collab directement.
   // Ces règles servent de repli si le frontend est exposé seul ; /api/ws et /collab (WebSocket) passent par server/routes.
   routeRules: isDev
-    ? { '/webr/**': webrHeaders }
+    ? { '/webr/**': webrHeaders, '/pyodide/**': { headers: open }, '/notebook-worker.js': { headers: open }, '/notebook-deps.js': { headers: open } }
     : {
         // redirect: 'manual' : les redirections du backend (callback OAuth -> /, /login...)
         // doivent atteindre le navigateur avec leur Set-Cookie, pas être suivies par le proxy.
@@ -71,11 +73,22 @@ export default defineNuxtConfig({
         // La page HTML ne doit pas être mise en cache : elle référence les fichiers de la
         // version déployée (eux sont immuables). Sinon un ancien index pointe vers des
         // fichiers supprimés au redéploiement (« error loading dynamically imported module »).
-        '/**': { headers: { 'cache-control': 'no-cache' } },
+        // Interface affichable en cadre par elle-même seulement (vue partagée), pas par un autre site (détournement de clic).
+        '/**': {
+          headers: {
+            'cache-control': 'no-cache',
+            'x-frame-options': 'SAMEORIGIN',
+            'content-security-policy': "frame-ancestors 'self'",
+            'x-content-type-options': 'nosniff',
+            'referrer-policy': 'strict-origin-when-cross-origin',
+          },
+        },
         // Page d'accord d'un client MCP : jamais affichée dans une autre page (clic détourné).
-        '/agreement/**': { headers: { 'x-frame-options': 'DENY' } },
+        '/agreement/**': { headers: { 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } },
         '/_nuxt/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
-        '/pyodide/**': { headers: { 'cache-control': 'public, max-age=86400' } },
+        '/pyodide/**': { headers: { 'cache-control': 'public, max-age=86400', ...open } },
+        '/notebook-worker.js': { headers: { 'cache-control': 'no-cache', ...open } },
+        '/notebook-deps.js': { headers: { 'cache-control': 'no-cache', ...open } },
         '/webr/**': { headers: { 'cache-control': 'public, max-age=86400', ...webrHeaders.headers } },
         '/sw.js': { headers: { 'cache-control': 'no-cache' } },
       },

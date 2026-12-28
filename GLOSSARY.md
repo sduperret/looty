@@ -94,6 +94,10 @@ _Avoid_: instantané, brouillon, révision (réservé à l'historique d'une page
 Écran montré avant de publier un *portail* : ce qui a changé, ce qui sera exposé et ce qui sera laissé de côté. On peut y exclure un document, qui garde alors sa version en ligne.
 _Avoid_: brouillon, prévisualisation
 
+**Contribution** (d'un visiteur) :
+Message ou fichier envoyé depuis un *portail* sans compte, lu seulement par les personnes qui le composent. Un fichier accepté devient un *fichier du portail*. Un commentaire, lui, s'affiche sous un document une fois validé.
+_Avoid_: soumission, dépôt
+
 **Fichier du portail**:
 Fichier proposé en téléchargement dans un *portail*, envoyé directement ou copié depuis le Drive. Il n'expire pas et disparaît avec le portail.
 _Avoid_: fichier du Drive, pièce jointe
@@ -354,11 +358,11 @@ Clé personnelle donnée à un seul *client MCP*, qui porte son nom. Il lit seul
 _Avoid_: clé MCP, clé d'API, jeton d'accès
 
 **Accord d'écriture**:
-Permission temporaire et révocable qu'une personne donne à un *client MCP*, à sa demande, d'écrire dans un espace. Il ne dépasse jamais les droits de la personne, ne permet aucune suppression et ne rend rien visible hors de Looty. À ne pas confondre avec l'*Autorisation d'écriture*, donnée à une conversation de l'Assistant pour une page. Voir ADR 0027.
+Permission temporaire et révocable qu'une personne donne à un *client MCP*, à sa demande, d'écrire dans un espace. Il ne dépasse jamais les droits de la personne, ne permet aucune suppression définitive et ne rend rien visible hors de Looty. À ne pas confondre avec l'*Autorisation d'écriture*, donnée à une conversation de l'Assistant pour une page. Voir ADR 0027.
 _Avoid_: autorisation d'écriture, permission, consentement
 
 **Accord de publication**:
-Accord distinct de l'*accord d'écriture*, exigé pour qu'un *client MCP* rende un contenu visible hors de Looty, par exemple en ajoutant du texte à une page qui a un *lien public* ou en publiant un *portail*. Il montre exactement ce qui va être publié et ne vaut qu'une fois.
+Accord distinct de l'*accord d'écriture*, exigé pour qu'un *client MCP* rende un contenu visible hors de Looty, par exemple en changeant le texte d'une page qui a un *lien public* ou en publiant un *portail*. Il montre exactement ce qui va être publié et ne vaut qu'une fois.
 _Avoid_: validation, accord d'écriture
 
 **Webhook**:

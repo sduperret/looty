@@ -452,14 +452,38 @@ async fn portal(w: &World, author: Uuid, title: &str, private_to: Option<Uuid>) 
     (p, item)
 }
 
+/// Page qui porte un projet, avec un fichier : (page, projet).
+async fn project(w: &World, kind: &str, private_to: Option<Uuid>) -> (Uuid, Uuid) {
+    let p = page(&w.pool, w.ws, w.ana, "Projet", "", private_to).await;
+    let id: Uuid = sqlx::query_scalar("INSERT INTO projects (workspace_id, kind, name, created_by) VALUES ($1, $2, 'Projet', $3) RETURNING id").bind(w.ws).bind(kind).bind(w.ana).fetch_one(&w.pool).await.unwrap();
+    sqlx::query("UPDATE pages_all SET project_id = $2 WHERE id = $1").bind(p).bind(id).execute(&w.pool).await.unwrap();
+    sqlx::query("INSERT INTO project_files (project_id, path, content) VALUES ($1, 'notes.txt', 'avant')").bind(id).execute(&w.pool).await.unwrap();
+    (p, id)
+}
+
 /// Un appel valable de chaque outil d'écriture.
 async fn writes(w: &World) -> Vec<(&'static str, Value)> {
     let t = task(&w.pool, w.todo, "Tâche", None).await;
     let p = page(&w.pool, w.ws, w.ana, "Page", "Départ", None).await;
     let (portal, item) = portal(w, w.ana, "Portail", None).await;
+    let project = project(w, "latex", None).await.1;
+    let section: Uuid = sqlx::query_scalar("INSERT INTO portal_nodes (portal_id, kind, title, position) VALUES ($1, 'section', 'À sortir', 131072) RETURNING id").bind(portal).fetch_one(&w.pool).await.unwrap();
+    let set: Uuid = sqlx::query_scalar("INSERT INTO study_sets (owner_id, workspace_id, position, title, kind) VALUES ($1, $2, 1, 'QCM', 'qcm') RETURNING id").bind(w.ana).bind(w.ws).fetch_one(&w.pool).await.unwrap();
     vec![
         ("create_page", json!({ "workspace_id": w.ws, "title": "Nouvelle", "markdown": "# Bonjour" })),
+        ("create_pages", json!({ "workspace_id": w.ws, "pages": [{ "title": "Une" }, { "title": "Deux", "under": 1 }] })),
+        ("create_training", json!({ "workspace_id": w.ws, "title": "Fiches", "kind": "flashcards", "items": [{ "type": "flashcard", "prompt": "a", "answer": { "back": "b" } }] })),
         ("append_to_page", json!({ "page_id": p, "markdown": "Ajout" })),
+        ("edit_page", json!({ "page_id": p, "old_text": "Départ", "new_text": "Arrivée" })),
+        ("rename_page", json!({ "page_id": p, "title": "Autre nom" })),
+        ("rewrite_page", json!({ "page_id": p, "markdown": "Tout neuf" })),
+        ("trash_page", json!({ "page_id": page(&w.pool, w.ws, w.ana, "À jeter", "x", None).await })),
+        ("create_project", json!({ "workspace_id": w.ws, "kind": "notebook", "title": "TP" })),
+        ("write_project_file", json!({ "project_id": project, "path": "main.tex", "content": "Un deux" })),
+        ("edit_project_file", json!({ "project_id": project, "path": "main.tex", "old_text": "deux", "new_text": "trois" })),
+        ("write_notebook", json!({ "project_id": project, "cells": [{ "type": "code", "source": "1" }] })),
+        ("remove_project_file", json!({ "project_id": project, "path": "main.tex" })),
+        ("compile_latex", json!({ "project_id": project })),
         ("create_task", json!({ "column_id": w.todo, "title": "Créée" })),
         ("update_task", json!({ "task_id": t, "title": "Changée" })),
         ("move_task", json!({ "task_id": t, "column_id": w.done })),
@@ -468,6 +492,9 @@ async fn writes(w: &World) -> Vec<(&'static str, Value)> {
         ("add_portal_section", json!({ "portal_id": portal, "title": "Semestre 1" })),
         ("link_page_to_portal", json!({ "portal_id": portal, "page_id": p })),
         ("arrange_portal_item", json!({ "portal_id": portal, "item_id": item, "hidden": true })),
+        ("link_training_to_portal", json!({ "portal_id": portal, "training_id": set })),
+        ("set_portal_look", json!({ "portal_id": portal, "theme": "sumi" })),
+        ("unlink_portal_item", json!({ "portal_id": portal, "item_id": section })),
     ]
 }
 
@@ -482,7 +509,7 @@ async fn every_write_waits_for_an_agreement_given_to_this_client_in_this_workspa
     let snapshot = || async {
         let state: Vec<String> = sqlx::query_scalar(
             "SELECT 't' || t::text FROM (SELECT id, title, column_id, updated_at FROM tasks_all ORDER BY id) t UNION ALL SELECT 'p' || p::text FROM (SELECT id, title, content, updated_at FROM pages_all ORDER BY id) p UNION ALL SELECT 'e' || e::text FROM (SELECT id FROM workspace_events ORDER BY id) e
-             UNION ALL SELECT 'n' || n::text FROM (SELECT * FROM portal_nodes ORDER BY id) n",
+             UNION ALL SELECT 'n' || n::text FROM (SELECT * FROM portal_nodes ORDER BY id) n UNION ALL SELECT 'r' || r::text FROM (SELECT * FROM portals ORDER BY page_id) r UNION ALL SELECT 's' || s::text FROM (SELECT * FROM study_sets ORDER BY id) s",
         )
         .fetch_all(&pool)
         .await
@@ -523,7 +550,9 @@ async fn every_write_waits_for_an_agreement_given_to_this_client_in_this_workspa
     let elsewhere = w.tool(&claude, "create_event", json!({ "workspace_id": w.other, "title": "x", "start": "2027-01-01", "end": "2027-01-01" })).await.unwrap_err();
     assert_ne!(link(&elsewhere, "write"), id);
     for (name, args) in &writes {
-        w.tool(&claude, name, args.clone()).await.unwrap_or_else(|e| panic!("{name}: {e}"));
+        let done = w.tool(&claude, name, args.clone()).await;
+        // La machine de test n'a pas LaTeX, et main.tex vient d'être retiré.
+        assert!(done.is_ok() || (*name == "compile_latex" && !done.as_ref().unwrap_err().contains("Nothing was written")), "{name}: {done:?}");
     }
     assert_ne!(snapshot().await, before);
 }
@@ -691,7 +720,7 @@ async fn a_public_link_made_meanwhile_is_seen_by_the_transaction_that_writes(poo
     sqlx::query("UPDATE pages SET is_public = true, share_token = gen_random_uuid() WHERE id = $1").bind(p).execute(&mut *tx).await.unwrap();
     let write = tokio::spawn({
         let pool = pool.clone();
-        async move { crate::ai_tools::append_for_client(&pool, &ana, p, "Ajout", false).await }
+        async move { crate::ai_tools::change_for_client(&pool, &ana, p, crate::ai_tools::Change::Text(crate::ai_pages::Op::Append, "Ajout"), false).await }
     });
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert!(!write.is_finished(), "the write waits for the link");
@@ -972,4 +1001,338 @@ async fn a_portal_goes_online_only_by_the_persons_click_and_as_shown(pool: PgPoo
     sqlx::query("UPDATE workspace_members SET role = 'viewer' WHERE workspace_id = $1 AND user_id = $2").bind(w.ws).bind(w.ana.to_string()).execute(&pool).await.unwrap();
     assert_eq!(w.browser(w.ana, "POST", &format!("/api/mcp/publications/{request}/accept"), json!({ "digest": digest })).await.0, 403);
     assert_eq!(online(&pool, id).await, (true, 1));
+}
+
+// ---------------------------------------------------------------------------
+// Corriger, supprimer, projets (#620)
+// ---------------------------------------------------------------------------
+
+#[sqlx::test]
+async fn a_passage_is_corrected_and_the_rest_of_the_page_does_not_move(pool: PgPool) {
+    let w = world(&pool).await;
+    let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
+    let p = page(&pool, w.ws, w.ana, "Cours", "# Ondes\n\nLa célérité vaut $c$.\n\n- un\n- deux\n\nFin.", None).await;
+    w.agree(w.ana, &t, w.ws, 60).await;
+    let edit = |old: &'static str, new: &'static str| w.tool(&t, "edit_page", json!({ "page_id": p, "old_text": old, "new_text": new }));
+    edit("vaut $c$", "vaut **$c = \\lambda f$**").await.unwrap();
+    edit("- deux", "- deux\n- trois").await.unwrap();
+    assert_eq!(w.markdown(p).await, "# Ondes\n\nLa célérité vaut $c = \\lambda f$.\n\n- un\n- deux\n- trois\n\nFin.");
+    // Un passage à cheval sur deux blocs, puis un bloc retiré.
+    edit("trois\n\nFin.", "quatre\n\n## Suite").await.unwrap();
+    edit("# Ondes\n\n", "").await.unwrap();
+    assert_eq!(w.markdown(p).await, "La célérité vaut $c = \\lambda f$.\n\n- un\n- deux\n- quatre\n\n## Suite");
+    assert!(edit("absent", "x").await.unwrap_err().contains("not in it"));
+    assert!(edit("u", "x").await.unwrap_err().contains("several times"));
+    // La copie HTML suit, et chaque correction a sa version d'avant.
+    let html: String = sqlx::query_scalar("SELECT content FROM pages WHERE id = $1").bind(p).fetch_one(&pool).await.unwrap();
+    assert!(html.contains("quatre") && !html.contains("Ondes"), "{html}");
+    assert_eq!(w.count("page_revisions").await, 8);
+}
+
+#[sqlx::test]
+async fn what_markdown_cannot_carry_is_never_lost(pool: PgPool) {
+    let w = world(&pool).await;
+    let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
+    let p = page(&pool, w.ws, w.ana, "Avec image", "", None).await;
+    let state = crate::ai_pages::apply_markdown(&crate::ai_pages::tests::state_with_unknown_block(), crate::ai_pages::Op::Append, "Texte libre").unwrap();
+    sqlx::query("UPDATE pages_all SET yjs_state = $2 WHERE id = $1").bind(p).bind(&state).execute(&pool).await.unwrap();
+    let unknown = w.markdown(p).await.lines().find(|l| l.starts_with("[bloc non textuel")).unwrap().to_string();
+    w.agree(w.ana, &t, w.ws, 60).await;
+    assert!(w.tool(&t, "rewrite_page", json!({ "page_id": p, "markdown": "Tout" })).await.unwrap_err().contains("more than text"));
+    assert!(w.tool(&t, "edit_page", json!({ "page_id": p, "old_text": unknown, "new_text": "" })).await.unwrap_err().contains("cannot carry"));
+    w.tool(&t, "edit_page", json!({ "page_id": p, "old_text": "libre", "new_text": "corrigé" })).await.unwrap();
+    let md = w.markdown(p).await;
+    assert!(md.contains(&unknown) && md.contains("Texte corrigé"), "{md}");
+}
+
+#[sqlx::test]
+async fn corrections_of_a_public_page_wait_and_are_applied_as_shown(pool: PgPool) {
+    let w = world(&pool).await;
+    let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
+    let p = page(&pool, w.ws, w.ana, "Publique", "Un deux trois", None).await;
+    sqlx::query("UPDATE pages SET is_public = true, share_token = gen_random_uuid() WHERE id = $1").bind(p).execute(&pool).await.unwrap();
+    w.agree(w.ana, &t, w.ws, 60).await;
+    let edit = link(&w.tool(&t, "edit_page", json!({ "page_id": p, "old_text": "deux", "new_text": "**2**" })).await.unwrap(), "publish");
+    let rewrite = link(&w.tool(&t, "rewrite_page", json!({ "page_id": p, "markdown": "Neuf" })).await.unwrap(), "publish");
+    assert!(w.tool(&t, "rename_page", json!({ "page_id": p, "title": "x" })).await.unwrap_err().contains("public link"));
+    assert_eq!(w.markdown(p).await, "Un deux trois");
+    let (_, shown) = w.browser(w.ana, "GET", &format!("/api/mcp/publications/{edit}"), Value::Null).await;
+    assert_eq!((shown["kind"].as_str(), shown["removed"].as_str(), shown["text"].as_str()), (Some("page_edit"), Some("deux"), Some("**2**")));
+    assert_eq!(w.browser(w.ana, "POST", &format!("/api/mcp/publications/{edit}/accept"), json!({})).await.0, 200);
+    assert_eq!(w.markdown(p).await, "Un **2** trois");
+    // Un passage qui n'y est plus : refusé, la proposition attend toujours.
+    let late = link(&w.tool(&t, "edit_page", json!({ "page_id": p, "old_text": "trois", "new_text": "3" })).await.unwrap(), "publish");
+    assert_eq!(w.browser(w.ana, "POST", &format!("/api/mcp/publications/{rewrite}/accept"), json!({})).await.0, 200);
+    assert_eq!(w.markdown(p).await, "Neuf");
+    let (status, body) = w.browser(w.ana, "POST", &format!("/api/mcp/publications/{late}/accept"), json!({})).await;
+    assert_eq!((status, body["error"].as_str()), (409, Some("mcp_page_changed")));
+}
+
+#[sqlx::test]
+async fn a_page_goes_to_the_trash_never_further(pool: PgPool) {
+    let w = world(&pool).await;
+    let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
+    w.agree(w.ana, &t, w.ws, 60).await;
+    let p = page(&pool, w.ws, w.ana, "Parent", "x", None).await;
+    let child = page(&pool, w.ws, w.ana, "Enfant", "y", Some(w.ana)).await;
+    sqlx::query("UPDATE pages_all SET parent_id = $2 WHERE id = $1").bind(child).bind(p).execute(&pool).await.unwrap();
+    let trash = || w.tool(&t, "trash_page", json!({ "page_id": p }));
+    assert!(trash().await.unwrap_err().contains("out of this token's reach"), "a personal page under it");
+    sqlx::query("UPDATE pages_all SET private_to = NULL WHERE id = $1").bind(child).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE workspaces SET trash_retention_days = 0").execute(&pool).await.unwrap();
+    assert!(trash().await.unwrap_err().contains("no trash"));
+    sqlx::query("UPDATE workspaces SET trash_retention_days = 30").execute(&pool).await.unwrap();
+    trash().await.unwrap();
+    let kept: Vec<bool> = sqlx::query_scalar("SELECT deleted_at IS NOT NULL FROM pages_all WHERE id = ANY($1)").bind(vec![p, child]).fetch_all(&pool).await.unwrap();
+    assert_eq!(kept, [true, true]);
+    assert_eq!(trash().await.unwrap_err(), NOT_FOUND);
+}
+
+#[sqlx::test]
+async fn a_client_writes_a_notebook_and_every_replaced_file_can_come_back(pool: PgPool) {
+    let w = world(&pool).await;
+    let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
+    w.agree(w.ana, &t, w.ws, 60).await;
+    let made = w.json(&t, "create_project", json!({ "workspace_id": w.ws, "kind": "notebook", "title": "TP 1" })).await;
+    let id = made["project_id"].clone();
+    assert_eq!(made["files"][0]["path"], "notebook.ipynb");
+    let write = |cells: Value| w.tool(&t, "write_notebook", json!({ "project_id": id, "cells": cells }));
+    write(json!([{ "type": "text", "source": "# TP" }, { "type": "code", "source": "a = 1" }, { "type": "code", "source": "print(a)" }])).await.unwrap();
+    // Sorties d'une personne : gardées pour la cellule inchangée, vidées pour la cellule corrigée.
+    let raw: String = sqlx::query_scalar("SELECT content FROM project_files WHERE path = 'notebook.ipynb'").fetch_one(&pool).await.unwrap();
+    let mut nb: Value = serde_json::from_str(&raw).unwrap();
+    for i in [1, 2] {
+        nb["cells"][i]["outputs"] = json!([{ "output_type": "stream", "name": "stdout", "text": "1" }]);
+    }
+    sqlx::query("UPDATE project_files SET content = $1 WHERE path = 'notebook.ipynb'").bind(nb.to_string()).execute(&pool).await.unwrap();
+    w.tool(&t, "edit_project_file", json!({ "project_id": id, "path": "notebook.ipynb", "old_text": "a = 1", "new_text": "a = 2" })).await.unwrap();
+    let read = w.json(&t, "read_project_file", json!({ "project_id": id, "path": "notebook.ipynb" })).await;
+    let cells: Value = serde_json::from_str(read["content"].as_str().unwrap()).unwrap();
+    assert_eq!(cells[1], json!({ "type": "code", "source": "a = 2", "has_outputs": false }));
+    assert_eq!(cells[2]["has_outputs"], true);
+    write(json!([{ "type": "code", "source": "print(a)" }])).await.unwrap();
+    let read = w.json(&t, "read_project_file", json!({ "project_id": id, "path": "notebook.ipynb" })).await;
+    assert!(read["content"].as_str().unwrap().contains("\"has_outputs\":true"), "{read}");
+    // Fichier texte : écrit, retiré, puis restauré par la personne.
+    let file = |name: &'static str, extra: Value| { let mut a = json!({ "project_id": id, "path": "data/a.csv" }); a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone()); w.tool(&t, name, a) };
+    file("write_project_file", json!({ "content": "x;1" })).await.unwrap();
+    file("remove_project_file", json!({})).await.unwrap();
+    assert!(file("read_project_file", json!({})).await.unwrap_err().contains("no such file"));
+    let versions = format!("/api/projects/{}/versions", id.as_str().unwrap());
+    let (_, list) = w.browser(w.ana, "GET", &versions, Value::Null).await;
+    assert_eq!((list[0]["path"].as_str(), list[0]["via"].as_str(), list.as_array().unwrap().len()), (Some("data/a.csv"), Some("Claude"), 4), "{list}");
+    assert_eq!(w.browser(w.ana, "POST", &format!("{versions}/{}/restore", list[0]["id"].as_str().unwrap()), json!({})).await.0, 204);
+    assert!(file("read_project_file", json!({})).await.unwrap().contains("x;1"));
+    // Refus : chemins hors du projet, fichiers envoyés, notebook écrit comme du texte.
+    for (path, says) in [("../x.txt", "invalid"), ("photo.png", "not a text file"), ("autre.ipynb", "write_notebook")] {
+        let e = w.tool(&t, "write_project_file", json!({ "project_id": id, "path": path, "content": "x" })).await.unwrap_err();
+        assert!(e.contains(says), "{path}: {e}");
+    }
+}
+
+#[sqlx::test]
+async fn a_project_read_outside_looty_is_left_alone(pool: PgPool) {
+    let w = world(&pool).await;
+    let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
+    w.agree(w.ana, &t, w.ws, 60).await;
+    let (p, id) = project(&w, "site", None).await;
+    let calls = [("write_project_file", json!({ "project_id": id, "path": "notes.txt", "content": "x" })), ("edit_project_file", json!({ "project_id": id, "path": "notes.txt", "old_text": "avant", "new_text": "x" })), ("remove_project_file", json!({ "project_id": id, "path": "notes.txt" })), ("write_notebook", json!({ "project_id": id, "cells": [] })), ("compile_latex", json!({ "project_id": id }))];
+    for sql in ["UPDATE projects SET published = TRUE", "UPDATE pages_all SET is_public = TRUE, share_token = gen_random_uuid()"] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+        for (name, args) in &calls {
+            assert!(w.tool(&t, name, args.clone()).await.unwrap_err().contains("visible outside"), "{name}");
+        }
+        sqlx::query("UPDATE projects SET published = FALSE").execute(&pool).await.unwrap();
+    }
+    let content: String = sqlx::query_scalar("SELECT content FROM project_files WHERE project_id = $1").bind(id).fetch_one(&pool).await.unwrap();
+    assert_eq!(content, "avant");
+    // Un lecteur n'écrit pas, et un projet personnel est introuvable sans la case cochée.
+    sqlx::query("UPDATE pages_all SET is_public = FALSE, share_token = NULL").execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO page_permissions (page_id, user_id, role, inherit) VALUES ($1, $2, 'read', true)").bind(p).bind(w.ben).execute(&pool).await.unwrap();
+    let ben = token(&pool, w.ben, "Claude", "mcp", &[w.ws], false).await;
+    assert!(w.tool(&ben, "read_project_file", json!({ "project_id": id, "path": "notes.txt" })).await.is_ok());
+    assert!(w.tool(&ben, calls[0].0, calls[0].1.clone()).await.unwrap_err().contains("does not have the right"));
+    let (_, own) = project(&w, "latex", Some(w.ana)).await;
+    for (name, args) in [("read_project_file", json!({ "project_id": own, "path": "notes.txt" })), ("write_project_file", json!({ "project_id": own, "path": "notes.txt", "content": "x" }))] {
+        assert_eq!(w.tool(&t, name, args).await.unwrap_err(), NOT_FOUND);
+    }
+}
+
+/// Page d'avant l'éditeur actuel, avec une formule et un tableau (#621) : lue sans trou, jamais réécrite à moitié.
+#[sqlx::test]
+async fn an_old_page_is_read_whole_and_not_rewritten_from_a_partial_reading(pool: PgPool) {
+    let w = world(&pool).await;
+    let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
+    w.agree(w.ana, &t, w.ws, 60).await;
+    let p = page(&pool, w.ws, w.ana, "Ancienne", "", None).await;
+    let html = r#"<p>Soit <span data-type="math-inline" latex="f"></span> un morphisme</p><table><tr><td>a</td></tr></table><img src="/uploads/x.png">"#;
+    sqlx::query("UPDATE pages_all SET yjs_state = NULL, content = $2 WHERE id = $1").bind(p).bind(html).execute(&pool).await.unwrap();
+    let read = w.json(&t, "read_page", json!({ "page_id": p })).await;
+    assert_eq!(read["markdown"], "Soit $f$ un morphisme\n\n| a |\n| --- |\n\n[bloc non textuel : image]");
+    assert_eq!(read["not_shown"], json!(["image"]));
+    for (name, args) in [("edit_page", json!({ "page_id": p, "old_text": "un morphisme", "new_text": "x" })), ("rewrite_page", json!({ "page_id": p, "markdown": "x" })), ("append_to_page", json!({ "page_id": p, "markdown": "x" }))] {
+        assert!(w.tool(&t, name, args).await.unwrap_err().contains("open it once"), "{name}");
+    }
+    let kept: String = sqlx::query_scalar("SELECT content FROM pages WHERE id = $1").bind(p).fetch_one(&pool).await.unwrap();
+    assert_eq!(kept, html);
+}
+
+/// Un fichier envoyé, rattaché comme le ferait l'interface.
+async fn image(w: &World, ws: Uuid, holder: Option<Uuid>, by: Uuid, bytes: &[u8]) -> String {
+    let name = format!("{}.png", Uuid::new_v4());
+    tokio::fs::create_dir_all(crate::upload::UPLOAD_DIR).await.unwrap();
+    tokio::fs::write(std::path::Path::new(crate::upload::UPLOAD_DIR).join(&name), bytes).await.unwrap();
+    sqlx::query("INSERT INTO upload_files (name, uploader_id, workspace_id, page_id) VALUES ($1, $2, $3, $4)").bind(&name).bind(by).bind(ws).bind(holder).execute(&w.pool).await.unwrap();
+    name
+}
+
+#[sqlx::test]
+async fn pages_are_listed_by_branch_with_their_size_and_date(pool: PgPool) {
+    let w = world(&pool).await;
+    let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
+    let under = async |title: &str, md: &str, parent: Option<Uuid>| {
+        let p = page(&pool, w.ws, w.ana, title, md, None).await;
+        sqlx::query("UPDATE pages_all SET parent_id = $2 WHERE id = $1").bind(p).bind(parent).execute(&pool).await.unwrap();
+        p
+    };
+    let l2 = under("L2", "", None).await;
+    let algebra = under("Algèbre", "abc $xy$", Some(l2)).await;
+    let ch1 = under("Chapitre 1", "", Some(algebra)).await;
+    under("Ailleurs", "x", None).await;
+    let ids = |v: &Value| v["pages"].as_array().unwrap().iter().map(|p| p["page_id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(w.json(&t, "list_pages", json!({ "workspace_id": w.ws })).await["total"], 4);
+    assert_eq!(w.json(&t, "list_pages", json!({ "workspace_id": w.ws, "depth": 1 })).await["total"], 2);
+    let branch = w.json(&t, "list_pages", json!({ "workspace_id": w.ws, "parent_page_id": l2 })).await;
+    assert_eq!(ids(&branch).into_iter().collect::<std::collections::HashSet<_>>(), [algebra.to_string(), ch1.to_string()].into());
+    let direct = w.json(&t, "list_pages", json!({ "workspace_id": w.ws, "parent_page_id": l2, "depth": 1 })).await;
+    assert_eq!((ids(&direct), &direct["pages"][0]["characters"]), (vec![algebra.to_string()], &json!(6)), "a formula counts");
+    assert!(direct["pages"][0]["updated_at"].as_str().unwrap().ends_with('Z'));
+    // Une page d'un autre espace ne sert pas de filtre, et n'existe pas si le jeton ne l'a pas.
+    let far = page(&pool, w.other, w.ana, "Loin", "", None).await;
+    assert_eq!(w.tool(&t, "list_pages", json!({ "workspace_id": w.ws, "parent_page_id": far })).await.unwrap_err(), NOT_FOUND);
+}
+
+#[sqlx::test]
+async fn several_pages_are_read_at_once_each_within_reach(pool: PgPool) {
+    let w = world(&pool).await;
+    let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
+    sqlx::query("UPDATE workspaces SET latex_preamble = $2 WHERE id = $1").bind(w.ws).bind("\\newcommand{\\ien}{[1,n]}").execute(&pool).await.unwrap();
+    let a = page(&pool, w.ws, w.ana, "A", "Pour $i \\in \\ien$", None).await;
+    let b = page(&pool, w.ws, w.ana, "B", &"é".repeat(59_990), None).await;
+    let c = page(&pool, w.ws, w.ana, "C", "fin", None).await;
+    let r = w.json(&t, "read_pages", json!({ "page_ids": [a, b, c] })).await;
+    assert_eq!((r["pages"].as_array().unwrap().len(), &r["not_read"]), (2, &json!([c])));
+    assert!(r["pages"][1]["next_start"].is_number() && r["latex_macros"].as_str().unwrap().contains("ien"));
+    assert!(w.json(&t, "read_page", json!({ "page_id": c })).await.get("latex_macros").is_none());
+    // Un seul identifiant hors de portée, et rien n'est lu.
+    let secret = page(&pool, w.ws, w.ana, "Perso", "secret", Some(w.ana)).await;
+    let far = page(&pool, w.other, w.ana, "Loin", "secret", None).await;
+    for bad in [secret, far, Uuid::new_v4()] {
+        assert_eq!(w.tool(&t, "read_pages", json!({ "page_ids": [a, bad] })).await.unwrap_err(), NOT_FOUND);
+    }
+    let both = token(&pool, w.ana, "Deux", "mcp", &[w.ws, w.other], false).await;
+    assert!(w.tool(&both, "read_pages", json!({ "page_ids": [a, far] })).await.unwrap_err().contains("same workspace"));
+    for bad in [json!([]), json!(a), json!([1]), json!(vec![a; 21])] {
+        assert!(w.tool(&t, "read_pages", json!({ "page_ids": bad })).await.is_err());
+    }
+}
+
+#[sqlx::test]
+async fn an_image_is_shown_only_if_the_token_reaches_the_file_itself(pool: PgPool) {
+    let w = world(&pool).await;
+    let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
+    let p = page(&pool, w.ws, w.ana, "Schémas", "", None).await;
+    let perso = page(&pool, w.ws, w.ana, "Perso", "", Some(w.ana)).await;
+    let ok = image(&w, w.ws, Some(p), w.ana, b"PNG").await;
+    let elsewhere = image(&w, w.other, None, w.ana, b"AUTRE").await;
+    let hidden = image(&w, w.ws, Some(perso), w.ana, b"PERSO").await;
+    let html = format!(r#"<p>x</p><img src="/uploads/{ok}" alt="Un graphe"><img src="/uploads/{elsewhere}"><img src="/uploads/{hidden}"><img src="https://example.org/a.png">"#);
+    sqlx::query("UPDATE pages_all SET yjs_state = NULL, content = $2 WHERE id = $1").bind(p).bind(html).execute(&pool).await.unwrap();
+    let read = w.json(&t, "read_page", json!({ "page_id": p })).await;
+    assert_eq!((read["images"].as_array().unwrap().len(), &read["images"][0]["description"]), (4, &json!("Un graphe")));
+    let auth = format!("Bearer {t}");
+    let (_, body) = w.rpc(&[("authorization", &auth)], "tools/call", json!({ "name": "read_page_image", "arguments": { "page_id": p, "number": 1 } })).await;
+    let content = &body["result"]["content"];
+    assert_eq!((&content[1]["type"], &content[1]["mimeType"], &content[1]["data"]), (&json!("image"), &json!("image/png"), &json!("UE5H")));
+    assert!(!content[0]["text"].as_str().unwrap().contains("UE5H"), "not twice");
+    // Le fichier d'un autre espace, puis celui d'une page personnelle : la personne les lit, pas ce jeton.
+    for n in [2, 3] {
+        assert_eq!(w.tool(&t, "read_page_image", json!({ "page_id": p, "number": n })).await.unwrap_err(), NOT_FOUND);
+    }
+    assert!(w.tool(&t, "read_page_image", json!({ "page_id": p, "number": 4 })).await.unwrap_err().contains("outside Looty"));
+    for n in [0, 5] {
+        assert!(w.tool(&t, "read_page_image", json!({ "page_id": p, "number": n })).await.unwrap_err().contains("4 image"));
+    }
+}
+
+#[sqlx::test]
+async fn several_pages_are_created_with_their_hierarchy_or_none(pool: PgPool) {
+    let w = world(&pool).await;
+    let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
+    let pages = json!([{ "title": "L2" }, { "title": "Algèbre", "markdown": "# Plan\n\n$x$", "under": 1 }, { "title": "Groupes", "under": 2 }, { "title": "À part" }]);
+    let args = json!({ "workspace_id": w.ws, "pages": pages });
+    // Sans accord, rien.
+    assert!(w.tool(&t, "create_pages", args.clone()).await.unwrap_err().contains("/agreement/"));
+    w.agree(w.ana, &t, w.ws, 60).await;
+    let count = async || sqlx::query_scalar::<_, i64>("SELECT count(*) FROM pages").fetch_one(&pool).await.unwrap();
+    // Une erreur dans la liste, et aucune page n'est créée.
+    for (bad, why) in [
+        (json!([{ "title": "A" }, { "title": "B", "under": 2 }]), "page 2"),
+        (json!([{ "title": "A" }, { "title": " " }]), "page 2"),
+        (json!([]), "1 to 30"),
+        (json!([{ "title": "A", "parent_page_id": Uuid::new_v4() }]), "unknown field"),
+        (json!((0..31).map(|_| json!({ "title": "A" })).collect::<Vec<_>>()), "1 to 30"),
+    ] {
+        let e = w.tool(&t, "create_pages", json!({ "workspace_id": w.ws, "pages": bad })).await.unwrap_err();
+        assert!(e.contains(why), "{e}");
+    }
+    assert_eq!(count().await, 0);
+    let r = w.json(&t, "create_pages", args).await;
+    let id = |n: usize| r["pages"][n]["page_id"].as_str().unwrap().to_string();
+    assert!(r.get("not_created").is_none());
+    let parents: Vec<(String, Option<String>)> = sqlx::query_as("SELECT id::text, parent_id::text FROM pages ORDER BY created_at").fetch_all(&pool).await.unwrap();
+    assert_eq!(parents, vec![(id(0), None), (id(1), Some(id(0))), (id(2), Some(id(1))), (id(3), None)]);
+    assert_eq!(w.json(&t, "read_page", json!({ "page_id": id(1) })).await["markdown"], "# Plan\n\n$x$");
+}
+
+#[sqlx::test]
+async fn a_training_is_checked_item_by_item_and_shared_with_the_workspace(pool: PgPool) {
+    let w = world(&pool).await;
+    let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
+    w.agree(w.ana, &t, w.ws, 60).await;
+    let good = json!({ "type": "single", "prompt": "Ordre de $S_3$ ?", "choices": [{ "id": "a", "text": "6" }, { "id": "b", "text": "3" }], "answer": { "choice": "a" }, "explanation": "$3!$" });
+    let make = async |kind: &str, items: Value| w.tool(&t, "create_training", json!({ "workspace_id": w.ws, "title": "Groupes", "kind": kind, "items": items })).await;
+    let mut wrong = good.clone();
+    wrong["answer"] = json!({ "choice": "z" });
+    assert!(make("qcm", json!([good, wrong])).await.unwrap_err().contains("item 2: the answer"));
+    assert!(make("flashcards", json!([good])).await.unwrap_err().contains("allowed: flashcard"));
+    assert!(make("qcm", json!([])).await.is_err());
+    let set = serde_json::from_str::<Value>(&make("qcm", json!([good])).await.unwrap()).unwrap()["training_id"].as_str().unwrap().to_string();
+    let private: Option<Uuid> = sqlx::query_scalar("SELECT private_to FROM study_sets WHERE id::text = $1").bind(&set).fetch_one(&pool).await.unwrap();
+    assert_eq!(private, None);
+    // Un entraînement personnel n'existe pas pour ce jeton.
+    let perso: Uuid = sqlx::query_scalar("INSERT INTO study_sets (owner_id, workspace_id, private_to, position, title, kind) VALUES ($1, $2, $1, 1, 'Perso', 'qcm') RETURNING id").bind(w.ana).bind(w.ws).fetch_one(&pool).await.unwrap();
+    let list = w.json(&t, "list_trainings", json!({ "workspace_id": w.ws })).await;
+    assert_eq!((list["trainings"].as_array().unwrap().len(), &list["trainings"][0]["training_id"]), (1, &json!(set)));
+
+    // Dans un portail : relié, aperçu, puis sorti.
+    let portal = w.json(&t, "create_portal", json!({ "workspace_id": w.ws, "title": "L2" })).await["portal_id"].clone();
+    assert_eq!(w.tool(&t, "link_training_to_portal", json!({ "portal_id": portal, "training_id": perso })).await.unwrap_err(), NOT_FOUND);
+    let home = w.json(&t, "create_page", json!({ "workspace_id": w.ws, "parent_page_id": portal, "title": "Accueil", "markdown": "Bonjour" })).await["page_id"].clone();
+    let p = w.json(&t, "link_training_to_portal", json!({ "portal_id": portal, "training_id": set })).await;
+    let item = |p: &Value, kind: &str| p["items"].as_array().unwrap().iter().find(|i| i["kind"] == kind).map(|i| i["item_id"].clone());
+    let see = w.json(&t, "preview_portal", json!({ "portal_id": portal })).await;
+    assert_eq!((see["items"].as_array().unwrap().len(), &see["items"][0]["status"], &see["changes"]), (2, &json!("new"), &json!(true)));
+    // L'accueil doit être dans le portail ; ni le logo ni le CSS ne se règlent d'ici.
+    let outside = page(&pool, w.ws, w.ana, "Dehors", "", None).await;
+    assert!(w.tool(&t, "set_portal_look", json!({ "portal_id": portal, "home_page_id": outside })).await.unwrap_err().contains("page of the portal"));
+    assert!(w.tool(&t, "set_portal_look", json!({ "portal_id": portal, "css": "x" })).await.unwrap_err().contains("unknown argument"));
+    let look = w.json(&t, "set_portal_look", json!({ "portal_id": portal, "home_page_id": home, "theme": "sumi", "menu": "top" })).await["look"].clone();
+    assert_eq!((&look["home"], &look["theme"], &look["menu"], &look["footer"]), (&json!("page"), &json!("sumi"), &json!("top"), &json!("")));
+    // Une page écrite pour le portail n'a pas d'autre place : elle ne se détache pas.
+    assert!(w.tool(&t, "unlink_portal_item", json!({ "portal_id": portal, "item_id": item(&p, "page").unwrap() })).await.unwrap_err().contains("Hide it"));
+    let p = w.json(&t, "unlink_portal_item", json!({ "portal_id": portal, "item_id": item(&p, "study").unwrap() })).await;
+    assert!(item(&p, "study").is_none());
+    let kept: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM study_sets WHERE id::text = $1 AND deleted_at IS NULL)").bind(&set).fetch_one(&pool).await.unwrap();
+    assert!(kept, "the training itself stays");
 }

@@ -27,7 +27,8 @@ Pour relier un document, il faut pouvoir le **modifier**. Un [élément personne
 |---|---|
 | Page | Texte, formules, diagrammes, graphes, images et PDF. Les tableaux de tâches et les agendas sont retirés, les personnes mentionnées restent en texte simple. |
 | Projet LaTeX | Son dernier PDF compilé |
-| Notebook | Texte, code et sorties enregistrées, sans rien exécuter |
+| Notebook | Texte, code et sorties enregistrées. Les visiteurs peuvent aussi l’exécuter, si vous l’autorisez. |
+| Site HTML | Le site lui-même, dans la page ou en pleine page |
 | Présentation | Les diapositives et le diaporama, **sans les notes de l’orateur** ni les éléments de l’espace posés sur une diapositive |
 | Entraînement | Utilisable sans compte |
 | Fichier | Un aperçu quand le navigateur sait l’afficher, et un téléchargement |
@@ -36,11 +37,21 @@ Les auteurs, les commentaires et l’historique ne sont jamais montrés. Un lien
 
 Les sources d’un projet ne sont pas proposées, sauf si vous cochez **Proposer les sources en téléchargement** dans son menu.
 
+### Laisser les visiteurs exécuter un notebook
+
+Dans le menu d’un notebook Python, **Laisser les visiteurs l’exécuter** est désactivé au départ. Une fois publié, les visiteurs peuvent modifier le code et l’exécuter **dans leur navigateur**. Rien n’est enregistré, ni exécuté sur le serveur. Le premier lancement télécharge Python.
+
+Les autres fichiers du projet (données, modules) deviennent alors lisibles par les visiteurs, car le code en a besoin. La liste de publication dit combien.
+
+Un site ou un notebook s’exécute isolé : son code ne peut pas se servir du compte Looty de la personne qui le lit. Un site qui a besoin du stockage du navigateur (`localStorage`, cookies) ne l’y trouvera pas.
+
 ## Apparence
 
 Choisissez un des dix [thèmes](/fr/docs/use/features/themes/), une couleur, un logo, un pied de page, le menu (une arborescence à gauche, ou les sections en haut) et l’accueil : le premier document, une page de votre choix, ou une tuile par section. Le visiteur choisit seulement entre clair et sombre.
 
 **Aperçu** montre le portail tel que les visiteurs le verraient, avant de publier.
+
+Si les administrateurs de l’instance l’autorisent, un champ **Feuille de style** ajoute votre propre CSS au thème. Il ne peut rien charger d’un autre site, et ne s’applique jamais à l’écran de mot de passe ou de connexion. Par exemple, `.psite { --accent: teal; }` change la couleur principale.
 
 ## Publier
 
@@ -60,9 +71,37 @@ Dans l’onglet **Accès**, choisissez :
 - **L’adresse et un mot de passe**, le même pour tous. Le changer le redemande à tout le monde.
 - **Des personnes qui ont un compte** sur votre instance : toutes, ou des personnes et des groupes choisis.
 
-Le changement est immédiat, sans nouvelle publication. Les membres de l’espace qui voient le portail peuvent toujours l’ouvrir. Les moteurs de recherche sont priés de ne pas indexer les portails.
+Le changement est immédiat, sans nouvelle publication. Les membres de l’espace qui voient le portail peuvent toujours l’ouvrir.
+
+### Moteurs de recherche
+
+Les moteurs de recherche sont priés d’ignorer les portails. Quand toute personne qui a l’adresse peut ouvrir le vôtre, l’onglet **Accès** permet de les laisser l’indexer : tout le monde peut alors le trouver en cherchant. Choisir ensuite un mot de passe ou des comptes désactive ce réglage, mais les résultats peuvent mettre des semaines à disparaître.
+
+## Laisser les visiteurs garder une copie
+
+Dans l’onglet **Accès**, *Copies des visiteurs* est désactivé au départ. Une fois activé, un bouton **Garder une copie** apparaît dans le portail :
+
+- **Télécharger le portail** : une archive avec un sommaire, une page par document et les fichiers. Elle s’ouvre dans un navigateur, sans Looty ni connexion.
+- **Lire hors ligne** : le portail reste dans le navigateur du visiteur et s’ouvre à la même adresse sans connexion. Il se met à jour au retour du réseau. Les sites et l’exécution des notebooks demandent une connexion. Si le portail a été coupé ou fermé entre-temps, la copie est effacée.
+
+Une archive téléchargée ne peut pas être reprise.
+
+## Commentaires et contributions
+
+Les deux sont désactivés au départ, dans l’onglet **Messages**. Les visiteurs n’ont pas besoin de compte :
+
+- **Commentaires** : les visiteurs peuvent commenter chaque document. Un commentaire s’affiche seulement après votre accord. Vous pouvez le supprimer à tout moment.
+- **Contributions** : un bouton **Envoyer un message** permet aux visiteurs de vous écrire, avec un fichier de 20 Mo au plus. Seules les personnes qui peuvent modifier le portail le lisent. *Ajouter au portail* range le fichier dans son contenu ; il est mis en ligne à la publication suivante.
+
+Vous êtes prévenu quand un premier message arrive. Le nom est celui que le visiteur a saisi : rien ne prouve qui a écrit. Les fichiers viennent d’inconnus : ouvrez-les avec prudence. Ils comptent dans la place des portails de l’espace.
+
+## Visites
+
+L’onglet **Visites** montre les visites par jour et les documents les plus ouverts. Looty ne garde que des nombres, douze mois au plus : ni adresse, ni compte, ni appareil. On ne peut donc pas savoir combien de personnes différentes sont venues. Les visites des personnes qui peuvent modifier le portail ne comptent pas.
 
 ## Reprendre la main
+
+- **Donner une date de fin**, dans l’onglet *Accès* : passé ce moment, le portail ne répond plus. Repousser ou retirer la date le rouvre.
 
 - **Retirer un document** : ouvrez-le. *Dans 1 portail*, en haut de la page, montre où il est en ligne et permet de l’en retirer. Toute personne qui peut modifier le document peut le faire, même sans accès au portail. Il disparaît aussitôt, de toutes les versions gardées : revenir à une version antérieure ne le ramène pas.
 - **Changer l’adresse** : l’ancienne ne fonctionne plus.
@@ -79,4 +118,5 @@ Les visiteurs répondent aux QCM et révisent les fiches sans compte. Leurs rép
 - Les portails d’un espace se partagent **1 Go**, à part du Drive. Cette place compte les fichiers envoyés et les copies des versions gardées. Les administrateurs de l’espace changent la limite en bas de l’onglet *Contenu* d’un portail.
 - Les portails en ligne sont listés avec les liens publics, dans les paramètres de l’espace et de l’instance. Les administrateurs peuvent les y couper.
 - **Administration > Instance** peut interdire les portails ouverts sans compte. Ceux qui sont concernés sont coupés aussitôt.
+- La même page peut autoriser les **feuilles de style libres**, désactivées au départ. Une feuille de style peut imiter un autre écran : à n’activer que si vous faites confiance aux personnes qui composent des portails.
 - Dans la démo, composer et prévisualiser fonctionnent, publier non.

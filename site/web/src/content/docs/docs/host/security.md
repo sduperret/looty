@@ -9,8 +9,23 @@ description: "Secure a self-hosted Looty instance: strong secrets, never enablin
 - **`LOOTY_DEMO`** is for a public demo only, in its own stack (`docker-compose.demo.yml`).
 - **Exposure**: only the proxy should listen on ports 80 and 443. PostgreSQL and the three services stay on the internal Docker network: do not publish their ports.
 - **Private networks**: leave `CALDAV_ALLOW_PRIVATE`, `JUPYTER_ALLOW_PRIVATE` and `AI_ALLOW_PRIVATE` at `false` unless you need them; they let users make your server contact machines on your network.
-- **Sign-in**: restrict who can create an account at your identity provider. With Google, restrict the consent screen.
+- **Sign-in**: restrict who can create an account at your identity provider. With Google, restrict the consent screen. By default Looty accepts everyone your provider accepts: turn sign-ups off in Administration > Instance once your team is in. The *Diagnostic* page warns you while they are open.
 - **Updates**: apply them regularly, after a backup.
+
+## Before opening the instance to the internet
+
+1. `BASE_URL` starts with `https://`. Session cookies are then sent over HTTPS only, and Looty tells browsers to use nothing else for this domain (HSTS, 180 days).
+2. `DB_PASSWORD` and `LOOTY_SECRET_KEY` are set, random, and stored outside the server too. The installer generates them.
+3. Your identity provider only accepts your team, with two-factor sign-in or passkeys. Sign in first: **the first account is the instance administrator**.
+4. Sign-ups are off once everyone has joined. An invitation link does not create an account: turn them on again for the time a new person needs.
+5. The proxy sets `X-Forwarded-For` itself: the sign-in limits rely on it. The Caddy file provided does it.
+6. `docker compose ps` shows ports published by the proxy only (and by coturn if you use it).
+7. `docker compose exec backend looty doctor` reports no error.
+8. A backup is copied to another machine, and you have tried to restore it once.
+
+## LaTeX projects
+
+A LaTeX document is a program. On the server, Looty runs the TeX engine directly (never `latexmk`, so a `latexmkrc` in a project is ignored), with shell escape off, without the settings and secrets of the server in its environment and, in the Docker image, as a user without rights (`LATEX_UID`). For this, the first compilation closes `backend/uploads` and `backend/backups` to the other users of the machine: a backup script that copies them must run as root. If your team does not use LaTeX, an image built without it (`--build-arg WITH_LATEX=0`) removes the question.
 
 ## Uploaded files
 

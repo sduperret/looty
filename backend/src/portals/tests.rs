@@ -931,3 +931,308 @@ async fn a_duplicate_is_a_separate_unpublished_portal(pool: PgPool) {
     let shared: i64 = sqlx::query_scalar("SELECT count(*) FROM portal_nodes WHERE target_id = $1").bind(doc).fetch_one(&copy.pool).await.unwrap();
     assert_eq!(shared, 2);
 }
+
+// ---------------------------------------------------------------------------
+// Date de fin, visites, copies
+// ---------------------------------------------------------------------------
+
+#[sqlx::test]
+async fn past_its_end_date_a_portal_answers_nothing(pool: PgPool) {
+    let w = World::new(pool).await;
+    w.page("Cours", "<p>x</p>", Some(w.portal)).await;
+    w.publish(w.ana).await;
+    let key = w.key("Cours").await;
+    let set = async |who: Uuid, at: Value| w.call(Some(who), "PUT", &w.url("/options"), Some(json!({ "closes_at": at }))).await.status;
+    assert_eq!(set(w.vic, Value::Null).await, 403);
+    assert_eq!(set(w.ana, json!("2020-01-01T00:00:00Z")).await, 400);
+    assert_eq!(set(w.ana, json!("2099-01-01T00:00:00Z")).await, 204);
+    assert_eq!(w.visit(None, "").await.body["closes_at"], "2099-01-01T00:00:00Z");
+    sqlx::query("UPDATE portals SET closes_at = NOW() - INTERVAL '1 second'").execute(&w.pool).await.unwrap();
+    // Personne n'entre, pas même un membre ; ni page, ni recherche, ni fichier.
+    for who in [None, Some(w.ana)] {
+        for tail in ["".to_string(), format!("/items/{key}"), "/search?q=cours".into(), "/copy".into(), "/logo".into()] {
+            assert_eq!(w.visit(who, &tail).await.status, 404, "{tail}");
+        }
+    }
+    let o = w.call(Some(w.ana), "GET", &w.url(""), None).await.body;
+    assert_eq!((&o["online"], &o["ended"]), (&json!(false), &json!(true)));
+    assert_eq!(w.preview(w.ana, &[]).await["blockers"], json!(["ended"]));
+    assert_eq!(w.publish_without(w.ana, &[]).await.status, 400);
+    assert_eq!(w.call(Some(w.ana), "POST", &w.url("/resume"), None).await.status, 400);
+    // Sans date, il répond de nouveau. L'autre option n'a pas bougé.
+    assert_eq!(set(w.ana, Value::Null).await, 204);
+    assert_eq!(w.visit(None, "").await.status, 200);
+}
+
+#[sqlx::test]
+async fn visits_are_counted_without_anything_about_the_visitor(pool: PgPool) {
+    let w = World::new(pool).await;
+    w.page("Cours", "<p>x</p>", Some(w.portal)).await;
+    w.publish(w.ana).await;
+    let key = w.key("Cours").await; // une arrivée
+    for _ in 0..3 {
+        w.visit(None, &format!("/items/{key}")).await;
+    }
+    w.visit(Some(w.gus), "").await;
+    // Ni qui compose, ni une copie en cours, ni un document inconnu.
+    w.visit(Some(w.ana), "").await;
+    w.visit(None, &format!("/items/{key}?copy=1")).await;
+    w.visit(None, "/items/nothere").await;
+    let r = w.call(Some(w.ana), "GET", &w.url("/visits?days=7"), None).await.body;
+    assert_eq!((&r["visits"], &r["reads"]), (&json!(2), &json!(3)), "{r}");
+    assert_eq!(r["days"].as_array().unwrap().len(), 7);
+    assert_eq!(r["days"][6]["visits"], 2);
+    assert_eq!(r["top"], json!([{ "key": key, "count": 3, "title": "Cours" }]));
+    assert_eq!(w.call(Some(w.vic), "GET", &w.url("/visits"), None).await.status, 403);
+    sqlx::query("UPDATE portal_visits SET day = day - 365").execute(&w.pool).await.unwrap();
+    super::visits::prune(&w.pool).await;
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM portal_visits").fetch_one(&w.pool).await.unwrap(), 0);
+}
+
+#[sqlx::test]
+async fn copies_are_offered_only_when_allowed_and_list_the_online_files(pool: PgPool) {
+    let w = World::new(pool).await;
+    assert_eq!(w.send_file(w.ana, "notes.txt", "abc").await.status, 201);
+    w.publish(w.ana).await;
+    assert_eq!(w.visit(None, "").await.body["copies"], false);
+    assert_eq!(w.visit(None, "/copy").await.status, 404);
+    assert_eq!(w.call(Some(w.ana), "PUT", &w.url("/options"), Some(json!({ "copies": true }))).await.status, 204);
+    let r = w.visit(None, "/copy").await.body;
+    assert_eq!(r["size"], 3);
+    assert_eq!(r["files"][0]["name"], "file");
+    // Un retrait change l'empreinte : une copie gardée sait qu'elle n'est plus à jour.
+    let (stamp, key) = (w.visit(None, "").await.body["stamp"].clone(), w.key("notes.txt").await);
+    assert_eq!(w.call(Some(w.ana), "POST", &w.url("/withdraw"), Some(json!({ "kind": "file", "key": key }))).await.status, 204);
+    assert_ne!(w.visit(None, "").await.body["stamp"], stamp);
+}
+
+// ---------------------------------------------------------------------------
+// Sites HTML et notebooks exécutables
+// ---------------------------------------------------------------------------
+
+#[sqlx::test]
+async fn a_website_is_frozen_isolated_and_behind_the_same_door(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (page, project) = w.project("Site", "site", &[("index.html", "<script type=module src=js/a.js></script>"), ("js/a.js", "1"), ("doc/index.html", "doc")]).await;
+    assert_eq!(w.link(w.ana, json!({ "kind": "page", "target_id": page })).await.status, 201);
+    assert_eq!(entry(&w.preview(w.ana, &[]).await, "Site")["notes"]["site_files"], 3);
+    w.publish(w.ana).await;
+    let key = w.key("Site").await;
+    let item = w.visit(None, &format!("/items/{key}")).await.body;
+    let url = item["site"].as_str().unwrap().to_string();
+    let get = async |url: &str| w.call(None, "GET", url, None).await;
+    let r = get(&url).await;
+    assert_eq!(r.status, 200);
+    // Sans origine : ni la session, ni le stockage de Looty ne sont à sa portée.
+    let csp = r.headers["content-security-policy"].to_str().unwrap().to_string();
+    assert!(csp.starts_with("sandbox ") && !csp.contains("allow-same-origin") && csp.contains("frame-ancestors 'self'"), "{csp}");
+    assert_eq!((r.headers["x-frame-options"].to_str().unwrap(), r.headers["content-type"].to_str().unwrap()), ("SAMEORIGIN", "text/html; charset=utf-8"));
+    assert!(!r.headers.contains_key("content-disposition"), "affiché, pas téléchargé");
+    let base = url.trim_end_matches("index.html").to_string();
+    assert_eq!((get(&format!("{base}js/a.js")).await.raw, get(&format!("{base}doc/")).await.raw), (b"1".to_vec(), b"doc".to_vec()));
+    assert_eq!(get(&format!("{base}doc")).await.headers["location"], "doc/");
+    // Figé : l'espace peut changer.
+    sqlx::query("UPDATE project_files SET content = 'x' WHERE project_id = $1").bind(project).execute(&w.pool).await.unwrap();
+    assert_eq!(get(&format!("{base}js/a.js")).await.raw, b"1");
+    // Rien d'autre que ses fichiers, et jamais sans laissez-passer valable pour ce portail.
+    for bad in [format!("{base}../../logo"), format!("{base}%2e%2e/output.pdf"), url.replace("a.", "b."), url.replace(&key, "zzzz")] {
+        assert_eq!(get(&bad).await.status, 404, "{bad}");
+    }
+    // Mot de passe : l'ancienne adresse ne suffit plus, et tombe quand il change.
+    let set = async |p: &str| assert_eq!(w.access(w.ana, json!({ "mode": "password", "password": p })).await.status, 204);
+    set("premier").await;
+    assert_eq!(get(&url).await.status, 404);
+    let code = w.code().await;
+    let opened = w.call(None, "POST", &format!("/api/portals/{code}/unlock"), Some(json!({ "password": "premier" }))).await;
+    let cookie = opened.headers["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    let item = w.send(None, Request::builder().uri(format!("/api/portals/{code}/items/{key}")).header("cookie", cookie), Body::empty()).await.body;
+    let url = item["site"].as_str().unwrap().to_string();
+    assert_eq!(get(&url).await.status, 200);
+    set("second").await;
+    assert_eq!(get(&url).await.status, 404);
+    // Comptes choisis : le laissez-passer est celui de la personne, revérifié à chaque fichier.
+    assert_eq!(w.access(w.ana, json!({ "mode": "accounts", "scope": "chosen", "users": [w.gus] })).await.status, 204);
+    let url = w.visit(Some(w.gus), &format!("/items/{key}")).await.body["site"].as_str().unwrap().to_string();
+    assert_eq!(get(&url).await.status, 200);
+    assert_eq!(w.access(w.ana, json!({ "mode": "accounts", "scope": "chosen", "users": [] })).await.status, 204);
+    assert_eq!(get(&url).await.status, 404);
+    // Coupé : plus rien, même pour un membre.
+    let url = w.visit(Some(w.ana), &format!("/items/{key}")).await.body["site"].as_str().unwrap().to_string();
+    assert_eq!(get(&url).await.status, 200);
+    w.call(Some(w.ana), "POST", &w.url("/cut"), None).await;
+    assert_eq!(get(&url).await.status, 404);
+}
+
+#[sqlx::test]
+async fn a_notebook_shares_its_other_files_only_when_visitors_may_run_it(pool: PgPool) {
+    let w = World::new(pool).await;
+    let nb = r#"{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;
+    let (page, _) = w.project("TP", "notebook", &[("notebook.ipynb", nb), ("data/mesures.csv", "1;2"), ("outils.py", "x = 1")]).await;
+    assert_eq!(w.link(w.ana, json!({ "kind": "page", "target_id": page })).await.status, 201);
+    w.publish(w.ana).await;
+    let key = w.key("TP").await;
+    assert!(w.visit(None, &format!("/items/{key}")).await.body["project"]["run"].is_null());
+    assert_eq!(w.visit(None, &format!("/items/{key}/files/data/outils.py")).await.status, 404);
+    let node = w.node("TP").await;
+    assert_eq!(w.call(Some(w.ana), "PATCH", &w.url(&format!("/nodes/{node}")), Some(json!({ "runnable": true }))).await.status, 204);
+    // Dit dans l'aperçu avant de sortir.
+    let e = entry(&w.preview(w.ana, &[]).await, "TP");
+    assert_eq!((&e["status"], &e["notes"]["run_files"]), (&json!("changed"), &json!(2)));
+    w.publish(w.ana).await;
+    let run = w.visit(None, &format!("/items/{key}")).await.body["project"]["run"].clone();
+    let names: Vec<&str> = run.as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["data/data/mesures.csv", "data/outils.py"]);
+    assert_eq!(w.visit(None, &format!("/items/{key}/files/data/outils.py")).await.raw, b"x = 1");
+}
+
+// ---------------------------------------------------------------------------
+// Référencement et feuille de style libre
+// ---------------------------------------------------------------------------
+
+#[sqlx::test]
+async fn only_a_portal_open_to_anyone_can_be_indexed(pool: PgPool) {
+    let w = World::new(pool).await;
+    w.page("Accueil", "<p>x</p>", Some(w.portal)).await;
+    w.publish(w.ana).await;
+    assert_eq!(w.visit(None, "").await.body["indexed"], false, "hidden by default");
+    let index = async |who, on: bool| w.call(Some(who), "PUT", &w.url("/options"), Some(json!({ "indexed": on }))).await;
+    assert_eq!(index(w.vic, true).await.status, 403);
+    assert_eq!(index(w.ana, true).await.status, 204);
+    assert_eq!(w.visit(None, "").await.body["indexed"], true);
+    // Refermé : le choix tombe, et rouvrir ne le ramène pas.
+    assert_eq!(w.access(w.ana, json!({ "mode": "password", "password": "promo-2026" })).await.status, 204);
+    assert_eq!(index(w.ana, true).await.body["error"], "portal_index_link_only");
+    assert_eq!(w.access(w.ana, json!({ "mode": "link" })).await.status, 204);
+    assert_eq!(w.visit(None, "").await.body["indexed"], false);
+}
+
+#[sqlx::test]
+async fn free_css_needs_the_instance_and_loads_nothing_from_elsewhere(pool: PgPool) {
+    let w = World::new(pool).await;
+    w.page("Accueil", "<p>x</p>", Some(w.portal)).await;
+    let look = async |css: &str| w.call(Some(w.ana), "PATCH", &w.url(""), Some(json!({ "appearance": { "css": css } }))).await;
+    for bad in ["@IMPORT 'https://x.fr/a.css';", "a { background: URL( 'https://x.fr/p.png') }", "a { background: u\\72l(//x.fr) }", "a { background: image-set('https://x.fr/p' 1x) }", "</style><script>", "a { background: url(data:image/png;base64,AA) url(//x.fr) }"] {
+        assert_eq!(look(bad).await.body["error"], "portal_css", "{bad}");
+    }
+    let css = ".psite-head h1 { color: red; background: url(\"data:image/png;base64,AA\") }";
+    assert_eq!(look(css).await.status, 204);
+    w.publish(w.ana).await;
+    assert!(w.visit(None, "").await.body["css"].is_null(), "not allowed by default");
+    let allow = async |on: bool| {
+        let mut s = w.call(Some(w.root), "GET", "/api/admin/settings", None).await.body;
+        s["portals_custom_css"] = json!(on);
+        assert_eq!(w.call(Some(w.root), "PUT", "/api/admin/settings", Some(s)).await.status, 200);
+    };
+    allow(true).await;
+    w.publish(w.ana).await;
+    assert_eq!(w.visit(None, "").await.body["css"], css);
+    allow(false).await;
+    assert!(w.visit(None, "").await.body["css"].is_null(), "withdrawn at once");
+}
+
+// ---------------------------------------------------------------------------
+// Commentaires et contributions
+// ---------------------------------------------------------------------------
+
+async fn contribute(w: &World, ip: &str, fields: &[(&str, &str)], file: Option<(&str, &[u8])>) -> Res {
+    let mut body = Vec::new();
+    for (k, v) in fields {
+        body.extend(format!("--B\r\ncontent-disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").as_bytes());
+    }
+    if let Some((name, bytes)) = file {
+        body.extend(format!("--B\r\ncontent-disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\r\n").as_bytes());
+        body.extend(bytes);
+        body.extend(b"\r\n");
+    }
+    body.extend(b"--B--\r\n");
+    let req = Request::builder().method("POST").uri(format!("/api/portals/{}/contributions", w.code().await)).header("content-type", "multipart/form-data; boundary=B").header("x-forwarded-for", ip);
+    w.send(None, req, Body::from(body)).await
+}
+
+#[sqlx::test]
+async fn a_comment_shows_only_once_approved(pool: PgPool) {
+    let w = World::new(pool).await;
+    w.page("Accueil", "<p>x</p>", Some(w.portal)).await;
+    w.publish(w.ana).await;
+    let key = w.key("Accueil").await;
+    let at = format!("/items/{key}/comments");
+    let code = w.code().await;
+    let say = async |ip: &str, key: &str, body: Value| {
+        let req = Request::builder().method("POST").uri(format!("/api/portals/{code}/items/{key}/comments")).header("content-type", "application/json").header("x-forwarded-for", ip);
+        w.send(None, req, Body::from(body.to_string())).await
+    };
+    // Rien tant que ce n'est pas demandé.
+    assert_eq!((w.visit(None, &at).await.status, say("1", &key, json!({ "body": "x" })).await.status), (404, 404));
+    assert_eq!(w.call(Some(w.vic), "PUT", &w.url("/options"), Some(json!({ "comments": true }))).await.status, 403);
+    assert_eq!(w.call(Some(w.ana), "PUT", &w.url("/options"), Some(json!({ "comments": true }))).await.status, 204);
+    assert_eq!(say("1", &key, json!({ "author": " Zoé\n", "body": "Merci <b>beaucoup</b>" })).await.status, 202);
+    assert_eq!(say("1", "zzzz", json!({ "body": "x" })).await.status, 404);
+    assert_eq!(say("1", &key, json!({ "body": "  " })).await.body["error"], "portal_message_empty");
+    assert_eq!(say("1", &key, json!({ "body": "x".repeat(4001) })).await.body["error"], "portal_message_length");
+    // Un robot croit avoir réussi.
+    assert_eq!(say("1", &key, json!({ "body": "pub", "website": "http://x" })).await.status, 202);
+    assert_eq!(w.visit(None, &at).await.body, json!([]), "waiting");
+    // Une seule notification par série.
+    say("1", &key, json!({ "body": "Encore" })).await;
+    let told: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications WHERE kind = 'portal_message' AND user_id = $1").bind(w.ana).fetch_one(&w.pool).await.unwrap();
+    assert_eq!(told, 1);
+
+    assert_eq!(w.call(Some(w.vic), "GET", &w.url("/messages"), None).await.status, 403);
+    let list = w.call(Some(w.ana), "GET", &w.url("/messages"), None).await.body;
+    assert_eq!((list.as_array().unwrap().len(), &list[0]["author"], &list[0]["document"]), (2, &json!("Zoé"), &json!("Accueil")));
+    let id = list[0]["id"].as_str().unwrap();
+    assert_eq!(w.call(Some(w.vic), "POST", &w.url(&format!("/messages/{id}/approve")), None).await.status, 403);
+    assert_eq!(w.call(Some(w.ana), "POST", &w.url(&format!("/messages/{id}/approve")), None).await.status, 204);
+    let shown = w.visit(None, &at).await.body;
+    assert_eq!((shown.as_array().unwrap().len(), &shown[0]["body"]), (1, &json!("Merci <b>beaucoup</b>")));
+    assert_eq!(w.call(Some(w.ana), "GET", &w.url(""), None).await.body["messages_pending"], 1);
+    // Trop d'envois d'une même adresse ; une autre passe.
+    for _ in 0..3 {
+        say("1", &key, json!({ "body": "x" })).await;
+    }
+    assert_eq!(say("1", &key, json!({ "body": "x" })).await.body["error"], "too_many_messages");
+    assert_eq!(say("2", &key, json!({ "body": "x" })).await.status, 202);
+    // Supprimé : plus affiché.
+    assert_eq!(w.call(Some(w.ana), "DELETE", &w.url(&format!("/messages/{id}")), None).await.status, 204);
+    assert_eq!(w.visit(None, &at).await.body, json!([]));
+    // La porte vaut aussi pour écrire.
+    w.access(w.ana, json!({ "mode": "password", "password": "promo-2026" })).await;
+    assert_eq!(say("3", &key, json!({ "body": "x" })).await.status, 401);
+}
+
+#[sqlx::test]
+async fn a_contribution_stays_private_until_it_is_added_and_published(pool: PgPool) {
+    let w = World::new(pool).await;
+    w.page("Accueil", "<p>x</p>", Some(w.portal)).await;
+    w.publish(w.ana).await;
+    assert_eq!(contribute(&w, "1", &[("body", "x")], None).await.status, 404);
+    w.call(Some(w.ana), "PUT", &w.url("/options"), Some(json!({ "contributions": true }))).await;
+    assert_eq!(contribute(&w, "1", &[("author", "Léo"), ("body", "Mes notes")], Some(("notes.html", b"<script>1</script>"))).await.status, 202);
+    assert_eq!(contribute(&w, "1", &[("author", "Léo")], None).await.body["error"], "portal_message_empty");
+    let big = vec![0u8; super::messages::MAX_FILE + 1];
+    assert_eq!(contribute(&w, "2", &[], Some(("gros.bin", &big))).await.body["error"], "portal_file_too_big");
+    let m = w.call(Some(w.ana), "GET", &w.url("/messages"), None).await.body[0].clone();
+    assert_eq!((&m["kind"], &m["file"]["name"], &m["body"]), (&json!("contribution"), &json!("notes.html"), &json!("Mes notes")));
+    let file = w.url(&format!("/messages/{}/file", m["id"].as_str().unwrap()));
+    assert_eq!(w.call(Some(w.vic), "GET", &file, None).await.status, 403);
+    let r = w.call(Some(w.ana), "GET", &file, None).await;
+    assert_eq!(r.raw, b"<script>1</script>");
+    assert!(r.headers["content-disposition"].to_str().unwrap().starts_with("attachment") && r.headers["content-type"] == "application/octet-stream");
+    // Ni publié, ni proposé à la publication, ni copié avec le portail.
+    w.publish(w.ana).await;
+    assert!(find(&w.nav().await, "notes.html").is_none());
+    // Le nettoyage garde un fichier en attente.
+    super::store::collect(&w.pool, w.portal).await.unwrap();
+    assert_eq!(w.call(Some(w.ana), "GET", &file, None).await.status, 200);
+    assert_eq!(w.call(Some(w.ana), "POST", &w.url(&format!("/messages/{}/approve", m["id"].as_str().unwrap())), None).await.status, 204);
+    assert!(find(&w.nav().await, "notes.html").is_none(), "added, not online yet");
+    w.publish(w.ana).await;
+    assert!(find(&w.nav().await, "notes.html").is_some());
+    // Refusé : les octets partent aussi.
+    contribute(&w, "3", &[], Some(("autre.txt", b"rien"))).await;
+    let m = w.call(Some(w.ana), "GET", &w.url("/messages"), None).await.body[0]["id"].as_str().unwrap().to_string();
+    assert_eq!(w.call(Some(w.ana), "DELETE", &w.url(&format!("/messages/{m}")), None).await.status, 204);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM portal_files WHERE role = 'contribution'").fetch_one(&w.pool).await.unwrap();
+    let blobs: i64 = sqlx::query_scalar("SELECT count(*) FROM portal_blobs WHERE size = 4").fetch_one(&w.pool).await.unwrap();
+    assert_eq!((left, blobs), (0, 0));
+}

@@ -33,7 +33,7 @@ pub async fn duplicate(State(state): State<AppState>, user: AuthUser, Path((ws, 
     // Sous la même page, si la personne peut y écrire ; sinon à la racine.
     let parent = space.pages.get(&id).and_then(|p| p.parent_id).filter(|p| space.level(*p) >= level::EDIT);
     let q = store::quota(pool, ws).await?;
-    let weight: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(size), 0)::bigint FROM portal_files WHERE portal_id = $1").bind(id).fetch_one(pool).await?;
+    let weight: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(size), 0)::bigint FROM portal_files WHERE portal_id = $1 AND role <> 'contribution'").bind(id).fetch_one(pool).await?;
     if q.used + weight > q.limit {
         return Err(ApiError::bad_request("portal_quota"));
     }
@@ -100,7 +100,7 @@ pub async fn duplicate(State(state): State<AppState>, user: AuthUser, Path((ws, 
     }
     // Fichiers et logo.
     let mut files: HashMap<Uuid, Uuid> = HashMap::new();
-    let rows: Vec<(Uuid, String, i64)> = sqlx::query_as("SELECT id, hash, size FROM portal_files WHERE portal_id = $1").bind(id).fetch_all(&mut *tx).await?;
+    let rows: Vec<(Uuid, String, i64)> = sqlx::query_as("SELECT id, hash, size FROM portal_files WHERE portal_id = $1 AND role <> 'contribution'").bind(id).fetch_all(&mut *tx).await?;
     for (f, hash, size) in rows {
         let a = store::Asset { name: "file".into(), mime: String::new(), hash: hash.clone(), size, origin: store::Origin::File(store::blob(id, &hash)) };
         store::put(&mut tx, copy, &a).await?;
@@ -146,7 +146,7 @@ pub async fn duplicate(State(state): State<AppState>, user: AuthUser, Path((ws, 
                 continue;
             }
             let new: Uuid = sqlx::query_scalar(
-                "INSERT INTO portal_nodes (portal_id, parent_id, position, kind, target_id, title, icon, with_subpages, offer_sources, hidden) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+                "INSERT INTO portal_nodes (portal_id, parent_id, position, kind, target_id, title, icon, with_subpages, offer_sources, hidden, runnable) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
             )
             .bind(copy)
             .bind(under)
@@ -158,6 +158,7 @@ pub async fn duplicate(State(state): State<AppState>, user: AuthUser, Path((ws, 
             .bind(n.with_subpages)
             .bind(n.offer_sources)
             .bind(n.hidden)
+            .bind(n.runnable)
             .fetch_one(&mut *tx)
             .await?;
             placed.insert(n.id, Some(new));

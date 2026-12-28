@@ -17,7 +17,9 @@ use yrs::updates::decoder::Decode;
 use yrs::{Any, Doc, Options, OffsetKind, ReadTxn, StateVector, Text, Transact, Update, Xml};
 
 mod html;
+mod legacy;
 mod rich_md;
+pub use legacy::readable;
 pub use html::{blocks_to_state, html_to_blocks, state_to_html};
 pub use rich_md::{html_to_markdown, markdown_for_github, mentioned_logins};
 
@@ -52,6 +54,8 @@ pub enum Block {
     Code(Option<String>, String),
     Quote(Vec<Block>),
     Notice(String, Vec<Block>),
+    /// Bloc repliable : ouvert d'emblée ou non, titre, contenu.
+    Toggle(bool, Vec<Inline>, Vec<Block>),
     Rule,
     Math(String),
     Mermaid(String),
@@ -138,6 +142,37 @@ fn starts_block(l: &str) -> bool {
         || is_rule(l)
 }
 
+/// Contenu d'un bloc `:::` ouvert juste avant `from`, et le rang après sa fermeture. Les blocs `:::` qu'il contient
+/// ont la leur, et un bloc de code peut en montrer sans rien fermer.
+fn until_close<'a, 'b>(lines: &'b [&'a str], from: usize) -> (&'b [&'a str], usize) {
+    let (mut depth, mut fence): (usize, Option<(char, usize)>) = (1, None);
+    for (i, l) in lines.iter().enumerate().skip(from) {
+        let t = l.trim();
+        match (fence, is_fence(l)) {
+            (Some((c, n)), _) => {
+                if t.len() >= n && t.chars().all(|x| x == c) {
+                    fence = None;
+                }
+                continue;
+            }
+            (None, Some((c, n, _))) => {
+                fence = Some((c, n));
+                continue;
+            }
+            _ => {}
+        }
+        if t == ":::" {
+            depth -= 1;
+            if depth == 0 {
+                return (&lines[from..i], i + 1);
+            }
+        } else if t.starts_with(":::") {
+            depth += 1;
+        }
+    }
+    (&lines[from.min(lines.len())..], lines.len())
+}
+
 /// Niveaux de listes, citations et encadrés imbriqués ; au-delà, le texte reste tel quel.
 const MAX_NESTING: usize = 20;
 
@@ -211,15 +246,16 @@ fn parse_blocks(lines: &[&str], depth: usize) -> Vec<Block> {
         if let Some(kind) = t.strip_prefix(":::") {
             let kind = kind.trim();
             if !kind.is_empty() {
-                let mut body = vec![];
                 i += 1;
-                while i < lines.len() && lines[i].trim() != ":::" {
-                    body.push(lines[i]);
-                    i += 1;
+                let (body, next) = until_close(lines, i);
+                i = next;
+                let (word, title) = kind.split_once(char::is_whitespace).unwrap_or((kind, ""));
+                if matches!(word, "details" | "details-open") {
+                    out.push(Block::Toggle(word == "details-open", parse_inline(title.trim()), parse_blocks(body, depth + 1)));
+                    continue;
                 }
-                i += 1;
                 let kind = if ["info", "success", "warning", "tip"].contains(&kind) { kind } else { "info" };
-                out.push(Block::Notice(kind.to_string(), parse_blocks(&body, depth + 1)));
+                out.push(Block::Notice(kind.to_string(), parse_blocks(body, depth + 1)));
                 continue;
             }
         }
@@ -519,35 +555,41 @@ fn write_inlines<P: XmlFragment>(txn: &mut yrs::TransactionMut, parent: &P, inli
     }
 }
 
-fn source_node<P: XmlFragment>(txn: &mut yrs::TransactionMut, parent: &P, tag: &str, src: &str) {
-    let el = parent.push_back(txn, XmlElementPrelim::empty(tag));
+fn source_node<P: XmlFragment>(txn: &mut yrs::TransactionMut, parent: &P, at: u32, tag: &str, src: &str) {
+    let el = parent.insert(txn, at, XmlElementPrelim::empty(tag));
     if !src.is_empty() {
         el.push_back(txn, XmlTextPrelim::new(src));
     }
 }
 
 fn write_blocks<P: XmlFragment>(txn: &mut yrs::TransactionMut, parent: &P, blocks: &[Block]) {
-    for b in blocks {
+    let end = parent.len(txn);
+    write_blocks_at(txn, parent, end, blocks);
+}
+
+/// Écrit des blocs à partir du rang `at` ; chaque bloc donne exactement un nœud.
+fn write_blocks_at<P: XmlFragment>(txn: &mut yrs::TransactionMut, parent: &P, at: u32, blocks: &[Block]) {
+    for (at, b) in (at..).zip(blocks) {
         match b {
             Block::Heading(level, inl) => {
-                let el = parent.push_back(txn, XmlElementPrelim::empty("heading"));
+                let el = parent.insert(txn, at, XmlElementPrelim::empty("heading"));
                 el.insert_attribute(txn, "level", Any::from(*level as f64));
                 write_inlines(txn, &el, inl);
             }
             Block::Para(inl) => {
-                let el = parent.push_back(txn, XmlElementPrelim::empty("paragraph"));
+                let el = parent.insert(txn, at, XmlElementPrelim::empty("paragraph"));
                 write_inlines(txn, &el, inl);
             }
             Block::Bullet(items) | Block::Ordered(items) => {
                 let tag = if matches!(b, Block::Bullet(_)) { "bulletList" } else { "orderedList" };
-                let list = parent.push_back(txn, XmlElementPrelim::empty(tag));
+                let list = parent.insert(txn, at, XmlElementPrelim::empty(tag));
                 for it in items {
                     let li = list.push_back(txn, XmlElementPrelim::empty("listItem"));
                     write_item(txn, &li, it);
                 }
             }
             Block::Tasks(items) => {
-                let list = parent.push_back(txn, XmlElementPrelim::empty("taskList"));
+                let list = parent.insert(txn, at, XmlElementPrelim::empty("taskList"));
                 for (done, it) in items {
                     let li = list.push_back(txn, XmlElementPrelim::empty("taskItem"));
                     li.insert_attribute(txn, "checked", Any::Bool(*done));
@@ -555,7 +597,7 @@ fn write_blocks<P: XmlFragment>(txn: &mut yrs::TransactionMut, parent: &P, block
                 }
             }
             Block::Code(lang, text) => {
-                let el = parent.push_back(txn, XmlElementPrelim::empty("codeBlock"));
+                let el = parent.insert(txn, at, XmlElementPrelim::empty("codeBlock"));
                 if let Some(l) = lang {
                     el.insert_attribute(txn, "language", l.as_str());
                 }
@@ -564,24 +606,32 @@ fn write_blocks<P: XmlFragment>(txn: &mut yrs::TransactionMut, parent: &P, block
                 }
             }
             Block::Quote(inner) => {
-                let el = parent.push_back(txn, XmlElementPrelim::empty("blockquote"));
+                let el = parent.insert(txn, at, XmlElementPrelim::empty("blockquote"));
                 write_blocks(txn, &el, inner);
                 ensure_content(txn, &el);
             }
             Block::Notice(kind, inner) => {
-                let el = parent.push_back(txn, XmlElementPrelim::empty("notice"));
+                let el = parent.insert(txn, at, XmlElementPrelim::empty("notice"));
                 el.insert_attribute(txn, "type", kind.as_str());
                 write_blocks(txn, &el, inner);
                 ensure_content(txn, &el);
             }
-            Block::Rule => {
-                parent.push_back(txn, XmlElementPrelim::empty("horizontalRule"));
+            Block::Toggle(open, title, inner) => {
+                let el = parent.insert(txn, at, XmlElementPrelim::empty("toggle"));
+                el.insert_attribute(txn, "open", Any::Bool(*open));
+                let summary = el.push_back(txn, XmlElementPrelim::empty("toggleSummary"));
+                write_inlines(txn, &summary, title);
+                let content = el.push_back(txn, XmlElementPrelim::empty("toggleContent"));
+                write_item(txn, &content, inner);
             }
-            Block::Math(s) => source_node(txn, parent, "mathBlock", s),
-            Block::Mermaid(s) => source_node(txn, parent, "mermaid", s),
-            Block::Graph(s) => source_node(txn, parent, "graph", s),
+            Block::Rule => {
+                parent.insert(txn, at, XmlElementPrelim::empty("horizontalRule"));
+            }
+            Block::Math(s) => source_node(txn, parent, at, "mathBlock", s),
+            Block::Mermaid(s) => source_node(txn, parent, at, "mermaid", s),
+            Block::Graph(s) => source_node(txn, parent, at, "graph", s),
             Block::Table(rows) => {
-                let table = parent.push_back(txn, XmlElementPrelim::empty("table"));
+                let table = parent.insert(txn, at, XmlElementPrelim::empty("table"));
                 for (r, row) in rows.iter().enumerate() {
                     let tr = table.push_back(txn, XmlElementPrelim::empty("tableRow"));
                     for cell in row {
@@ -672,6 +722,9 @@ fn render_inline<T: ReadTxn>(txn: &T, node: &impl XmlFragment) -> String {
             XmlOut::Element(e) => match e.tag().as_ref() {
                 "mathInline" => out.push_str(&format!("${}$", plain(txn, &e))),
                 "hardBreak" => out.push_str("  \n"),
+                // Lien vers une page, affiché avec son titre actuel : lu comme un lien ordinaire.
+                "pageMention" => out.push_str(&format!("[{}]({})", attr_str(txn, &e, "label").unwrap_or_default(), attr_str(txn, &e, "href").unwrap_or_default())),
+                "mention" => out.push_str(&format!("@{}", attr_str(txn, &e, "label").unwrap_or_default())),
                 other => {
                     let inner = plain(txn, &e);
                     out.push_str(&format!("[{other}{}]", if inner.is_empty() { String::new() } else { format!(": {inner}") }));
@@ -742,6 +795,18 @@ fn render_block<T: ReadTxn>(txn: &T, e: &yrs::XmlElementRef) -> String {
         }
         "blockquote" => indent(&render_children(txn, e), "> "),
         "notice" => format!(":::{}\n{}\n:::", attr_str(txn, e, "type").unwrap_or_else(|| "info".into()), render_children(txn, e)),
+        "toggle" => {
+            let (mut title, mut inner) = (String::new(), String::new());
+            for c in e.children(txn) {
+                match c {
+                    XmlOut::Element(c) if c.tag().as_ref() == "toggleSummary" => title = render_inline(txn, &c).replace('\n', " "),
+                    XmlOut::Element(c) => inner = render_children(txn, &c),
+                    _ => {}
+                }
+            }
+            let word = if attr_str(txn, e, "open").as_deref() == Some("false") { "details" } else { "details-open" };
+            format!("{}\n{inner}\n:::", format!(":::{word} {title}").trim_end())
+        }
         "codeBlock" => format!("```{}\n{}\n```", attr_str(txn, e, "language").unwrap_or_default(), plain(txn, e)),
         "horizontalRule" => "---".to_string(),
         "mathBlock" => format!("$$\n{}\n$$", plain(txn, e)),
@@ -863,6 +928,66 @@ pub fn apply_blocks(state: &[u8], op: Op, blocks: &[Block]) -> Result<Vec<u8>, S
     Ok(txn.encode_state_as_update_v1(&StateVector::default()))
 }
 
+/// Pourquoi un passage n'a pas été corrigé.
+#[derive(Debug, PartialEq, Eq)]
+pub enum EditError {
+    NotFound,
+    /// Trouvé plusieurs fois : le passage ne dit pas lequel corriger.
+    Several(usize),
+    /// Le passage touche un bloc ou une mise en forme que le Markdown ne sait pas réécrire.
+    NotText,
+    Yjs(String),
+}
+
+/// Remplace un passage du Markdown d'une page (celui de `state_to_markdown`), une seule fois. Seuls les blocs que le passage
+/// touche sont réécrits : images, tableaux de tâches ou commentaires du reste de la page ne bougent pas.
+pub fn edit_passage(state: &[u8], old: &str, new: &str) -> Result<Vec<u8>, EditError> {
+    let doc = load(state).map_err(EditError::Yjs)?;
+    let frag = doc.get_or_insert_xml_fragment(FRAGMENT);
+    let old = old.trim_matches('\n');
+    let (first, last, segment, at) = {
+        let txn = doc.transact();
+        let mut md = String::new();
+        // Rang et étendue de chaque bloc dans le Markdown rendu (mêmes règles que `render_children`).
+        let mut spans: Vec<(u32, usize, usize)> = Vec::new();
+        for (i, child) in (0u32..).zip(frag.children(&txn)) {
+            let XmlOut::Element(e) = child else { continue };
+            let text = render_block(&txn, &e);
+            if text.trim().is_empty() {
+                continue;
+            }
+            if !md.is_empty() {
+                md.push_str("\n\n");
+            }
+            let start = md.len();
+            md.push_str(&text);
+            spans.push((i, start, md.len()));
+        }
+        let found: Vec<usize> = if old.trim().is_empty() { vec![] } else { md.match_indices(old).map(|(i, _)| i).collect() };
+        let start = match found.as_slice() {
+            [] => return Err(EditError::NotFound),
+            [one] => *one,
+            more => return Err(EditError::Several(more.len())),
+        };
+        let touched: Vec<&(u32, usize, usize)> = spans.iter().filter(|(_, a, b)| *a < start + old.len() && start < *b).collect();
+        let (Some(first), Some(last)) = (touched.first(), touched.last()) else { return Err(EditError::NotFound) };
+        let faithful = (first.0..=last.0).filter_map(|i| frag.get(&txn, i)).all(|n| matches!(n, XmlOut::Element(e) if html::writable(&txn, &e)));
+        if !faithful {
+            return Err(EditError::NotText);
+        }
+        (first.0, last.0, md[first.1..last.2].to_string(), start - first.1)
+    };
+    let text = format!("{}{new}{}", &segment[..at], &segment[at + old.len()..]);
+    let blocks = parse_markdown(&text);
+    let mut txn = doc.transact_mut();
+    frag.remove_range(&mut txn, first, last - first + 1);
+    write_blocks_at(&mut txn, &frag, first, &blocks);
+    if frag.len(&txn) == 0 {
+        frag.push_back(&mut txn, XmlElementPrelim::empty("paragraph"));
+    }
+    Ok(txn.encode_state_as_update_v1(&StateVector::default()))
+}
+
 // ---------------------------------------------------------------------------
 // Différences
 // ---------------------------------------------------------------------------
@@ -900,7 +1025,31 @@ pub fn diff_lines(before: &str, after: &str) -> Vec<(char, String)> {
 
 /// Résumé de `SYNTAX_GUIDE` pour la description des outils MCP qui écrivent une page : tous les clients ne
 /// montrent pas les instructions du serveur au modèle.
-pub const SYNTAX_SUMMARY: &str = "Markdown: headings, lists, task lists, GitHub tables, fenced code, callouts (`:::info` ... `:::`), LaTeX (`$x^2$` inline, `$$` on its own lines for blocks), ```mermaid diagrams, ```looty-graph graphs. No images, embeds or HTML.";
+pub const SYNTAX_SUMMARY: &str = "Markdown: headings, lists, task lists, GitHub tables, fenced code, callouts (`:::info` ... `:::`), folded blocks (`:::details Title` ... `:::`), LaTeX (`$x^2$` inline, `$$` on its own lines for blocks), ```mermaid diagrams, ```looty-graph graphs. No images, embeds or HTML.";
+
+/// Images d'une page dans l'ordre de lecture : (adresse, texte de remplacement).
+pub fn images(state: &[u8]) -> Result<Vec<(String, String)>, String> {
+    fn walk<T: ReadTxn>(txn: &T, node: &impl XmlFragment, out: &mut Vec<(String, String)>, depth: usize) {
+        for c in node.children(txn) {
+            let XmlOut::Element(e) = c else { continue };
+            if e.tag().as_ref() == "image" {
+                out.push((attr_str(txn, &e, "src").unwrap_or_default(), attr_str(txn, &e, "alt").unwrap_or_default()));
+            } else if depth < 100 {
+                walk(txn, &e, out, depth + 1);
+            }
+        }
+    }
+    let doc = load(state)?;
+    let frag = doc.get_or_insert_xml_fragment(FRAGMENT);
+    let mut out = vec![];
+    walk(&doc.transact(), &frag, &mut out, 0);
+    Ok(out)
+}
+
+/// Les mêmes, dans un ancien HTML.
+pub fn html_images(html: &str) -> Vec<(String, String)> {
+    html::tokenize(html).into_iter().filter_map(|t| if let html::Tok::Open(n, a) = t { (n == "img").then(|| (html::attr(&a, "src").unwrap_or("").to_string(), html::attr(&a, "alt").unwrap_or("").to_string())) } else { None }).collect()
+}
 
 /// Syntaxe acceptée par les pages, donnée au modèle : invite système de l'Assistant et outil MCP
 /// `page_writing_guide` (une seule source, ADR 0027).
@@ -911,6 +1060,8 @@ Page content is Markdown. Supported syntax (anything else is plain text):
 - `> quote`, `---` rule, fenced code blocks with a language (```python).
 - Tables in GitHub style (`| a | b |` then `| --- | --- |`), one line per row, no block content in cells.
 - Callouts: `:::info`, `:::success`, `:::warning` or `:::tip` on its own line, content, then `:::`.
+- Folded blocks, to hide the answer of an exercise for example: `:::details Title`, content, then `:::` (`:::details-open Title` starts unfolded). Callouts and folded blocks can be nested, each with its own closing `:::`.
+- Links to another page: `[title](/w/<workspace id>/doc/<page id>)`. In a published portal such a link leads to the page if it is in the portal too, otherwise only its text stays.
 - Maths in LaTeX: inline `$x^2$` (no space after the opening or before the closing `$`), block `$$` on its own lines, or a ```math fence. Never put maths in code spans.
 - Diagrams: a ```mermaid fence (flowcharts, sequence, Gantt...) or a ```looty-graph fence for weighted/undirected graphs, one line per node or edge: `s : Source`, `s -> t : 3/5`, `a -- b : 2`, a trailing `*` highlights; positions are optional (`s : Source @ 0 100`).
 - Not supported from here: images, embeds, boards, comments. Existing ones appear as `[bloc non textuel : ...]` when reading: never rewrite them, prefer `append`.";
@@ -928,6 +1079,18 @@ pub(crate) mod tests {
     fn headings_lists_and_marks_roundtrip() {
         let md = "# Titre\n\nUn **gras**, un *italique* et du `code`.\n\n- a\n- b\n\n1. un\n2. deux\n\n- [x] fait\n- [ ] à faire";
         assert_eq!(roundtrip(md), md);
+    }
+
+    #[test]
+    fn folded_blocks_roundtrip_nested_and_closed_by_default() {
+        let md = "## Exercice\n\n:::details Correction de $x^2$\nD'abord :\n\n:::tip\nune astuce\n:::\n\n```text\n:::\n```\n\nFin\n:::\n\nAprès\n\n:::details-open Plan\n- a\n:::";
+        assert_eq!(roundtrip(md), md);
+        let state = apply_markdown(&[], Op::Replace, md).unwrap();
+        let html = state_to_html(&state).unwrap();
+        assert!(html.contains("<details data-type=\"toggle\"><summary>Correction de ") && html.contains("<details open=\"\" data-type=\"toggle\"><summary>Plan</summary><div data-type=\"toggle-content\"><ul>"), "{html}");
+        assert_eq!(state_to_markdown(&blocks_to_state(&html_to_blocks(&html).unwrap())).unwrap(), md);
+        // Jamais fermé : tout ce qui suit est dedans, rien n'est perdu.
+        assert_eq!(roundtrip(":::details A\nun\n:::info\ndeux\n:::\ntrois"), ":::details A\nun\n\n:::info\ndeux\n:::\n\ntrois\n:::");
     }
 
     #[test]

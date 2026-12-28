@@ -24,6 +24,8 @@ export interface CreateTaskDefaults {
   html?: string
   /** Mail dont vient la tâche : ses pièces jointes, à cocher, et ce qui n'a pas pu être repris du texte. */
   mail?: { account: string; folder: string; uid: number; attachments: { index: number; name: string; size: number }[]; removed: string[] }
+  /** Dépôt de l'issue choisi dans l'ajout rapide ; absent : ce que propose le tableau. */
+  issue?: number | null
 }
 const createTaskOpen = ref(false)
 const createTaskDefaults = ref<CreateTaskDefaults>({})

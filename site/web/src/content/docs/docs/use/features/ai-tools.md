@@ -77,16 +77,31 @@ The agreement is worth for that tool and that workspace only. When it ends, the 
 
 | With your agreement | Never |
 | --- | --- |
-| Create a page, add text at the end of a page | Delete, or replace the text of a page |
+| Create a training: quiz, questions or flashcards | See or change your answers |
+| Create, extend, correct, rewrite or rename a page | Delete for good |
+| Move a page to the trash, where you can restore it | Empty the trash |
+| Create a notebook, a LaTeX project or a website, write its files, compile a LaTeX project | Publish a website, remove a folder or an uploaded file |
 | Create, change and move a task | Share, change permissions, administer |
 | Create an event | Mail, Moodle, Drive files, trainings |
-| Prepare a [portal](/docs/use/features/portals/): create it, add sections, link pages, arrange them | Put a portal online, choose who opens it, change its address, withdraw, take offline |
+| Prepare a [portal](/docs/use/features/portals/): create it, add sections, link pages and trainings, arrange them, take them out, choose its look and home page | Put a portal online, choose who opens it, change its address, withdraw, take offline |
+
+To read, it can list one branch of a large workspace, take up to twenty pages at once, and see the images of a page (4 MB at most each). It also receives your workspace's LaTeX commands when a page uses them.
+
+In the pages it writes, it can fold a part, such as the answer of an exercise, and link to your other pages.
 
 It never goes beyond your own rights: a page you can only read stays read-only for the tool. A task linked to a GitHub issue is refused, because changing it would rename or close the issue in your name.
 
-### Pages with a public link
+### Correct without losing anything
 
-Even during an agreement, nothing is written directly on a page that has a [public link](/docs/use/features/sharing/). Looty puts the text aside and gives the tool a link: you read the exact text, then publish or refuse it. Without an answer, it disappears after 24 hours.
+A correction replaces one precise passage: the rest of the page does not move. A passage that holds an image, a colour or a comment is refused, because it would be lost. The earlier version is in the page's history.
+
+In a project, the earlier file is kept for 30 days. Find it in the project's menu, **Versions before an AI tool**. The tool writes the cells of a notebook but does not run them: you do.
+
+### Pages and projects visible outside Looty
+
+Even during an agreement, nothing is written directly on a page that has a [public link](/docs/use/features/sharing/). Looty puts the change aside and gives the tool a link: you see the exact text, and the passage it replaces, then accept or refuse. Without an answer, it disappears after 24 hours.
+
+A published website, or the project of a page that has a public link, cannot be changed by a tool: every save would be online at once.
 
 ### Portals
 
@@ -96,7 +111,7 @@ The tool can hide an item, but not take it out of the portal. It cannot add file
 
 ## What it leaves behind
 
-The activity, the task history and the versions of a page show "Ana, via Claude". A version is kept before each addition, so you can [restore it](/docs/use/features/documents/).
+The activity, the task history and the versions of a page show "Ana, via Claude". A version is kept before each change to a page, so you can [restore it](/docs/use/features/documents/).
 
 ## Stay safe
 

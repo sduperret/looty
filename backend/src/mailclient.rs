@@ -948,7 +948,9 @@ async fn transport(c: &SmtpCfg) -> ApiResult<AsyncSmtpTransport<Tokio1Executor>>
         return Err(ApiError::bad_request("mail_private_address"));
     }
     let tls = || TlsParameters::new(c.host.clone()).map_err(|e| ApiError::BadRequest(format!("smtp_tls: {e}")));
-    let mut b = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&c.host).port(c.port).timeout(Some(Duration::from_secs(20)));
+    // Connexion à l'adresse vérifiée (IPv4 d'abord : un conteneur a rarement une sortie IPv6) ; le certificat reste comparé au nom.
+    let ip = addrs.iter().find(|ip| ip.is_ipv4()).unwrap_or(&addrs[0]);
+    let mut b = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(ip.to_string()).port(c.port).timeout(Some(Duration::from_secs(20)));
     b = match c.security.as_str() {
         "tls" => b.tls(Tls::Wrapper(tls()?)),
         "none" => b.tls(Tls::None),

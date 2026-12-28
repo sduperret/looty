@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useGroups } from '~/composables/useGroups'
-import { Kanban, ChevronRight, CircleDot, CalendarDays, CalendarClock, CalendarRange, Paperclip, Repeat, Tag, UserRound, Users, LockKeyhole, Maximize2, Minimize2 } from 'lucide-vue-next'
+import { Kanban, ChevronRight, CalendarDays, CalendarClock, CalendarRange, Paperclip, Repeat, Tag, UserRound, Users, LockKeyhole, Maximize2, Minimize2 } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useLocalStorage } from '@vueuse/core'
 import type { Board, Priority, TaskRepeat } from '~/types'
@@ -10,6 +10,7 @@ import { fileSize } from '~/composables/useProjects'
 import { useUi, type CreateTaskDefaults } from '~/composables/useUi'
 import { useWorkspace, links } from '~/composables/useWorkspace'
 import { useBoardActions, columnProgress } from '~/composables/useBoard'
+import { useIssueChoice } from '~/composables/useIssueChoice'
 import { boardKey } from '~/composables/useRealtime'
 import { api } from '~/composables/api'
 import { useI18n } from '~/composables/useI18n'
@@ -49,8 +50,6 @@ const files = ref<number[]>([])
 const createMore = ref(false)
 /** Tâche personnelle : visible de soi seul (d'office dans un tableau personnel). */
 const personal = ref(false)
-/** Dépôt où créer aussi une issue. */
-const issue = ref<number | null>(null)
 const saving = ref(false)
 const board = ref<Board | null>(null)
 const titleInput = ref<{ focus: () => void } | null>(null)
@@ -61,12 +60,12 @@ const { createTask, createIssue, createLabel } = useBoardActions(boardId)
 const boardItems = computed(() => (boards.data.value ?? []).map((b) => ({ value: b.id, label: b.name })))
 const canBePersonal = computed(() => !!board.value && !board.value.private_to && !workspace.data.value?.personal)
 
-const issueRepos = computed(() => (board.value?.github ?? []).filter((g) => g.imported))
-const canIssue = computed(() => !!issueRepos.value.length && !personal.value && !perPerson.value && !repeat.value)
-const issueRepo = computed(() => issueRepos.value.find((g) => g.repo_id === issue.value))
-const issueItems = computed(() => [{ value: null as number | null, label: t('github.noIssue') }, ...issueRepos.value.map((g) => ({ value: g.repo_id as number | null, label: g.repo, hint: g.private ? t('github.private') : undefined }))])
+const { repos: issueRepos, repo: issueRepo, issue, reset: resetIssue } = useIssueChoice(
+  () => board.value?.github,
+  () => !personal.value && !perPerson.value && !repeat.value,
+  () => board.value?.automations?.on_complete_move_to !== columnId.value,
+)
 const issueHint = computed(() => issueRepo.value && `${t('github.alsoIssueHint', { repo: issueRepo.value.repo })}${issueRepo.value.private ? '' : ` ${t('github.publicRepo')}`}`)
-const toggleIssue = () => { issue.value = issue.value === null ? issueRepos.value[0]!.repo_id : null }
 
 const REPEATS: TaskRepeat[] = ['daily', 'weekly', 'biweekly', 'monthly', 'yearly']
 const repeatItems = computed(() => [{ value: '', label: t('taskRepeat.none') }, ...REPEATS.map((r) => ({ value: r, label: t(`taskRepeat.${r}`) }))])
@@ -112,7 +111,7 @@ watch(createTaskOpen, (v) => {
   assignees.value = [...(d.assignees ?? [])]
   groupIds.value = []
   personal.value = false
-  issue.value = null
+  resetIssue(d.issue)
   labelIds.value = [...(d.labels ?? [])]
   startDate.value = null
   dueDate.value = createTaskDefaults.value.dueDate ?? null
@@ -125,7 +124,7 @@ watch(createTaskOpen, (v) => {
   boardId.value = createTaskDefaults.value.boardId ?? fromRoute ?? boards.data.value?.[0]?.id ?? null
   loadBoard(boardId.value)
 }, { immediate: true })
-watch(boardId, (id, prev) => { if (prev !== undefined && id !== prev) { issue.value = null; loadBoard(id) } })
+watch(boardId, (id, prev) => { if (prev !== undefined && id !== prev) { resetIssue(); loadBoard(id) } })
 // Une date retirée : la répétition n'a plus d'appui.
 watch([startDate, dueDate], ([s, d]) => { if (!s && !d) repeat.value = null })
 
@@ -161,7 +160,7 @@ async function submit() {
       require_all_validations: requireAll.value,
       at_top: !!createTaskDefaults.value.atTop,
     })
-    const number = issue.value !== null && canIssue.value ? (await createIssue(task.id, issue.value).catch(() => null))?.github?.number : undefined
+    const number = issue.value !== null ? (await createIssue(task.id, issue.value).catch(() => null))?.github?.number : undefined
     toast.success(number ? t('github.taskAndIssueCreated', { number }) : t('task.created'), { action: { label: t('common.open'), run: () => navigateTo(links.task(wsId.value, boardId.value!, task.id)) } })
     if (mail.value && files.value.length) await copyFiles(mail.value, task.id)
     if (createMore.value) {
@@ -227,7 +226,7 @@ async function onCreateLabel(name: string, color: string) {
                   <template v-else-if="!groupIds?.length"><UserRound :size="14" /> {{ t('task.assignee') }}</template>
                 </button>
               </TaskAssigneePicker>
-              <TaskLabelPicker v-model="labelIds" :labels="board.labels" :github="canIssue ? issueRepo : null" can-create @create="onCreateLabel">
+              <TaskLabelPicker v-model="labelIds" :labels="board.labels" :github="issueRepo" can-create @create="onCreateLabel">
                 <button type="button" class="chip">
                   <template v-if="labelIds.length">
                     <span v-for="l in board.labels.filter((x) => labelIds.includes(x.id)).slice(0, 3)" :key="l.id" class="dot" :style="{ background: l.color }" />
@@ -250,16 +249,13 @@ async function onCreateLabel(name: string, color: string) {
                 <button type="button" class="chip"><CalendarRange :size="14" /> <span class="truncate">{{ linkedEvent.summary || t('calendar.untitled') }}</span></button>
               </TaskEventPicker>
               <button v-if="perPerson" type="button" class="chip on" :aria-pressed="true" @click="perPerson = false"><Users :size="13" /> {{ t('task.perPerson') }}</button>
-              <button v-if="canIssue && issueRepos.length === 1" type="button" class="chip" :class="{ on: issueRepo }" :aria-pressed="!!issueRepo" @click="toggleIssue"><CircleDot :size="13" /> {{ t('github.alsoIssue') }}</button>
-              <UiCombobox v-else-if="canIssue" v-model="issue" :items="issueItems" :placeholder="t('github.chooseRepo')" :width="300">
-                <button type="button" class="chip" :class="{ on: issueRepo }"><CircleDot :size="13" /> <span class="truncate">{{ issueRepo ? issueRepo.repo : t('github.alsoIssue') }}</span></button>
-              </UiCombobox>
+              <TaskIssuePill v-model="issue" :repos="issueRepos" />
               <button v-if="canBePersonal" type="button" class="chip" :class="{ on: personal }" :title="t('personalItem.createHint')" :aria-pressed="personal" @click="personal = !personal">
                 <LockKeyhole :size="13" /> {{ t('personalItem.create') }}
               </button>
             </div>
             <div v-else class="ct-props"><span class="skeleton" style="width: 320px; height: 24px" /></div>
-            <p v-if="canIssue && issueRepo" class="ct-note" role="status">{{ issueHint }}</p>
+            <p v-if="issueRepo" class="ct-note" role="status">{{ issueHint }}</p>
           </template>
         </div>
 
@@ -293,7 +289,7 @@ async function onCreateLabel(name: string, color: string) {
             </div>
             <div class="prop">
               <span class="prop-label">{{ t('task.labels') }}</span>
-              <TaskLabelPicker v-model="labelIds" :labels="board.labels" :github="canIssue ? issueRepo : null" can-create @create="onCreateLabel">
+              <TaskLabelPicker v-model="labelIds" :labels="board.labels" :github="issueRepo" can-create @create="onCreateLabel">
                 <button type="button" class="prop-val wrap">
                   <template v-if="labelIds.length">
                     <span v-for="l in board.labels.filter((x) => labelIds.includes(x.id))" :key="l.id" class="lbl"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>
@@ -343,17 +339,11 @@ async function onCreateLabel(name: string, color: string) {
               <span>{{ t('task.requireAll') }}</span>
               <UiSwitch v-model="requireAll" />
             </label>
-            <template v-if="canIssue">
+            <template v-if="issueRepos.length">
               <div class="prop-sep" />
-              <label v-if="issueRepos.length === 1" class="prop-switch">
-                <span><CircleDot :size="14" class="faint" /> {{ t('github.alsoIssue') }}</span>
-                <UiSwitch :model-value="!!issueRepo" @update:model-value="toggleIssue" />
-              </label>
-              <div v-else class="prop">
-                <span class="prop-label">{{ t('github.alsoIssue') }}</span>
-                <UiCombobox v-model="issue" :items="issueItems" :placeholder="t('github.chooseRepo')" :width="300">
-                  <button type="button" class="prop-val"><CircleDot :size="14" class="faint" /> <span class="truncate" :class="{ faint: !issueRepo }">{{ issueRepo ? issueRepo.repo : t('github.noIssue') }}</span></button>
-                </UiCombobox>
+              <div class="prop">
+                <span class="prop-label">GitHub</span>
+                <span class="prop-pill"><TaskIssuePill v-model="issue" :repos="issueRepos" /></span>
               </div>
               <p v-if="issueHint" class="prop-hint">{{ issueHint }}</p>
             </template>
@@ -432,6 +422,7 @@ async function onCreateLabel(name: string, color: string) {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 8px; border-radius: var(--r-sm);
   text-align: left; font-weight: 500; transition: background var(--dur-fast);
 }
+.prop-pill { display: flex; min-width: 0; padding: 1px 0; }
 .prop-val.wrap { flex-wrap: wrap; }
 .prop-val:hover { background: var(--bg-hover); }
 .prop-val:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }

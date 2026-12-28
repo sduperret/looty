@@ -76,13 +76,17 @@ async function commitRename() {
 }
 
 const settingsOpen = ref(route.query.gh === 'settings')
-const settingsTab = settingsOpen.value ? 'github' as const : undefined
 const { data: boardMail } = useBoardMail(boardId)
 const { data: myIntake } = useMyIntake()
 function copyMailAddress() {
   navigator.clipboard.writeText(boardMail.value!.address)
   if (!myIntake.value?.enabled || myIntake.value.emails.some((e) => e.verified)) return toast.success(t('mailIntake.addressCopied'))
   toast(t('mailIntake.copiedNotKnown'), { duration: 10_000, action: { label: t('mailIntake.confirmMine'), run: () => navigateTo(links.settings(wsId.value, 'security')) } })
+}
+const settingsTab = ref(settingsOpen.value ? 'github' as const : undefined)
+function openSettings(tab?: 'github') {
+  settingsTab.value = tab
+  settingsOpen.value = true
 }
 const boardMenuOpen = ref(false)
 const boardMenu = computed<MenuItem[]>(() => [
@@ -92,7 +96,7 @@ const boardMenu = computed<MenuItem[]>(() => [
   { label: t('board.exportCsv'), icon: FileSpreadsheet, onSelect: () => { window.location.href = `/api/boards/${boardId.value}/export.csv?lang=${locale.value}` } },
   ...(canManage.value ? [
     { label: t('common.rename'), icon: Pencil, onSelect: startRename },
-    { label: t('board.settings'), icon: Settings2, onSelect: () => (settingsOpen.value = true) },
+    { label: t('board.settings'), icon: Settings2, onSelect: () => openSettings() },
   ] : []),
   ...(isAdmin.value && board.value ? [{ divider: true }, { label: t('common.delete'), icon: Trash2, danger: true, onSelect: () => deleteBoard(board.value!) }] : []),
 ])
@@ -110,12 +114,12 @@ function filterDefaults() {
     priority: (filters.priorities.value.length === 1 ? Number(filters.priorities.value[0]) : 0) as Priority,
   }
 }
-async function onCreate(columnId: string, title: string, atTop: boolean) {
-  await actions.createTask(columnId, { title, at_top: atTop, ...filterDefaults() })
+async function onCreate(columnId: string, titles: string[], atTop: boolean, issue: number | null) {
+  await actions.addTasks(columnId, titles, { at_top: atTop, ...filterDefaults() }, issue)
 }
 /** Ajout rapide d'une colonne → formulaire complet, colonne et titre repris. */
-function onExpand(columnId: string, title: string, atTop: boolean) {
-  openCreateTask({ boardId: boardId.value, columnId, title, atTop, full: true, ...filterDefaults() })
+function onExpand(columnId: string, title: string, atTop: boolean, issue: number | null) {
+  openCreateTask({ boardId: boardId.value, columnId, title, atTop, issue, full: true, ...filterDefaults() })
 }
 async function onSetDone(columnId: string) {
   const cur = board.value?.automations ?? {}
@@ -304,6 +308,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
     </UiEmpty>
     <template v-else>
       <BoardToolbar ref="toolbar" :board="board" :filters="filters" :total="totalCount" :shown="order.length" />
+      <BoardGithubAlert v-if="board.github" :links="board.github" :can-fix="canManage && isAdmin" @settings="openSettings('github')" />
       <BoardGithubInvite v-if="board.github && canValidate" />
       <div ref="root" class="board-area">
         <BoardKanban

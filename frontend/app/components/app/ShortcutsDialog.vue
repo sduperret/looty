@@ -45,6 +45,7 @@ const sections = computed(() => [
       { keys: ['A'], label: t('shortcuts.assign') },
       { keys: ['P'], label: t('shortcuts.priority') },
       { keys: ['F'], label: t('shortcuts.filter') },
+      { keys: ['B'], label: t('github.copyBranchHint') },
     ],
   },
   {
