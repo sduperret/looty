@@ -6,7 +6,7 @@ export default {
     push_invalid_endpoint: 'Le service push de ce navigateur n’est pas autorisé', push_invalid_keys: 'Abonnement push invalide', push_too_many: 'Trop d’appareils (20 max.)',
     invalid_event: 'Type de notification inconnu', invalid_value: 'Valeur invalide',
   },
-  inbox: { kinds: { due_soon: 'Échéance proche : {title}', completed: '{name} a terminé {title}' } },
+  inbox: { kinds: { due_soon: 'Échéance proche : {title}', completed: '{name} a terminé {title}', unblocked: '{title} n’est plus bloquée' } },
   settings: {
     nav: { notifications: 'Notifications', email: 'E-mail' },
     notify: {
