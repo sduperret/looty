@@ -68,8 +68,10 @@ await p.route((u) => u.pathname === `/api/boards/${board.id}`, async (route) => 
   return route.fulfill({ response: r, json: { ...(await r.json()), extensions: ['email'] } })
 })
 await p.route((u) => u.pathname === `/api/boards/${board.id}/mail`, (route) => route.fulfill({ json: { enabled: true, address: 'looty+mail-e2e@asso.test', column_id: null } }))
+// Un test précédent peut avoir laissé les tableaux en écriture, où chaque colonne a aussi son bouton « … ».
+await api(p, `/api/workspaces/${WS}/prefs`, 'PATCH', { modes: { docs: 'read', boards: 'read', calendar: 'read' }, modesChosen: true })
 await p.goto(`${B}/w/${WS}/board/${board.id}`, { waitUntil: 'networkidle' })
-await p.locator('button:has(svg.lucide-ellipsis)').last().click()
+await p.locator('header button:has(svg.lucide-ellipsis)').click()
 ok('adresse du tableau proposée en lecture', await p.getByText(/Copier l.adresse mail|Copy the email address|Copy email address/).isVisible())
 
 known = false
