@@ -4,6 +4,117 @@
   "releases": [
     {
       "platform": "web",
+      "version": "0.124.0",
+      "date": "2026-12-29",
+      "title": {
+        "en": "Portal tiles show the main documents",
+        "fr": "Les tuiles d’un portail montrent les documents principaux"
+      },
+      "notes": {
+        "en": [
+          "**On a portal's tiles home, each tile lists the main documents of its section**, all of them, without what they hold: a year shows its subjects, with each term as a heading.",
+          "**Tiles can unfold**: in Appearance, choose *With folds* and visitors open a sub-section or a subject to see its chapters.",
+          "**Each section has its index page**, with the same list. *See all N documents*, the section's name in the menu and its tab at the top lead to it.",
+          "In Content, the … menu of an item can keep it off the home page; it stays in the menu.",
+          "A connected AI tool can set these too, with set_portal_look and arrange_portal_item."
+        ],
+        "fr": [
+          "**Sur l’accueil en tuiles d’un portail, chaque tuile liste les documents principaux de sa section**, tous, sans ce qu’ils contiennent : une année montre ses matières, avec chaque semestre en intertitre.",
+          "**Les tuiles peuvent se déplier** : dans Apparence, choisissez *Avec dépliants*, et le visiteur ouvre une sous-section ou une matière pour voir ses chapitres.",
+          "**Chaque section a sa page d’index**, avec la même liste. *Voir les N documents*, le nom de la section dans le menu et son onglet en haut y mènent.",
+          "Dans Contenu, le menu … d’un élément peut le retirer de l’accueil ; il reste dans le menu.",
+          "Un outil d’IA relié peut aussi les régler, avec set_portal_look et arrange_portal_item."
+        ]
+      }
+    },
+    {
+      "platform": "web",
+      "version": "0.123.0",
+      "date": "2026-12-29",
+      "title": {
+        "en": "Claude sees large drawings at once",
+        "fr": "Claude voit les grands dessins d’un coup"
+      },
+      "notes": {
+        "en": [
+          "**A connected AI tool can get an SVG drawing as one image**, instead of reading a long source in many parts.",
+          "It reads the drawings, images and PDFs your text links to, and project images saved without a type.",
+          "A transparent image with dark and light lines (a graph exported in dark mode) is shown on grey, so that none of its lines vanish.",
+          "When it asks again to write, it is told when the previous agreement ended."
+        ],
+        "fr": [
+          "**Un outil d’IA relié peut recevoir un dessin SVG en une seule image**, au lieu de lire un long source en plusieurs morceaux.",
+          "Il lit les dessins, images et PDF vers lesquels votre texte fait un lien, et les images de projet enregistrées sans type.",
+          "Une image transparente aux traits sombres et clairs (un graphe exporté en mode sombre) lui est montrée sur fond gris, pour qu’aucun trait ne disparaisse.",
+          "Quand il redemande à écrire, il sait quand l’accord précédent s’est terminé."
+        ]
+      }
+    },
+    {
+      "platform": "web",
+      "version": "0.122.0",
+      "date": "2026-12-28",
+      "title": {
+        "en": "Claude reads long drawings and large portals",
+        "fr": "Claude lit les longs dessins et les grands portails"
+      },
+      "notes": {
+        "en": [
+          "**A connected AI tool reads a long SVG drawing in parts**, so handwritten notes come back whole, and sees the images of a project.",
+          "**On a large portal**, it reads one branch, or a short line per item.",
+          "When it corrects a passage, it is warned only of the problems that correction brings to the page."
+        ],
+        "fr": [
+          "**Un outil d’IA relié lit un long dessin SVG par morceaux**, pour retrouver des notes manuscrites entières, et voit les images d’un projet.",
+          "**Sur un grand portail**, il lit une seule branche, ou une ligne courte par élément.",
+          "Quand il corrige un passage, il n’est prévenu que des problèmes que cette correction apporte à la page."
+        ]
+      }
+    },
+    {
+      "platform": "web",
+      "version": "0.121.0",
+      "date": "2026-12-28",
+      "title": {
+        "en": "Claude reads the PDFs and drawings of a page",
+        "fr": "Claude lit les PDF et les dessins d’une page"
+      },
+      "notes": {
+        "en": [
+          "**A connected AI tool reads the PDFs placed in a page** (not a scan without text), and what a drawing says: the texts of its shapes and the arrows between them.",
+          "**A callout keeps its title** (`:::tip Theorem`), shown in bold at its top, and its colour.",
+          "Bold or a link around a formula reads back exactly as it was written. The tool is told that a formula in the text of a link is not clickable."
+        ],
+        "fr": [
+          "**Un outil d’IA relié lit les PDF posés dans une page** (pas un scan sans texte), et ce que dit un dessin : les textes de ses formes et les flèches entre elles.",
+          "**Un encadré garde son titre** (`:::tip Théorème`), en gras en haut, et sa couleur.",
+          "Un gras ou un lien autour d’une formule se relit tel qu’il a été écrit. L’outil est prévenu qu’une formule dans le texte d’un lien n’est pas cliquable."
+        ]
+      }
+    },
+    {
+      "platform": "web",
+      "version": "0.120.0",
+      "date": "2026-12-28",
+      "title": {
+        "en": "Claude adds images and checks its formulas",
+        "fr": "Claude ajoute des images et vérifie ses formules"
+      },
+      "notes": {
+        "en": [
+          "**A connected AI tool can add an image to a page**, where you want it, and read SVG drawings.",
+          "**It is told when a formula would show as an error**, before or after writing, and can correct it by itself.",
+          "**In a portal**, it creates a page straight into the right section, and gets shorter answers when it arranges many documents."
+        ],
+        "fr": [
+          "**Un outil d’IA relié peut ajouter une image dans une page**, à l’endroit voulu, et lire les dessins SVG.",
+          "**Il est prévenu quand une formule s’afficherait en erreur**, avant ou après l’écriture, et peut la corriger seul.",
+          "**Dans un portail**, il crée une page directement dans la bonne section, et reçoit des réponses plus courtes quand il range beaucoup de documents."
+        ]
+      }
+    },
+    {
+      "platform": "web",
       "version": "0.119.0",
       "date": "2026-12-28",
       "title": {

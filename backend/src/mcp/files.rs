@@ -60,10 +60,12 @@ pub(super) async fn create(c: &Call<'_>) -> ApiResult<Value> {
         k @ ("notebook" | "latex") => k,
         _ => return Err(ApiError::bad_request("kind must be notebook, latex or website")),
     };
-    let page: crate::page::CreatePage = serde_json::from_value(json!({ "title": c.need_str("title")?, "parent_id": c.id("parent_page_id"), "project": { "kind": kind, "template": "blank" } })).map_err(|e| ApiError::Internal(e.to_string()))?;
+    let page: crate::page::CreatePage = serde_json::from_value(json!({ "title": c.need_str("title")?, "parent_id": super::tools::parent_of(c).await?, "project": { "kind": kind, "template": "blank" } })).map_err(|e| ApiError::Internal(e.to_string()))?;
     let (_, Json(page)) = crate::page::create_page(State(c.state.clone()), c.client.user, Path(ws), Json(page)).await?;
     let project = page.project_id.ok_or_else(|| ApiError::Internal("the page has no project".into()))?;
-    Ok(json!({ "project_id": project, "page_id": page.id, "title": page.title, "files": list(c.pool(), project).await?, "url": c.url(format!("/w/{ws}/doc/{}", page.id)) }))
+    let mut v = json!({ "project_id": project, "page_id": page.id, "title": page.title, "files": list(c.pool(), project).await?, "url": c.url(format!("/w/{ws}/doc/{}", page.id)) });
+    super::tools::place_in_portal(c, &[page.id], &mut v).await?;
+    Ok(v)
 }
 
 fn cells_of(raw: &str) -> ApiResult<Value> {
@@ -84,8 +86,21 @@ pub(super) async fn read(c: &Call<'_>) -> ApiResult<Value> {
     project_for(c.state, &c.client.user, project, Need::Read).await?;
     let path = projects::clean_path(c.need_str("path")?)?;
     let f = file(c.pool(), project, &path).await?.filter(|f| !f.is_dir).ok_or_else(|| ApiError::Conflict("no_such_file".into()))?;
-    if f.blob_path.is_some() {
-        return Err(ApiError::Conflict("file_not_text".into()));
+    if let Some(blob) = &f.blob_path {
+        // Une image (un énoncé de TP, une figure) se lit comme celles des pages.
+        // Rangé sans type, ou avec un mauvais nom : ses premiers octets le disent.
+        let head = super::reading::first_bytes(&std::path::PathBuf::from(crate::upload::UPLOAD_DIR).join(blob)).await?;
+        if !super::reading::image_type(&path, &head).starts_with("image/") {
+            return Err(ApiError::Conflict("file_not_text".into()));
+        }
+        let start = match c.args.get("start") {
+            None | Some(Value::Null) => 0,
+            Some(v) => v.as_u64().ok_or_else(|| ApiError::bad_request("start must be a positive integer"))? as usize,
+        };
+        let as_png = c.args.get("as_png").and_then(Value::as_bool).unwrap_or(false);
+        let mut v = super::reading::picture(&std::path::PathBuf::from(crate::upload::UPLOAD_DIR).join(blob), &path, start, as_png).await?;
+        v["path"] = json!(path);
+        return Ok(v);
     }
     let raw = f.content.unwrap_or_default();
     let text = if is_notebook(&path) {
@@ -100,12 +115,16 @@ pub(super) async fn read(c: &Call<'_>) -> ApiResult<Value> {
         Some(v) => v.as_u64().ok_or_else(|| ApiError::bad_request("start must be a positive integer"))? as usize,
     };
     let total = text.chars().count();
-    let mut v = json!({ "path": path, "content": text.chars().skip(start).take(MAX_READ_CHARS).collect::<String>() });
+    let size = match c.args.get("length") {
+        None | Some(Value::Null) => MAX_READ_CHARS,
+        Some(v) => v.as_u64().map(|n| (n as usize).clamp(1000, MAX_READ_CHARS)).ok_or_else(|| ApiError::bad_request("length must be a positive integer"))?,
+    };
+    let mut v = json!({ "path": path, "total_chars": total, "content": text.chars().skip(start).take(size).collect::<String>() });
     if is_notebook(&path) {
         v["format"] = json!("JSON list of cells, without outputs");
     }
-    if start.saturating_add(MAX_READ_CHARS) < total {
-        v["next_start"] = json!(start + MAX_READ_CHARS);
+    if start.saturating_add(size) < total {
+        v["next_start"] = json!(start + size);
     }
     Ok(v)
 }
