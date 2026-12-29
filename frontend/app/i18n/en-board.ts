@@ -60,7 +60,7 @@ export default {
     github: { name: 'GitHub', hint: 'Issues of a repository become tasks, and stay up to date on both sides.' },
     email: { name: 'Tasks by email', hint: 'An email sent to the board’s address becomes a task.' },
     not_configured: 'Not set up on this instance yet.', admins_only: 'Only for workspace administrators.',
-    turnOff: 'Turn off', githubOffTitle: 'Turn off GitHub?', githubOffMessage: 'The board will be unlinked from: {repos}. Tasks are kept and become ordinary tasks. Linking a repository again will import its open issues a second time.',
+    setUp: 'Set up', turnOff: 'Turn off', githubOffTitle: 'Turn off GitHub?', githubOffMessage: 'The board will be unlinked from: {repos}. Tasks are kept and become ordinary tasks. Linking a repository again will import its open issues a second time.',
   },
   taskLinks: {
     blockedBy: 'Blocked by', blocks: 'Blocks', blocked: 'Blocked', add: 'Add a task…', remove: 'Remove “{title}”', done: 'Completed',

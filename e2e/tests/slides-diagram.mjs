@@ -53,6 +53,8 @@ await kids[1].click()
 await p.locator('[data-diagram-op="child"]').click()
 await until(async () => (await els('text').count()) === 4 && (await els('connector').count()) === 3, 40, 100)
 ok('une quatrième case et un troisième connecteur', (await els('text').count()) === 4 && (await els('connector').count()) === 3)
+// Sans le focus, les lettres seraient des raccourcis : « g » puis « i » ouvre la boîte de réception.
+await p.waitForFunction(() => document.activeElement?.closest('.te [contenteditable="true"]'))
 await p.keyboard.type('Stagiaire')
 await p.keyboard.press('Escape')
 await p.waitForTimeout(300)

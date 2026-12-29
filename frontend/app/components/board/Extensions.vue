@@ -55,7 +55,7 @@ async function set(e: BoardExtension, active: boolean) {
           <p class="hint">{{ t(`extensions.${e.key}.hint`) }}</p>
           <p v-if="e.blocked" class="hint why">{{ t(`extensions.${e.blocked}`) }}</p>
         </div>
-        <UiButton v-if="e.blocked === 'not_configured' && user?.is_super_admin" size="sm" :to="links.settings(wsId, setup[e.key])">{{ t('github.setUp') }}</UiButton>
+        <UiButton v-if="e.blocked === 'not_configured' && user?.is_super_admin" size="sm" :to="links.settings(wsId, setup[e.key])">{{ t('extensions.setUp') }}</UiButton>
         <UiSwitch :model-value="e.active" :disabled="locked(e)" :label="t(`extensions.${e.key}.name`)" @update:model-value="set(e, $event)" />
       </div>
       <div v-if="usable(e)" class="body">
