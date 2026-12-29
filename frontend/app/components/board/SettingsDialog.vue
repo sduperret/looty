@@ -96,7 +96,7 @@ const colorOpen = ref<Record<string, boolean>>({})
       <div class="actions"><UiButton variant="primary" @click="save">{{ t('common.save') }}</UiButton></div>
       <div v-if="canSaveTemplate" class="field tpl">
         <label class="field-label">{{ t('tpl.nav') }}</label>
-        <div><UiButton size="sm" :icon="LayoutTemplate" @click="saveAsTemplate(board.workspace_id, 'board', board.id, board.name)">{{ t('tpl.saveAs') }}</UiButton></div>
+        <div><UiButton size="sm" :icon="LayoutTemplate" @click="saveAsTemplate(board.workspace_id, 'board', board.id, board.name, board.extensions)">{{ t('tpl.saveAs') }}</UiButton></div>
         <p class="field-hint">{{ t('tpl.saveBoardHint') }}</p>
       </div>
     </div>

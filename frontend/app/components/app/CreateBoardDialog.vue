@@ -64,7 +64,10 @@ async function submit() {
           <button v-if="canGithub" type="button" class="tpl gh" :class="{ on: fromGithub }" @click="createBoardGithub = true"><Github :size="14" aria-hidden="true" /> {{ t('github.fromRepo') }}</button>
         </div>
         <span v-if="fromGithub" class="opt-hint">{{ t('github.fromRepoHint') }}</span>
-        <span v-else-if="chosen?.columns?.length" class="opt-hint">{{ chosen.columns.join(' · ') }}</span>
+        <template v-else-if="chosen">
+          <span v-if="chosen.columns?.length" class="opt-hint">{{ chosen.columns.join(' · ') }}</span>
+          <span v-if="chosen.extensions?.length" class="opt-hint">{{ t('tpl.includesExtensions', { list: chosen.extensions.map((k) => t(`extensions.${k}.name`)).join(', ') }) }}</span>
+        </template>
       </div>
       <template v-if="fromGithub">
         <template v-if="!githubReady">

@@ -281,6 +281,9 @@ struct TemplateDto {
     /// Modèle de tableau : noms des colonnes (aperçu).
     #[serde(skip_serializing_if = "Option::is_none")]
     columns: Option<Vec<String>>,
+    /// Modèle de tableau : extensions actives transmises (hors GitHub).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    extensions: Option<Vec<String>>,
 }
 
 async fn list(State(state): State<AppState>, user: AuthUser, Path(ws): Path<Uuid>) -> ApiResult<Json<Vec<TemplateDto>>> {
@@ -296,15 +299,26 @@ async fn list(State(state): State<AppState>, user: AuthUser, Path(ws): Path<Uuid
             Some(Chosen::Board(b)) => Some(b.columns.iter().map(|c| c.name.clone()).collect()),
             _ => None,
         };
-        out.push(TemplateDto { id: id.into(), kind: kind.into(), name, builtin: true, columns });
+        out.push(TemplateDto { id: id.into(), kind: kind.into(), name, builtin: true, columns, extensions: None });
     }
     let rows: Vec<(Uuid, String, String, serde_json::Value)> = sqlx::query_as("SELECT id, kind, name, data FROM workspace_templates WHERE workspace_id = $1 ORDER BY name").bind(ws).fetch_all(&state.pool).await?;
     for (id, kind, name, data) in rows {
         if (kind == "board" && !boards) || (kind == "page" && !pages) {
             continue;
         }
-        let columns = (kind == "board").then(|| serde_json::from_value::<BoardTpl>(data).map(|b| b.columns.into_iter().map(|c| c.name).collect()).unwrap_or_default());
-        out.push(TemplateDto { id: id.to_string(), kind, name, builtin: false, columns });
+        let (columns, extensions) = if kind == "board" {
+            match serde_json::from_value::<BoardTpl>(data) {
+                Ok(b) => {
+                    let cols = b.columns.into_iter().map(|c| c.name).collect();
+                    let exts = (!b.extensions.is_empty()).then_some(b.extensions);
+                    (Some(cols), exts)
+                }
+                Err(_) => (Some(Vec::new()), None),
+            }
+        } else {
+            (None, None)
+        };
+        out.push(TemplateDto { id: id.to_string(), kind, name, builtin: false, columns, extensions });
     }
     Ok(Json(out))
 }

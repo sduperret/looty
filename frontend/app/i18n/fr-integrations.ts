@@ -158,6 +158,6 @@ export default {
     savePageHint: 'Garde le titre, l’icône et le contenu.',
     fromTemplate: 'Depuis un modèle…', pick: 'Choisir un modèle', blank: 'Vide',
     boards: 'Tableaux', pages: 'Documents', none: 'Aucun modèle disponible.',
-    useTemplate: 'Modèle', columns: '{count} colonnes',
+    useTemplate: 'Modèle', columns: '{count} colonnes', includesExtensions: 'Extensions incluses : {list}.',
   },
 }

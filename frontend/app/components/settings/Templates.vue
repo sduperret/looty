@@ -22,12 +22,19 @@ async function remove(x: { id: string; name: string }) {
   qc.invalidateQueries({ queryKey: templatesKey(wsId.value) })
   toast.success(t('tpl.deleted'))
 }
+function hintOf(x: { kind: 'board' | 'page'; columns?: string[]; extensions?: string[] }): string {
+  if (x.kind !== 'board') return t('tpl.pages')
+  const parts: string[] = []
+  if (x.columns?.length) parts.push(x.columns.join(' · '))
+  if (x.extensions?.length) parts.push(t('tpl.includesExtensions', { list: x.extensions.map((k) => t(`extensions.${k}.name`)).join(', ') }))
+  return parts.length ? parts.join(' — ') : t('tpl.boards')
+}
 </script>
 
 <template>
   <SettingsSection :description="t('tpl.description')">
     <div v-if="!own.length" class="empty"><LayoutTemplate :size="16" /> {{ t('tpl.empty') }}</div>
-    <SettingsRow v-for="x in own" :key="x.id" :label="x.name" :hint="t(x.kind === 'board' ? 'tpl.boards' : 'tpl.pages')">
+    <SettingsRow v-for="x in own" :key="x.id" :label="x.name" :hint="hintOf(x)">
       <UiButton v-if="isAdmin" size="sm" variant="ghost" :icon="Trash2" :aria-label="t('common.delete')" @click="remove(x)" />
     </SettingsRow>
   </SettingsSection>

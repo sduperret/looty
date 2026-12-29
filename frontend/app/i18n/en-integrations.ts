@@ -158,6 +158,6 @@ export default {
     savePageHint: 'Keeps the title, icon and content.',
     fromTemplate: 'From a template…', pick: 'Choose a template', blank: 'Empty',
     boards: 'Boards', pages: 'Documents', none: 'No template available.',
-    useTemplate: 'Template', columns: '{count} columns',
+    useTemplate: 'Template', columns: '{count} columns', includesExtensions: 'Included extensions: {list}.',
   },
 }
