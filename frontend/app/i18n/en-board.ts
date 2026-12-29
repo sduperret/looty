@@ -21,6 +21,20 @@ export default {
     showSubtasks: 'Show sub-tasks as cards', showing: '{shown} of {total}', wontDoHint: 'Only the tasks you marked "I won\'t do this".', unassigned: 'Unassigned',
     due: { overdue: 'Overdue', today: 'Today', week: 'This week', none: 'No due date' },
   },
+  bulk: {
+    label: 'Actions on {count} selected tasks',
+    countOne: '{count} selected',
+    countMany: '{count} selected',
+    move: 'Move',
+    assign: 'Assign',
+    labelBtn: 'Label',
+    complete: 'Complete',
+    clear: 'Clear selection (Esc)',
+    done: '{count} task(s) updated',
+    deleted: '{count} task(s) deleted',
+    deleteTitle: 'Delete {count} tasks?',
+    deleteMessage: 'Selected tasks will be moved to the trash.',
+  },
   boardSort: {
     label: 'Sort', by: 'Sort: {key}', direction: 'Order',
     keys: {

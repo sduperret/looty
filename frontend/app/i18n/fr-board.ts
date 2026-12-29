@@ -21,6 +21,20 @@ export default {
     showSubtasks: 'Afficher les sous-tâches comme cartes', showing: '{shown} sur {total}', wontDoHint: 'Seulement les tâches que vous avez marquées « Je ne ferai pas ».', unassigned: 'Non assignée',
     due: { overdue: 'En retard', today: 'Aujourd’hui', week: 'Cette semaine', none: 'Sans échéance' },
   },
+  bulk: {
+    label: 'Actions sur {count} tâches sélectionnées',
+    countOne: '{count} sélectionnée',
+    countMany: '{count} sélectionnées',
+    move: 'Déplacer',
+    assign: 'Assigner',
+    labelBtn: 'Label',
+    complete: 'Terminer',
+    clear: 'Désélectionner (Échap)',
+    done: '{count} tâche(s) mise(s) à jour',
+    deleted: '{count} tâche(s) supprimée(s)',
+    deleteTitle: 'Supprimer {count} tâches ?',
+    deleteMessage: 'Les tâches sélectionnées seront déplacées dans la corbeille.',
+  },
   boardSort: {
     label: 'Trier', by: 'Tri : {key}', direction: 'Ordre',
     keys: {

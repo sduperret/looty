@@ -4,6 +4,8 @@ import type { Task, Priority } from '~/types'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { useBoardQuery, useBoardActions, allTasks, positionBetween } from '~/composables/useBoard'
 import { useBoardFilters } from '~/composables/useBoardFilters'
+import { useBoardSelection } from '~/composables/useBoardSelection'
+import { confirmDialog } from '~/composables/useConfirm'
 import { hasOwnCard } from '~/utils/taskTree'
 import { useAccess } from '~/composables/useAccess'
 import { useWorkspace, links } from '~/composables/useWorkspace'
@@ -42,9 +44,13 @@ const view = computed<'board' | 'list' | 'timeline' | 'calendar'>({
 })
 
 const taskId = computed(() => (route.query.task as string) || null)
-function openTask(tk: Task | string) {
+function openTask(tk: Task | string, ev?: MouseEvent) {
   const id = typeof tk === 'string' ? tk : tk.id
   focusedId.value = id
+  if (ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey) && (canWrite.value || canValidate.value)) {
+    selection.toggle(id, ev.shiftKey)
+    return
+  }
   // Clic sur la tâche déjà ouverte : elle se referme.
   if (taskId.value === id) return closeTask()
   router.push({ query: { ...route.query, task: id } })
@@ -57,6 +63,74 @@ function closeTask() {
 const visible = computed(() => filters.filtered.value)
 const order = computed(() => (visible.value?.columns ?? []).flatMap((c) => c.tasks.map((x) => x.id)))
 const totalCount = computed(() => allTasks(board.value).filter((x) => filters.showSubtasks.value || hasOwnCard(x)).length)
+
+// --- Sélection multiple et actions en lot ---
+const selection = useBoardSelection(order)
+const selectedTasks = computed(() => {
+  if (!selection.count.value || !board.value) return []
+  return allTasks(board.value).filter((tk) => selection.has(tk.id))
+})
+const bulkBusy = ref(false)
+watch([boardId, view], () => selection.clear())
+
+async function runBulk(fn: (tasks: Task[]) => Promise<void>, messageKey: string) {
+  const list = selectedTasks.value
+  if (!list.length || bulkBusy.value) return
+  bulkBusy.value = true
+  try {
+    await fn(list)
+    toast.success(t(messageKey, { count: list.length }))
+    selection.clear()
+  } finally {
+    bulkBusy.value = false
+  }
+}
+async function bulkMove(colId: string) {
+  const dest = board.value?.columns.find((c) => c.id === colId)
+  if (!dest) return
+  let lastPos = dest.tasks.reduce<number | undefined>((m, x) => (m == null || x.position > m ? x.position : m), undefined)
+  await runBulk(async (list) => {
+    for (const tk of list) {
+      if (tk.column_id === colId) continue
+      const pos = positionBetween(lastPos, undefined)
+      lastPos = pos
+      await actions.moveTask(tk.id, colId, pos)
+    }
+  }, 'bulk.done')
+}
+const bulkPriority = (p: Priority) => runBulk(async (list) => {
+  for (const tk of list) if (tk.priority !== p) await actions.updateTask(tk.id, { priority: p })
+}, 'bulk.done')
+const bulkAssign = (uid: string) => runBulk(async (list) => {
+  for (const tk of list) if (!tk.assignees.includes(uid)) await actions.setAssignee(tk.id, uid, true)
+}, 'bulk.done')
+const bulkLabel = (lid: string) => {
+  const lbl = board.value?.labels.find((l) => l.id === lid)
+  if (!lbl) return
+  return runBulk(async (list) => {
+    for (const tk of list) if (!tk.labels.some((l) => l.id === lid)) await actions.setLabel(tk.id, lbl, true)
+  }, 'bulk.done')
+}
+async function bulkComplete(done: boolean) {
+  const list = selectedTasks.value.filter((tk) => tk.is_completed !== done)
+  if (!list.length) return
+  await runBulk(async () => {
+    for (const tk of list) await actions.toggleDone(tk.id, user.value?.id)
+  }, 'bulk.done')
+}
+async function bulkDelete() {
+  const list = selectedTasks.value
+  if (!list.length) return
+  if (!(await confirmDialog({
+    title: t('bulk.deleteTitle', { count: list.length }),
+    message: t('bulk.deleteMessage'),
+    confirmLabel: t('common.delete'),
+    danger: true,
+  }))) return
+  await runBulk(async () => {
+    for (const tk of list) await actions.deleteTask(tk, false)
+  }, 'bulk.deleted')
+}
 
 // --- Renommage du tableau ---
 const renaming = ref(false)
@@ -250,6 +324,7 @@ useShortcuts([
   { keys: '1', handler: () => (view.value = 'board') },
   { keys: '2', handler: () => (view.value = 'list') },
   { keys: '3', handler: () => (view.value = 'timeline') },
+  { keys: 'escape', handler: () => { if (selection.count.value) selection.clear() } },
   { keys: '4', handler: () => (view.value = 'calendar') },
 ])
 
@@ -310,6 +385,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
           :can-manage="canManage"
           :can-validate="canValidate"
           :focused-id="focusedId"
+          :selected-ids="selection.selected.value"
           :sorted="filters.sort.value !== 'manual'"
           @open="openTask"
           @toggle="onToggle"
@@ -330,6 +406,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
           :can-write="canWrite"
           :can-validate="canValidate"
           :focused-id="focusedId"
+          :selected-ids="selection.selected.value"
           @open="openTask"
           @toggle="onToggle"
           @menu="openMenu"
@@ -342,6 +419,21 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
         <Transition :css="false" @enter="motion.panelRight.onEnter" @leave="motion.panelRight.onLeave">
           <TaskPanel v-if="taskId" :key="'panel'" :board="board" :task-id="taskId" :order="order" :can-write="canWrite" :can-validate="canValidate" @close="closeTask" @navigate="(id) => router.replace({ query: { ...route.query, task: id } })" />
         </Transition>
+        <BoardBulkBar
+          v-if="selectedTasks.length"
+          :board="board"
+          :tasks="selectedTasks"
+          :can-write="canWrite"
+          :can-validate="canValidate"
+          :busy="bulkBusy"
+          @clear="selection.clear()"
+          @move="bulkMove"
+          @priority="bulkPriority"
+          @assign="bulkAssign"
+          @label="bulkLabel"
+          @complete="bulkComplete"
+          @delete="bulkDelete"
+        />
       </div>
 
       <UiMenu v-model:open="ctxOpen" :items="ctxItems" :virtual-rect="ctxPos" :width="230" />

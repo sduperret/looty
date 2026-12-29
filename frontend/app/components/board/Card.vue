@@ -12,6 +12,7 @@ const props = defineProps<{
   children: Children
   parent?: Task
   focused?: boolean
+  selected?: boolean
   canWrite?: boolean
   /** Valider / terminer (rôle « valider », possible sans droit de modification). */
   canValidate?: boolean
@@ -19,7 +20,7 @@ const props = defineProps<{
   showRepo?: boolean
 }>()
 const emit = defineEmits<{
-  (e: 'open', t: Task): void
+  (e: 'open', t: Task, ev?: MouseEvent): void
   (e: 'toggle', t: Task, ev: MouseEvent): void
   (e: 'menu', t: Task, ev: MouseEvent): void
 }>()
@@ -65,12 +66,12 @@ const validationText = computed(() => {
 <template>
   <article
     class="card"
-    :class="{ focused, done: task.is_completed }"
+    :class="{ focused, selected, done: task.is_completed }"
     :data-task-id="task.id"
     :data-status="status"
     :data-overdue="due?.tone === 'overdue' ? '' : undefined"
     tabindex="-1"
-    @click="emit('open', task)"
+    @click="emit('open', task, $event)"
     @contextmenu.prevent="emit('menu', task, $event)"
   >
     <span v-if="task.labels.length" class="card-tag" aria-hidden="true" :style="{ '--tag-c': task.labels[0]!.color }">{{ task.labels[0]!.name }}</span>
@@ -135,6 +136,7 @@ const validationText = computed(() => {
 }
 .card:hover { background: var(--bg-card-hover); box-shadow: var(--shadow-card), 0 0 0 1px var(--border-strong); }
 .card.focused { box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-card); }
+.card.selected { box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-card); background: var(--accent-soft); }
 .card.done .card-title { color: var(--text-3); }
 .card-parent {
   display: flex; align-items: center; gap: 4px; max-width: 100%; margin: -2px 0 5px; color: var(--text-2); font-size: var(--fs-xs); text-align: left;
