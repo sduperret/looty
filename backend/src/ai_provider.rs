@@ -309,7 +309,11 @@ fn anthropic_messages(req: &ChatRequest<'_>) -> Vec<Value> {
                 let block = json!({ "type": "tool_result", "tool_use_id": call_id, "content": content });
                 // Les résultats d'un même tour vont dans un seul message utilisateur.
                 match v.last_mut() {
-                    Some(last) if last["role"] == "user" && last["content"].is_array() => last["content"].as_array_mut().unwrap().push(block),
+                    Some(last) if last["role"] == "user" && last["content"].is_array() => {
+                        if let Some(arr) = last["content"].as_array_mut() {
+                            arr.push(block);
+                        }
+                    }
                     _ => v.push(json!({ "role": "user", "content": [block] })),
                 }
             }
@@ -398,7 +402,11 @@ fn gemini_contents(req: &ChatRequest<'_>) -> Vec<Value> {
             Msg::ToolResult { name, content, .. } => {
                 let part = json!({ "functionResponse": { "name": name, "response": { "result": content } } });
                 match v.last_mut() {
-                    Some(last) if last["role"] == "user" && last["parts"][0]["functionResponse"].is_object() => last["parts"].as_array_mut().unwrap().push(part),
+                    Some(last) if last["role"] == "user" && last["parts"][0]["functionResponse"].is_object() => {
+                        if let Some(arr) = last["parts"].as_array_mut() {
+                            arr.push(part);
+                        }
+                    }
                     _ => v.push(json!({ "role": "user", "parts": [part] })),
                 }
             }
