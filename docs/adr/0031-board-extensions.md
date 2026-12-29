@@ -14,6 +14,13 @@ Decision: **a module that not every board needs is an extension, off until someo
 - An extension the instance has not set up is shown greyed, with the reason. It can still be turned off.
 - Turning one off deletes no task.
 
+## In the board settings
+
+- **A short list, then one page per extension**, in the same window. The settings of every active module used to unfold one under the other, and each new module made the tab longer. Creating a webhook, its address and its messages are steps of its page, not windows on top.
+- **The list says how each one is doing**: what is linked, the last activity, and what fails now. For webhooks, "now" means that the last message of one of them, in the past 24 hours, was refused: a single refusal followed by messages that pass is not a problem to report.
+- **Turning one off asks first** when something outside depends on it: linked repositories, the email address, existing webhooks.
+- **A card says that its task came from an email or a webhook**, including after the extension is turned off, because that is the history of the task. The *Origin* filter only offers the active extensions.
+
 ## GitHub
 
 A linked repository always means an active extension: linking one turns it on, and turning it off unlinks them all, in the same transaction. Linked but paused would let the board and GitHub drift apart without anyone seeing it. The board row is locked first, so that a repository cannot be linked in between.

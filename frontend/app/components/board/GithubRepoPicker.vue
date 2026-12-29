@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, LockKeyhole, TriangleAlert } from 'lucide-vue-next'
+import { LockKeyhole, TriangleAlert } from 'lucide-vue-next'
 import { useQuery } from '@tanstack/vue-query'
 import { useDebounce } from '@vueuse/core'
 import { api, errorMessage } from '~/composables/api'
@@ -36,7 +36,7 @@ const count = useQuery({
   <div class="field">
     <label class="field-label">{{ t('github.repo') }}</label>
     <UiCombobox v-model="repo" :items="items" :width="360" :placeholder="t('common.search')">
-      <button type="button" class="select" :aria-label="t('github.repo')"><span class="truncate" :class="{ faint: !repo }">{{ repo || (repos.isLoading.value ? t('common.loading') : t('github.chooseRepo')) }}</span><ChevronDown :size="14" class="select-ic" /></button>
+      <UiSelectButton block :aria-label="t('github.repo')" :empty="!repo">{{ repo || (repos.isLoading.value ? t('common.loading') : t('github.chooseRepo')) }}</UiSelectButton>
     </UiCombobox>
     <p v-if="repos.error.value" class="field-hint bad">{{ errorMessage(repos.error.value) }}</p>
     <p class="field-hint">{{ t('github.repoMissing') }} <a :href="installLink(props.installUrl, props.reopen)" class="link">{{ t('github.install') }}</a></p>
@@ -51,15 +51,8 @@ const count = useQuery({
 </template>
 
 <style scoped>
-.select {
-  display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px; border-radius: var(--r-sm);
-  border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text); text-align: left;
-}
-.select .truncate { flex: 1; }
-.select-ic { color: var(--text-2); flex: none; }
-.select:focus-visible { outline: none; border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--accent-soft); }
 .link { color: var(--text); font-weight: 500; text-decoration: underline; }
-.bad { color: var(--red); }
+.bad { color: color-mix(in srgb, var(--red) 60%, var(--text)); }
 .warn { display: flex; align-items: flex-start; gap: 6px; color: var(--text); }
 .warn svg { flex: none; margin-top: 3px; }
 </style>

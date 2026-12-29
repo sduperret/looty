@@ -173,6 +173,24 @@ async fn a_signed_message_from_a_member_becomes_a_task(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn the_board_says_which_tasks_came_by_mail(pool: PgPool) {
+    let b = Bench::new(&pool).await;
+    let state = async || crate::extensions::status_of(&pool, b.board, crate::extensions::EMAIL, true).await.unwrap();
+    assert_eq!(state().await, (None, None, None));
+    let mailed = b.created(&b.signed(&mail("ana@asso.fr", "looty+site@example.com", "1"))).await;
+    assert!(state().await.1.is_some(), "la dernière activité est connue");
+    let typed: Uuid = sqlx::query_scalar("INSERT INTO tasks (column_id, title, position) SELECT column_id, 'À la main', 9 FROM tasks WHERE id = $1 RETURNING id").bind(mailed).fetch_one(&pool).await.unwrap();
+
+    let axum::Json(board) = crate::board::get_board(axum::extract::State(pool.clone()), b.ana, axum::extract::Path(b.board)).await.unwrap();
+    let board = serde_json::to_value(board).unwrap();
+    let origin = |id: Uuid| board["columns"].as_array().unwrap().iter().flat_map(|c| c["tasks"].as_array().unwrap()).find(|t| t["id"] == json!(id)).unwrap().get("from_mail").cloned();
+    assert_eq!((origin(mailed), origin(typed)), (Some(json!(true)), None));
+    // La tâche seule, envoyée en temps réel, dit la même chose que le tableau.
+    assert!(crate::board::load_task_enriched(&pool, mailed).await.unwrap().from_mail);
+    assert!(!crate::board::load_task_enriched(&pool, typed).await.unwrap().from_mail);
+}
+
+#[sqlx::test]
 async fn attachments_follow_the_task(pool: PgPool) {
     let b = Bench::new(&pool).await;
     let raw = "From: ana@asso.fr\r\nTo: looty+site@example.com\r\nSubject: Devis\r\nMessage-ID: <pj@asso.fr>\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nCi-joint\r\n--b\r\nContent-Type: text/plain; name=devis.txt\r\nContent-Disposition: attachment; filename=devis.txt\r\n\r\ncontenu\r\n--b\r\nContent-Type: text/plain; name=vide.txt\r\nContent-Disposition: attachment; filename=vide.txt\r\n\r\n\r\n--b--\r\n";

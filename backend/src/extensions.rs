@@ -5,6 +5,7 @@ use axum::{
     routing::{get, put},
     Json, Router,
 };
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgPool;
@@ -39,9 +40,19 @@ struct Extension {
     /// Pourquoi on ne peut pas l'activer.
     #[serde(skip_serializing_if = "Option::is_none")]
     blocked: Option<&'static str>,
+    /// Nombre d'éléments configurés (dépôts GitHub reliés, webhooks entrants).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    count: Option<i64>,
+    /// Dernière activité connue (synchro GitHub, mail créé, webhook reçu).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_activity_at: Option<DateTime<Utc>>,
+    /// Ce qui ne marche pas en ce moment : synchro GitHub en échec, ou webhook dont le dernier message (24 h) a été refusé.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 
 struct Ctx {
+    board: Uuid,
     ws: Uuid,
     name: String,
     personal: bool,
@@ -52,7 +63,39 @@ async fn board_ctx(pool: &PgPool, user: &AuthUser, board: Uuid) -> ApiResult<Ctx
     let ws = board_workspace_for(pool, user, board).await?;
     require_perm(pool, user, ws, |p| p.boards >= level::MANAGE).await?;
     let (name, personal, active) = sqlx::query_as("SELECT name, private_to IS NOT NULL, extensions FROM boards WHERE id = $1").bind(board).fetch_one(pool).await?;
-    Ok(Ctx { ws, name, personal, active })
+    Ok(Ctx { board, ws, name, personal, active })
+}
+
+pub(crate) async fn status_of(pool: &PgPool, board: Uuid, key: &str, active: bool) -> ApiResult<(Option<i64>, Option<DateTime<Utc>>, Option<String>)> {
+    match key {
+        GITHUB if active => {
+            let (count, last): (i64, Option<DateTime<Utc>>) = sqlx::query_as("SELECT count(*), MAX(last_sync_at) FROM github_boards WHERE board_id = $1").bind(board).fetch_one(pool).await?;
+            let err: Option<String> = sqlx::query_scalar("SELECT last_error FROM github_boards WHERE board_id = $1 AND last_error IS NOT NULL LIMIT 1").bind(board).fetch_optional(pool).await?;
+            Ok((Some(count), last, err))
+        }
+        EMAIL if active => {
+            let last: Option<DateTime<Utc>> = sqlx::query_scalar("SELECT MAX(created_at) FROM mail_intake_messages WHERE board_id = $1 AND status = 'created'").bind(board).fetch_one(pool).await?;
+            Ok((None, last, None))
+        }
+        WEBHOOK => {
+            let (count, last): (i64, Option<DateTime<Utc>>) = sqlx::query_as("SELECT count(*), MAX(last_received_at) FROM board_hooks WHERE board_id = $1").bind(board).fetch_one(pool).await?;
+            let err: Option<String> = if active {
+                sqlx::query_scalar(
+                    "SELECT m.reason FROM board_hooks h
+                     CROSS JOIN LATERAL (SELECT id, status, reason, received_at FROM board_hook_messages WHERE hook_id = h.id ORDER BY id DESC LIMIT 1) m
+                     WHERE h.board_id = $1 AND m.status = 'refused' AND m.reason IS NOT NULL AND m.received_at > NOW() - interval '24 hours'
+                     ORDER BY m.id DESC LIMIT 1",
+                )
+                .bind(board)
+                .fetch_optional(pool)
+                .await?
+            } else {
+                None
+            };
+            Ok(((active || count > 0).then_some(count), active.then_some(last).flatten(), err))
+        }
+        _ => Ok((None, None, None)),
+    }
 }
 
 async fn describe(pool: &PgPool, user: &AuthUser, ctx: &Ctx) -> ApiResult<Vec<Extension>> {
@@ -70,7 +113,8 @@ async fn describe(pool: &PgPool, user: &AuthUser, ctx: &Ctx) -> ApiResult<Vec<Ex
             WEBHOOK => None,
             _ => (!crate::mail_intake::config(pool).await?.is_some_and(|c| c.active())).then_some("not_configured"),
         };
-        out.push(Extension { key, active, blocked });
+        let (count, last_activity_at, error) = status_of(pool, ctx.board, key, active).await?;
+        out.push(Extension { key, active, blocked, count, last_activity_at, error });
     }
     Ok(out)
 }

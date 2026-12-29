@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CalendarDays, ChevronRight, CircleDot, CornerLeftUp, ListTree, Check, X, Users, Repeat, LockKeyhole, Hourglass } from 'lucide-vue-next'
+import { CalendarDays, ChevronRight, CircleDot, CornerLeftUp, ListTree, Check, X, Users, Repeat, LockKeyhole, Hourglass, Mail, Webhook } from 'lucide-vue-next'
 import type { Task, TaskRef } from '~/types'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { useAuth } from '~/composables/useAuth'
@@ -102,8 +102,10 @@ const validationText = computed(() => {
         />
       </span>
     </div>
-    <div v-if="blockers?.length || task.priority || task.labels.length || due || rel || subtasks.length || validationText || personalMark || task.github" class="card-meta">
+    <div v-if="blockers?.length || task.priority || task.labels.length || due || rel || subtasks.length || validationText || personalMark || task.github || task.webhook || task.from_mail" class="card-meta">
       <span v-if="task.github" class="chip" :title="`${task.github.repo}#${task.github.number}`"><CircleDot :size="12" aria-hidden="true" />{{ showRepo ? task.github.repo.split('/').pop() : '' }}#{{ task.github.number }}</span>
+      <span v-if="task.webhook && !task.github" class="chip origin" data-origin="webhook" :title="$t('boardHooks.from', { name: task.webhook })"><Webhook :size="12" aria-hidden="true" />{{ task.webhook }}</span>
+      <span v-if="task.from_mail && !task.github && !task.webhook" class="chip origin" data-origin="mail" :title="$t('filters.originValues.mail')"><Mail :size="12" aria-hidden="true" />{{ $t('filters.originValues.mail') }}</span>
       <span v-if="blockers?.length" class="chip blocked" :title="$t('taskLinks.waitsFor', { titles: blockers.map((b) => b.title).join(', ') })"><Hourglass :size="12" aria-hidden="true" />{{ $t('taskLinks.blocked') }}</span>
       <span v-if="personalMark" class="chip icon-only" :title="$t('personalItem.title')"><LockKeyhole :size="12" /></span>
       <span v-if="task.priority" class="chip icon-only" :title="$t(`priority.${task.priority}`)"><TaskPriorityIcon :priority="task.priority" :size="13" /></span>

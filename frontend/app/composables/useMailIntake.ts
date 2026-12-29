@@ -22,9 +22,10 @@ export const useMyIntake = () => useQuery({ queryKey: intakeKeys.me, queryFn: ()
 
 export const usePendingMails = () => useQuery({ queryKey: intakeKeys.pending, queryFn: () => api<PendingMail[]>('/api/mail/intake/pending', { silent: true }), retry: false })
 
-export const useBoardMail = (board: Ref<string>) => useQuery({
+export const useBoardMail = (board: Ref<string>, enabled?: Ref<boolean>) => useQuery({
   queryKey: computed(() => intakeKeys.board(board.value)),
   queryFn: () => api<BoardMail>(`/api/boards/${board.value}/mail`, { silent: true }),
+  enabled,
   staleTime: 5 * 60_000,
   retry: false,
 })

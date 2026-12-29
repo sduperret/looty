@@ -61,7 +61,14 @@ export interface BoardAutomation {
 }
 
 /** Module d'un tableau ; `blocked` : pourquoi il ne peut pas être activé. */
-export interface BoardExtension { key: 'github' | 'email' | 'webhook'; active: boolean; blocked?: 'not_configured' | 'admins_only' }
+export interface BoardExtension {
+  key: 'github' | 'email' | 'webhook'
+  active: boolean
+  blocked?: 'not_configured' | 'admins_only'
+  count?: number
+  last_activity_at?: string | null
+  error?: string | null
+}
 
 export interface BoardSummary {
   id: string
@@ -144,6 +151,8 @@ export interface Task {
   github?: { number: number; url: string; repo: string; state_by: string | null; parent?: string | null }
   /** Nom du webhook entrant qui a créé la tâche. */
   webhook?: string
+  /** Tâche créée depuis un mail. */
+  from_mail?: boolean
   created_at?: string
   updated_at?: string
 }

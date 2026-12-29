@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, ExternalLink, Plus, RefreshCw, TriangleAlert, Unplug } from 'lucide-vue-next'
+import { ExternalLink, Plus, RefreshCw, TriangleAlert, Unplug } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board, BoardGithub } from '~/types'
 import { api, errorMessage } from '~/composables/api'
@@ -11,7 +11,7 @@ import { useI18n } from '~/composables/useI18n'
 import { confirmDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
 
-const props = defineProps<{ board: Board }>()
+const props = defineProps<{ board: Board; firstStep?: boolean }>()
 interface Status { available: boolean; install_url: string | null; account: GithubAccount | null; links: BoardGithub[] }
 const { t, relativeTime } = useI18n()
 const { wsId } = useWorkspace()
@@ -65,6 +65,7 @@ async function connect() {
 
 <template>
   <div class="gh">
+    <p v-if="firstStep && !linked.length" class="first-step">{{ t('extensions.firstStep.github') }}</p>
     <p v-if="isError" class="text">{{ t('errors.generic') }}</p>
     <UiSpinner v-else-if="!data" />
 
@@ -83,7 +84,7 @@ async function connect() {
       <div class="field">
         <label class="field-label">{{ t('github.newTasks') }}</label>
         <UiCombobox :model-value="newTasks?.repo_id ?? null" :items="newTasksItems" :width="380" @update:model-value="setNewTasks($event as number | null)">
-          <button type="button" class="select" :disabled="busy" :aria-label="t('github.newTasks')"><span class="truncate">{{ newTasks ? t('github.newTasksIn', { repo: newTasks.repo }) : t('github.newTasksNone') }}</span><ChevronDown :size="14" class="select-ic" /></button>
+          <UiSelectButton block :disabled="busy" :aria-label="t('github.newTasks')">{{ newTasks ? t('github.newTasksIn', { repo: newTasks.repo }) : t('github.newTasksNone') }}</UiSelectButton>
         </UiCombobox>
         <p class="text after">{{ t('github.newTasksHint') }}</p>
       </div>
@@ -111,13 +112,13 @@ async function connect() {
         <div class="field">
           <label class="field-label">{{ t('github.openColumn') }}</label>
           <UiCombobox v-model="form.open" :items="columnItems" :width="230">
-            <button class="select" :aria-label="t('github.openColumn')"><span class="truncate">{{ columnName(form.open) }}</span><ChevronDown :size="14" class="select-ic" /></button>
+            <UiSelectButton block :aria-label="t('github.openColumn')">{{ columnName(form.open) }}</UiSelectButton>
           </UiCombobox>
         </div>
         <div v-if="!fixedDone" class="field">
           <label class="field-label">{{ t('github.doneColumn') }}</label>
           <UiCombobox v-model="form.done" :items="columnItems" :width="230">
-            <button class="select" :aria-label="t('github.doneColumn')"><span class="truncate" :class="{ faint: !form.done }">{{ columnName(form.done) }}</span><ChevronDown :size="14" class="select-ic" /></button>
+            <UiSelectButton block :aria-label="t('github.doneColumn')" :empty="!form.done">{{ columnName(form.done) }}</UiSelectButton>
           </UiCombobox>
         </div>
       </div>
@@ -131,7 +132,8 @@ async function connect() {
 </template>
 
 <style scoped>
-.gh { margin-top: 16px; display: flex; flex-direction: column; gap: 16px; }
+.gh { display: flex; flex-direction: column; gap: 16px; }
+.first-step { margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--text); font-size: var(--fs-sm); line-height: 1.45; }
 .text { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); line-height: 1.5; }
 .after { margin-top: 8px; }
 .repos { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-card); }
@@ -140,15 +142,8 @@ async function connect() {
 .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .repo { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; font-weight: 600; color: var(--text); }
 .repo:hover { text-decoration: underline; }
-.bad { color: var(--red); }
+.bad { color: color-mix(in srgb, var(--red) 60%, var(--text)); }
 .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.select {
-  display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px; border-radius: var(--r-sm);
-  border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text); text-align: left;
-}
-.select .truncate { flex: 1; }
-.select-ic { color: var(--text-2); flex: none; }
-.select:focus-visible { outline: none; border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--accent-soft); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 639px) { .cols { grid-template-columns: 1fr; } }
 </style>

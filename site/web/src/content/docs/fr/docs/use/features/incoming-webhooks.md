@@ -12,12 +12,12 @@ Pour l’autre sens, de Looty vers vos outils, voir [API, jetons d’accès et w
 
 Il faut le droit de gérer les tableaux.
 
-1. Dans *Paramètres du tableau > Extensions*, activez **Webhook entrant**.
-2. Choisissez **Nouveau webhook**, donnez-lui le nom de l’outil et choisissez la colonne d’arrivée des tâches.
-3. Copiez l’adresse. Elle n’est affichée qu’une fois.
-4. Pour voir où arrivent les tâches, ouvrez **Messages reçus** et choisissez **Envoyer un essai**. L’essai part de Looty : il ne prouve pas que votre outil peut joindre l’adresse.
+1. Dans *Paramètres du tableau > Extensions*, activez **Webhook entrant**. Sa page s’ouvre.
+2. Choisissez **Nouveau webhook**, puis l’outil : **Uptime Kuma**, ou **Autre** pour tout le reste. Donnez un nom au webhook et choisissez la colonne d’arrivée des tâches.
+3. Copiez l’adresse. Elle n’est affichée qu’une fois. Dessous se trouve ce qu’il faut coller dans l’outil : le modèle pour Uptime Kuma, ou une commande pour essayer.
+4. Pour voir où arrivent les tâches, choisissez **Envoyer un essai**, à cet endroit ou plus tard dans **Messages reçus**. L’essai part de Looty : il ne prouve pas que votre outil peut joindre l’adresse.
 
-Qui connaît l’adresse peut créer des tâches dans ce tableau, mais ne peut rien lire. Le webhook n’agit que sur les tâches qu’il a créées, tant qu’elles restent dans le tableau. Si l’adresse fuite, choisissez **Nouvelle adresse** : l’ancienne cesse de fonctionner tout de suite.
+Qui connaît l’adresse peut créer des tâches dans ce tableau, mais ne peut rien lire. Le webhook n’agit que sur les tâches qu’il a créées, tant qu’elles restent dans le tableau. Si l’adresse fuite, choisissez **Nouvelle adresse** dans le menu **⋯** du webhook : l’ancienne cesse de fonctionner tout de suite.
 
 ## Envoyer un message
 
@@ -67,4 +67,5 @@ Dans n8n, utilisez un nœud **HTTP Request** : méthode `POST`, adresse du webho
 ## Si rien n’arrive
 
 - **Messages reçus** est vide, ou ne montre que vos essais : le message n’a pas atteint Looty. Vérifiez l’adresse, que l’extension est active, et qu’aucun proxy ne demande de connexion sur `/api/hooks/`. La personne qui héberge Looty peut lire [Adresses appelées par d’autres services](/fr/docs/host/install/#adresses-appelées-par-dautres-services).
+- La liste des extensions affiche un avertissement tant que le dernier message d’un webhook a été refusé, pendant 24 heures au plus.
 - Le message est **Refusé** ou **Ignoré** : la liste donne la raison. Une tâche devenue une issue GitHub n’est plus modifiée par le webhook.

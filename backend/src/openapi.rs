@@ -30,7 +30,7 @@ const OPS: &[Op] = &[
     op("get", "/api/workspaces/{workspace_id}/boards", "Boards", "List boards", None),
     op("post", "/api/workspaces/{workspace_id}/boards", "Boards", "Create a board, optionally from a template", Some("BoardCreate")),
     op("get", "/api/boards/{board_id}", "Boards", "Get a board with its columns, labels and tasks", None),
-    op("get", "/api/boards/{board_id}/extensions", "Boards", "Modules of the board: active or not, and why one cannot be turned on", None),
+    op("get", "/api/boards/{board_id}/extensions", "Boards", "Modules of the board: active or not, why one cannot be turned on, how many repositories or webhooks it has, its last activity and what fails now", None),
     op("put", "/api/boards/{board_id}/extensions/{key}", "Boards", "Turn a module on or off (key: github, email or webhook; body: {\"active\": true}). Turning GitHub off unlinks its repositories", None),
     op("post", "/api/boards/{board_id}/columns", "Boards", "Create a column", Some("ColumnCreate")),
     op("post", "/api/boards/columns/{column_id}/tasks", "Tasks", "Create a task in a column", Some("TaskCreate")),

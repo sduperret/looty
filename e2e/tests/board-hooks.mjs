@@ -1,5 +1,6 @@
-// Webhooks entrants : création dans les paramètres du tableau, adresse montrée une seule fois, message reçu qui crée
-// la tâche à l'écran puis la termine, journal, origine dans le panneau, extension coupée, adresse MCP donnée par le serveur.
+// Webhooks entrants : création dans la page de l'extension (sans fenêtres empilées), adresse montrée une seule fois,
+// message reçu qui crée la tâche à l'écran puis la termine, journal, origine dans le panneau, extension coupée,
+// adresse MCP donnée par le serveur.
 import { B, WS, OUT, ok, failed, launch, login, api as call } from '../lib/index.mjs'
 const { browser, page: p, errors } = await launch()
 p.setDefaultTimeout(8000)
@@ -13,7 +14,7 @@ const openTab = async () => {
   if (await edit.count()) await edit.click()
   await p.locator('header button:has(svg.lucide-ellipsis)').first().click()
   await p.getByText(/^(Paramètres du tableau|Board settings)$/).click()
-  await p.getByRole('dialog').getByText('Extensions', { exact: true }).click()
+  await p.getByRole('dialog').getByRole('tab', { name: /^Extensions/ }).click()
 }
 const ext = p.locator('[data-extension="webhook"]')
 
@@ -24,8 +25,18 @@ await p.locator('#bh-name').fill('Uptime Kuma')
 await p.getByRole('button', { name: /^(Enregistrer|Save)$/ }).click()
 const address = (await p.locator('[data-hook-address]').innerText()).trim()
 ok('adresse secrète affichée', /\/api\/hooks\/board\/[\w-]{43}$/.test(address), address.replace(/[\w-]{43}$/, '…'))
+ok('une seule fenêtre ouverte', (await p.locator('.dialog-wrap').count()) === 1)
 ok('le focus est dans la fenêtre de l’adresse', await p.evaluate(() => !!document.activeElement?.closest('[role=dialog]')?.querySelector('[data-hook-address]')))
 await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+// Tant que l'adresse n'est pas copiée, la quitter demande confirmation.
+const unsaved = p.getByRole('dialog').filter({ hasText: /Quitter sans copier|Leave without copying/ })
+for (const [how, leave] of [['retour', () => p.getByRole('button', { name: /^Extensions$/ }).click()], ['onglet', () => p.getByRole('tab', { name: /^(Général|General)$/ }).click()], ['Échap', () => p.keyboard.press('Escape')]]) {
+  await leave()
+  await unsaved.waitFor()
+  await unsaved.getByRole('button', { name: /Annuler|Cancel/ }).click()
+  await unsaved.waitFor({ state: 'detached' })
+  ok(`adresse gardée (${how})`, (await p.locator('[data-hook-address]').innerText()).trim() === address)
+}
 await p.getByRole('button', { name: /Copier le modèle|Copy the template/ }).click()
 ok('le modèle Uptime Kuma se copie', /"done": \{% if heartbeatJSON.status == 1 %\}/.test(await p.evaluate(() => navigator.clipboard.readText())))
 await shot('address')
@@ -51,6 +62,7 @@ const [, made] = await send({ title: 'Site en panne', description: '<img src=x o
 ok('tâche créée', made.status === 'created', JSON.stringify(made))
 await p.getByText('Site en panne', { exact: true }).first().waitFor()
 ok('elle apparaît sans recharger', true)
+ok('pastille webhook sur la carte', (await p.locator('[data-origin="webhook"]').filter({ hasText: 'Uptime Kuma' }).count()) === 1)
 await p.getByText('Site en panne', { exact: true }).first().click()
 await p.getByText(/webhook «\s?Uptime Kuma\s?»|webhook “Uptime Kuma”/).waitFor()
 ok('le panneau dit d’où elle vient', true)
@@ -64,6 +76,10 @@ ok('le même modèle termine la tâche', (await send({ title: 'Site en panne', k
 ok('erreur expliquée', JSON.stringify(await send({})) === '[400,{"error":"title_required"}]')
 
 await openTab()
+await ext.getByText(/Dernier message refusé|Last message refused/).waitFor()
+ok('le dernier message refusé se voit dans la liste', true)
+await ext.getByRole('button', { name: /Configurer|Configure/ }).click()
+ok('le focus reste dans la fenêtre', await p.evaluate(() => !!document.activeElement?.closest('[role=dialog]')))
 await ext.getByRole('button', { name: /Messages reçus|Messages received/ }).click()
 const log = p.getByRole('dialog').filter({ hasText: /Les 20 derniers|The last 20/ })
 await log.getByText(/Il manque le titre|The title is missing/).waitFor()
@@ -76,6 +92,7 @@ await p.locator('[data-extension]').first().waitFor({ state: 'detached' })
 ok('le lien du journal montre la tâche, sans fenêtre devant', (await p.locator('.dialog-wrap').count()) === 0)
 await openTab()
 await ext.getByRole('switch').click()
+await p.getByRole('dialog').filter({ hasText: /Désactiver les webhooks entrants \?|Turn off incoming webhooks\?/ }).getByRole('button', { name: /^\s*Désactiver|Turn off/ }).click()
 await p.waitForTimeout(400)
 ok('extension coupée : adresse inconnue', (await send({ title: 'x' }))[0] === 404)
 

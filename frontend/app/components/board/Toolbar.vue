@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Search, ListFilter, SlidersHorizontal, X, Check, UserRound, Tag, Signal, CalendarDays, ArrowUpDown, Ban, Hourglass } from 'lucide-vue-next'
-import type { Board } from '~/types'
-import type { DueFilter, BoardFilters } from '~/composables/useBoardFilters'
+import { Search, ListFilter, SlidersHorizontal, X, Check, UserRound, Tag, Signal, CalendarDays, ArrowUpDown, Ban, Hourglass, Github, Mail, Plug, Webhook } from 'lucide-vue-next'
+import type { Board, BoardExtension } from '~/types'
+import type { DueFilter, OriginFilter, BoardFilters } from '~/composables/useBoardFilters'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { useI18n } from '~/composables/useI18n'
 import { PRIORITIES } from '~/composables/useBoard'
@@ -15,7 +15,7 @@ const f = props.filters as BoardFilters
 const filterOpen = ref(false)
 const displayOpen = ref(false)
 const sortOpen = ref(false)
-const tab = ref<'assignee' | 'label' | 'priority' | 'due' | 'blocked' | 'wontdo'>('assignee')
+const tab = ref<'assignee' | 'label' | 'priority' | 'due' | 'origin' | 'blocked' | 'wontdo'>('assignee')
 const search = ref<{ focus: () => void } | null>(null)
 const searchOpen = ref(!!f.q.value)
 
@@ -28,10 +28,18 @@ const tabs = computed(() => [
   { key: 'label' as const, label: t('task.labels'), icon: Tag, count: f.labels.value.length },
   { key: 'priority' as const, label: t('task.priority'), icon: Signal, count: f.priorities.value.length },
   { key: 'due' as const, label: t('task.dueDate'), icon: CalendarDays, count: f.due.value.length },
+  ...(originOptions.value.length ? [{ key: 'origin' as const, label: t('filters.origin'), icon: Plug, count: f.origins.value.length }] : []),
   { key: 'blocked' as const, label: t('taskLinks.blockedFilter'), icon: Hourglass, count: f.blocked.value ? 1 : 0 },
   { key: 'wontdo' as const, label: t('task.wontDo'), icon: Ban, count: f.wontDo.value ? 1 : 0 },
 ])
 const dueOptions: DueFilter[] = ['overdue', 'today', 'week', 'none']
+const ORIGINS: { value: OriginFilter; icon: typeof Github; extension: BoardExtension['key'] }[] = [
+  { value: 'github', icon: Github, extension: 'github' },
+  { value: 'mail', icon: Mail, extension: 'email' },
+  { value: 'webhook', icon: Webhook, extension: 'webhook' },
+]
+/** Seulement les extensions actives (ADR 0031), et ce que l'adresse de la page filtre déjà. */
+const originOptions = computed(() => ORIGINS.filter((o) => props.board.extensions?.includes(o.extension) || f.origins.value.includes(o.value)))
 
 const chips = computed<{ key: string; label: string; color?: string; remove: () => void }[]>(() => [
   ...f.assignees.value.map((a) => ({ key: `a${a}`, label: a === 'none' ? t('filters.unassigned') : member(a)?.name ?? '?', remove: () => toggle(f.assignees, a) })),
@@ -40,6 +48,7 @@ const chips = computed<{ key: string; label: string; color?: string; remove: () 
   ...(f.wontDo.value ? [{ key: 'wont', label: t('task.wontDoState'), remove: () => (f.wontDo.value = false) }] : []),
   ...(f.blocked.value ? [{ key: 'blocked', label: t('taskLinks.blockedFilter'), remove: () => (f.blocked.value = false) }] : []),
   ...f.due.value.map((d) => ({ key: `d${d}`, label: t(`filters.due.${d}`), remove: () => toggle(f.due as any, d) })),
+  ...f.origins.value.map((o) => ({ key: `o${o}`, label: t(`filters.originValues.${o}`), remove: () => toggle(f.origins as any, o) })),
 ])
 
 // Libellés du sens selon le type de valeur triée.
@@ -99,6 +108,12 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
                 {{ t('taskLinks.blockedFilter') }}
               </button>
               <p class="faint fm-empty">{{ t('taskLinks.blockedFilterHint') }}</p>
+            </template>
+            <template v-else-if="tab === 'origin'">
+              <button v-for="o in originOptions" :key="o.value" class="fm-opt" :data-filter-origin="o.value" @click="toggle(f.origins as any, o.value)">
+                <span class="fm-check" :class="{ on: f.origins.value.includes(o.value) }"><Check :size="11" :stroke-width="3" /></span>
+                <component :is="o.icon" :size="14" /> {{ t(`filters.originValues.${o.value}`) }}
+              </button>
             </template>
             <template v-else-if="tab === 'wontdo'">
               <button class="fm-opt" data-filter="wontdo" @click="f.wontDo.value = !f.wontDo.value">

@@ -385,6 +385,10 @@ _Avoid_: gabarit, template (en français)
 Module fourni par Looty qu'on active sur un tableau dans ses paramètres : GitHub, Tâches par mail ou Webhook entrant. Inactive, elle n'affiche rien et ne fait rien ; la désactiver ne supprime aucune tâche, mais celle de GitHub délie les dépôts. À ne pas confondre avec une fonction toujours présente, comme les *dépendances*.
 _Avoid_: power-up, plugin, module complémentaire, greffon
 
+**Origine**:
+Ce qui a créé une tâche quand ce n'est pas une personne dans Looty : une issue GitHub, un mail ou un *webhook entrant*. La carte l'affiche, et un filtre la retrouve tant que l'*extension* correspondante est active.
+_Avoid_: source, provenance
+
 **Adresse de l'instance**:
 Adresse d'une boîte mail réservée à Looty et configurée par l'administrateur de l'instance : un *membre* y écrit pour créer une tâche. Un tableau dont l'*extension* « Tâches par mail » est active en a une variante (`looty+site@example.com`). Elle n'est pas secrète : le droit vient de l'expéditeur.
 _Avoid_: adresse secrète, boîte du tableau
