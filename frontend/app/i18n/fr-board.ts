@@ -3,7 +3,7 @@ export default {
   board: {
     dueRel: { today: 'Auj.', late: 'Retard', done: 'Fait', cancelled: 'Annulé', in: 'J-{n}' },
     addColumn: 'Ajouter une colonne', addTask: 'Ajouter une tâche', columnName: 'Nom de la colonne', display: 'Affichage',
-    automations: 'Automatisations', settings: 'Paramètres du tableau', exportCsv: 'Exporter en CSV', doneColumn: 'Colonne « Terminé »',
+    automations: 'Automatisations', general: 'Général', settings: 'Paramètres du tableau', exportCsv: 'Exporter en CSV', doneColumn: 'Colonne « Terminé »',
     doneColumnHint: 'Les tâches terminées y sont déplacées automatiquement, et retournent à leur colonne si on les rouvre.',
     noDoneColumn: 'Aucune', autoValidate: 'Valider en déplaçant', autoValidateHint: 'Déposer une tâche dans la colonne « Terminé » la marque comme terminée.',
     applySubtasks: 'Appliquer aux sous-tâches', applySubtasksHint: 'Les sous-tâches terminées suivent aussi la règle de déplacement.',
@@ -57,11 +57,15 @@ export default {
   },
   extensions: {
     title: 'Extensions', intro: 'Activez seulement ce dont ce tableau a besoin. Une extension inactive n’affiche rien, et la désactiver ne supprime aucune tâche.',
+    activeGroup: 'Actives', availableGroup: 'Disponibles', back: 'Extensions', configure: 'Configurer',
     github: { name: 'GitHub', hint: 'Les issues d’un dépôt deviennent des tâches, et restent à jour des deux côtés.' },
     email: { name: 'Tâches par mail', hint: 'Un mail envoyé à l’adresse du tableau devient une tâche.' },
     webhook: { name: 'Webhook entrant', hint: 'Un autre outil (supervision, automatisation…) crée et termine des tâches ici.' },
     not_configured: 'Pas encore configurée sur cette instance.', admins_only: 'Réservée aux administrateurs de l’espace.',
-    setUp: 'Configurer', turnOff: 'Désactiver', githubOffTitle: 'Désactiver GitHub ?', githubOffMessage: 'Le tableau sera délié de : {repos}. Les tâches restent et redeviennent des tâches ordinaires. Relier à nouveau un dépôt importera une seconde fois ses issues ouvertes.',
+    setUp: 'Configurer', turnOff: 'Désactiver',
+    githubOffTitle: 'Désactiver GitHub ?', githubOffMessage: 'Le tableau sera délié de : {repos}. Les tâches restent et redeviennent des tâches ordinaires. Relier à nouveau un dépôt importera une seconde fois ses issues ouvertes.',
+    emailOffTitle: 'Désactiver les tâches par mail ?', emailOffMessage: 'L’adresse du tableau sera mise en pause : les prochains mails iront vers le tableau par défaut de l’expéditeur. L’adresse est conservée si vous réactivez l’extension.',
+    webhookOffTitle: 'Désactiver les webhooks entrants ?', webhookOffMessage: 'Les webhooks de ce tableau cesseront d’accepter des messages. Leurs adresses secrètes et les tâches créées sont conservées si vous réactivez l’extension.',
   },
   boardHooks: {
     intro: 'Chaque webhook a sa propre adresse secrète. Il n’agit que sur les tâches qu’il a créées, et ne peut rien lire.', docs: 'Format des messages et exemples',

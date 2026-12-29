@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Kanban, Columns3, List, GanttChart, Settings2, MoreHorizontal, Link2, Trash2, Pencil, Plus, SearchX, ExternalLink, CircleCheck, Mail, Signal, UserRound, Tag, CalendarDays, ArrowRightLeft, CalendarRange, FileSpreadsheet, ListTree } from 'lucide-vue-next'
-import type { Task, Priority } from '~/types'
+import { Kanban, Columns3, List, GanttChart, Settings2, MoreHorizontal, Link2, Trash2, Pencil, Plus, SearchX, ExternalLink, CircleCheck, Mail, Signal, UserRound, Tag, CalendarDays, ArrowRightLeft, CalendarRange, FileSpreadsheet, ListTree, Puzzle } from 'lucide-vue-next'
+import type { Task, Priority, BoardExtension } from '~/types'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { useBoardQuery, useBoardActions, allTasks, positionBetween } from '~/composables/useBoard'
 import { useBoardFilters } from '~/composables/useBoardFilters'
@@ -76,26 +76,30 @@ async function commitRename() {
 }
 
 const settingsOpen = ref(route.query.gh === 'settings')
-const { data: boardMail } = useBoardMail(boardId)
+const emailExtOn = computed(() => !!board.value?.extensions?.includes('email'))
+const { data: boardMail } = useBoardMail(boardId, emailExtOn)
 const { data: myIntake } = useMyIntake()
 function copyMailAddress() {
   navigator.clipboard.writeText(boardMail.value!.address)
   if (!myIntake.value?.enabled || myIntake.value.emails.some((e) => e.verified)) return toast.success(t('mailIntake.addressCopied'))
   toast(t('mailIntake.copiedNotKnown'), { duration: 10_000, action: { label: t('mailIntake.confirmMine'), run: () => navigateTo(links.settings(wsId.value, 'security')) } })
 }
-const settingsTab = ref(settingsOpen.value ? 'extensions' as const : undefined)
-function openSettings(tab?: 'extensions') {
+const settingsTab = ref<'extensions' | undefined>(settingsOpen.value ? 'extensions' : undefined)
+const settingsExt = ref<BoardExtension['key'] | null>(route.query.gh === 'settings' ? 'github' : null)
+function openSettings(tab?: 'extensions', ext?: BoardExtension['key']) {
   settingsTab.value = tab
+  settingsExt.value = ext ?? null
   settingsOpen.value = true
 }
 const boardMenuOpen = ref(false)
 const boardMenu = computed<MenuItem[]>(() => [
   { label: t('common.copyLink'), icon: Link2, onSelect: () => { navigator.clipboard.writeText(location.href.split('?')[0]!); toast.success(t('common.linkCopied')) } },
-  ...(boardMail.value?.enabled && allows('boards', 'edit') ? [{ label: t('mailIntake.copyAddress'), icon: Mail, onSelect: copyMailAddress }] : []),
+  ...(emailExtOn.value && boardMail.value?.enabled && allows('boards', 'edit') ? [{ label: t('mailIntake.copyAddress'), icon: Mail, onSelect: copyMailAddress }] : []),
   ...openInAppItems(links.board(wsId.value, boardId.value)),
   { label: t('board.exportCsv'), icon: FileSpreadsheet, onSelect: () => { window.location.href = `/api/boards/${boardId.value}/export.csv?lang=${locale.value}` } },
   ...(canManage.value ? [
     { label: t('common.rename'), icon: Pencil, onSelect: startRename },
+    { label: t('extensions.title'), icon: Puzzle, onSelect: () => openSettings('extensions') },
     { label: t('board.settings'), icon: Settings2, onSelect: () => openSettings() },
   ] : []),
   ...(isAdmin.value && board.value ? [{ divider: true }, { label: t('common.delete'), icon: Trash2, danger: true, onSelect: () => deleteBoard(board.value!) }] : []),
@@ -308,7 +312,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
     </UiEmpty>
     <template v-else>
       <BoardToolbar ref="toolbar" :board="board" :filters="filters" :total="totalCount" :shown="order.length" />
-      <BoardGithubAlert v-if="board.github" :links="board.github" :can-fix="canManage && isAdmin" @settings="openSettings('extensions')" />
+      <BoardGithubAlert v-if="board.github" :links="board.github" :can-fix="canManage && isAdmin" @settings="openSettings('extensions', 'github')" />
       <BoardGithubInvite v-if="board.github && canValidate" />
       <div ref="root" class="board-area">
         <BoardKanban
@@ -362,7 +366,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
         <TaskDatePicker v-if="picker === 'due'" v-model="pDue" v-model:open="pickerOpen" :virtual-rect="ctxPos" />
         <TaskParentPicker v-if="picker === 'parent' && ctxLive" v-model="pParent" v-model:open="pickerOpen" :board="board" :task="ctxLive" :virtual-rect="ctxPos" />
       </template>
-      <BoardSettingsDialog v-if="canManage" v-model:open="settingsOpen" :board="board" :initial-tab="settingsTab" />
+      <BoardSettingsDialog v-if="canManage" v-model:open="settingsOpen" :board="board" :initial-tab="settingsTab" :initial-extension="settingsExt" />
     </template>
   </div>
 </template>

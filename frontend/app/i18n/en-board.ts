@@ -3,7 +3,7 @@ export default {
   board: {
     dueRel: { today: 'Today', late: 'Late', done: 'Done', cancelled: 'Void', in: 'D-{n}' },
     addColumn: 'Add column', addTask: 'Add task', columnName: 'Column name', display: 'Display',
-    automations: 'Automations', settings: 'Board settings', exportCsv: 'Export as CSV', doneColumn: '“Done” column',
+    automations: 'Automations', general: 'General', settings: 'Board settings', exportCsv: 'Export as CSV', doneColumn: '“Done” column',
     doneColumnHint: 'Completed tasks are moved there automatically, and go back to their column when reopened.',
     noDoneColumn: 'None', autoValidate: 'Complete on move', autoValidateHint: 'Dropping a task in the “Done” column marks it as completed.',
     applySubtasks: 'Apply to sub-tasks', applySubtasksHint: 'Completed sub-tasks also follow the move rule.',
@@ -57,11 +57,15 @@ export default {
   },
   extensions: {
     title: 'Extensions', intro: 'Turn on only what this board needs. An inactive extension shows nothing, and turning one off deletes no task.',
+    activeGroup: 'Active', availableGroup: 'Available', back: 'Extensions', configure: 'Configure',
     github: { name: 'GitHub', hint: 'Issues of a repository become tasks, and stay up to date on both sides.' },
     email: { name: 'Tasks by email', hint: 'An email sent to the board’s address becomes a task.' },
     webhook: { name: 'Incoming webhook', hint: 'Another tool (monitoring, automation…) creates and completes tasks here.' },
     not_configured: 'Not set up on this instance yet.', admins_only: 'Only for workspace administrators.',
-    setUp: 'Set up', turnOff: 'Turn off', githubOffTitle: 'Turn off GitHub?', githubOffMessage: 'The board will be unlinked from: {repos}. Tasks are kept and become ordinary tasks. Linking a repository again will import its open issues a second time.',
+    setUp: 'Set up', turnOff: 'Turn off',
+    githubOffTitle: 'Turn off GitHub?', githubOffMessage: 'The board will be unlinked from: {repos}. Tasks are kept and become ordinary tasks. Linking a repository again will import its open issues a second time.',
+    emailOffTitle: 'Turn off tasks by email?', emailOffMessage: 'The board’s address will be paused: future emails will go to the sender’s default board. The address is kept if you turn the extension back on.',
+    webhookOffTitle: 'Turn off incoming webhooks?', webhookOffMessage: 'Webhooks on this board will stop accepting messages. Their secret addresses and created tasks are kept if you turn the extension back on.',
   },
   boardHooks: {
     intro: 'Each webhook has its own secret address. It only acts on the tasks it created, and can read nothing.', docs: 'Message format and examples',

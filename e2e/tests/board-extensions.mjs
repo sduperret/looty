@@ -1,5 +1,5 @@
-// Extensions d'un tableau : onglet des paramètres, module non configuré grisé avec sa raison, activation et
-// désactivation des tâches par mail (adresse du tableau), confirmation avant de délier GitHub.
+// Extensions d'un tableau : onglet des paramètres, module non configuré grisé avec sa raison, activation qui ouvre sa
+// page (tâches par mail), confirmations de désactivation (mail, GitHub).
 import { B, WS, OUT, ok, failed, launch, login, api as call } from '../lib/index.mjs'
 const { browser, page: p, errors } = await launch()
 p.setDefaultTimeout(8000)
@@ -12,7 +12,7 @@ const openTab = async () => {
   if (await edit.count()) await edit.click()
   await p.locator('header button:has(svg.lucide-ellipsis)').first().click()
   await p.getByText(/^(Paramètres du tableau|Board settings)$/).click()
-  await p.getByRole('dialog').getByText('Extensions', { exact: true }).click()
+  await p.getByRole('dialog').getByRole('tab', { name: /^Extensions/ }).click()
 }
 const ext = (key) => p.locator(`[data-extension="${key}"]`)
 const shot = async (name) => { for (const s of ['light', 'dark']) { await p.emulateMedia({ colorScheme: s }); await p.waitForTimeout(300); await p.screenshot({ path: `${OUT}board-extensions-${name}-${s}.png` }) } }
@@ -47,8 +47,9 @@ await openTab()
 ok('inactive : ses réglages restent cachés', (await ext('email').locator('code').count()) === 0)
 await ext('email').getByRole('switch').click()
 await ext('email').locator('code').waitFor()
-ok('active : l’adresse du tableau apparaît', (await ext('email').locator('code').innerText()) === 'looty+extensions@asso.test')
+ok('active : sa page s’ouvre avec l’adresse du tableau', (await ext('email').locator('code').innerText()) === 'looty+extensions@asso.test')
 await shot('active')
+await p.getByRole('button', { name: /^Extensions$/ }).click()
 await ext('github').getByRole('switch').click()
 const dialog = p.getByRole('dialog').filter({ hasText: /Désactiver GitHub \?|Turn off GitHub\?/ })
 await dialog.waitFor()

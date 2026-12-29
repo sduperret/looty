@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Github, Mail, Webhook } from 'lucide-vue-next'
+import { ArrowLeft, ChevronRight, Github, Mail, Webhook } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board, BoardExtension } from '~/types'
 import { api } from '~/composables/api'
@@ -10,8 +10,8 @@ import { useAuth } from '~/composables/useAuth'
 import { useI18n } from '~/composables/useI18n'
 import { confirmDialog } from '~/composables/useConfirm'
 
-/** Modules du tableau : actifs seulement si on le choisit (GLOSSARY : extension). */
-const props = defineProps<{ board: Board }>()
+/** Modules du tableau : liste courte (actives / disponibles) puis page de réglages par extension (GLOSSARY : extension, ADR 0031). */
+const props = defineProps<{ board: Board; initialExtension?: BoardExtension['key'] | null }>()
 const emit = defineEmits<{ (e: 'leave'): void }>()
 const { t } = useI18n()
 const { wsId } = useWorkspace()
@@ -23,61 +23,164 @@ const { data, isError } = useQuery({ queryKey: key, queryFn: () => api<BoardExte
 
 const setup: Partial<Record<BoardExtension['key'], string>> = { github: 'admin-github', email: 'admin-email' }
 const ICON = { github: Github, email: Mail, webhook: Webhook }
-const busy = ref(false)
+const busyKey = ref<BoardExtension['key'] | null>(null)
+const selected = ref<BoardExtension['key'] | null>(props.initialExtension ?? null)
+
+watch(() => props.initialExtension, (v) => { selected.value = v ?? null })
 
 /** Les réglages d'un module ne se montrent qu'à qui peut s'en servir ; un dépôt déjà relié se délie toujours. */
 const usable = (e: BoardExtension) => e.active && (!e.blocked || (e.blocked === 'not_configured' && e.key === 'github' && !!props.board.github?.length))
-const locked = (e: BoardExtension) => busy.value || e.blocked === 'admins_only' || (!!e.blocked && !e.active)
+const locked = (e: BoardExtension) => busyKey.value === e.key || e.blocked === 'admins_only' || (!!e.blocked && !e.active)
+
+const activeExts = computed(() => (data.value ?? []).filter((e) => e.active))
+const availableExts = computed(() => (data.value ?? []).filter((e) => !e.active))
+const current = computed(() => (selected.value ? (data.value ?? []).find((e) => e.key === selected.value) ?? null : null))
+
+function openExt(e: BoardExtension) {
+  if (usable(e)) selected.value = e.key
+}
+
+async function confirmOff(e: BoardExtension): Promise<boolean> {
+  if (e.key === 'github') {
+    const repos = props.board.github ?? []
+    if (!repos.length) return true
+    return confirmDialog({
+      title: t('extensions.githubOffTitle'),
+      message: t('extensions.githubOffMessage', { repos: repos.map((r) => r.repo).join(', ') }),
+      confirmLabel: t('extensions.turnOff'),
+      danger: true,
+    })
+  }
+  if (e.key === 'email') {
+    return confirmDialog({
+      title: t('extensions.emailOffTitle'),
+      message: t('extensions.emailOffMessage'),
+      confirmLabel: t('extensions.turnOff'),
+    })
+  }
+  return confirmDialog({
+    title: t('extensions.webhookOffTitle'),
+    message: t('extensions.webhookOffMessage'),
+    confirmLabel: t('extensions.turnOff'),
+  })
+}
 
 async function set(e: BoardExtension, active: boolean) {
-  const repos = props.board.github ?? []
-  if (e.key === 'github' && !active && repos.length && !(await confirmDialog({
-    title: t('extensions.githubOffTitle'), message: t('extensions.githubOffMessage', { repos: repos.map((r) => r.repo).join(', ') }), confirmLabel: t('extensions.turnOff'), danger: true,
-  }))) return
-  busy.value = true
+  if (!active && !(await confirmOff(e))) return
+  busyKey.value = e.key
   try {
     qc.setQueryData(key.value, await api<BoardExtension[]>(`${base.value}/${e.key}`, { method: 'PUT', body: { active } }))
     qc.invalidateQueries({ queryKey: boardKey(props.board.id) })
     qc.invalidateQueries({ queryKey: ['board-github', props.board.id] })
     qc.invalidateQueries({ queryKey: intakeKeys.board(props.board.id) })
-  } catch { /* `api` a déjà affiché l'erreur */ } finally { busy.value = false }
+    if (active) selected.value = e.key
+    else if (selected.value === e.key) selected.value = null
+  } catch { /* `api` a déjà affiché l'erreur */ } finally { busyKey.value = null }
 }
 </script>
 
 <template>
   <div class="exts">
-    <p class="intro">{{ t('extensions.intro') }}</p>
     <p v-if="isError" class="intro">{{ t('errors.generic') }}</p>
     <UiSpinner v-else-if="!data" />
-    <section v-for="e in data" :key="e.key" class="ext" :data-extension="e.key">
-      <div class="head">
-        <span class="ic" aria-hidden="true"><component :is="ICON[e.key]" :size="18" /></span>
-        <div class="about">
-          <h3 class="name">{{ t(`extensions.${e.key}.name`) }}</h3>
-          <p class="hint">{{ t(`extensions.${e.key}.hint`) }}</p>
-          <p v-if="e.blocked" class="hint why">{{ t(`extensions.${e.blocked}`) }}</p>
-        </div>
-        <UiButton v-if="e.blocked === 'not_configured' && setup[e.key] && user?.is_super_admin" size="sm" :to="links.settings(wsId, setup[e.key]!)">{{ t('extensions.setUp') }}</UiButton>
-        <UiSwitch :model-value="e.active" :disabled="locked(e)" :label="t(`extensions.${e.key}.name`)" @update:model-value="set(e, $event)" />
+
+    <!-- Page de réglages d'une extension -->
+    <div v-else-if="current" class="detail" :data-extension="current.key">
+      <div class="detail-head">
+        <UiButton size="sm" variant="ghost" :icon="ArrowLeft" class="back" @click="selected = null">{{ t('extensions.back') }}</UiButton>
+        <span class="spacer" />
+        <UiSwitch :model-value="current.active" :disabled="locked(current)" :label="t(`extensions.${current.key}.name`)" @update:model-value="set(current, $event)" />
       </div>
-      <div v-if="usable(e)" class="body">
-        <BoardGithubLink v-if="e.key === 'github'" :board="board" />
-        <BoardMailAddress v-else-if="e.key === 'email'" :board="board" />
+      <div class="detail-title">
+        <span class="ic-badge" :class="{ on: current.active }" aria-hidden="true"><component :is="ICON[current.key]" :size="18" /></span>
+        <div class="about">
+          <h3 class="name">{{ t(`extensions.${current.key}.name`) }}</h3>
+          <p class="hint">{{ t(`extensions.${current.key}.hint`) }}</p>
+          <p v-if="current.blocked" class="hint why">{{ t(`extensions.${current.blocked}`) }}</p>
+        </div>
+      </div>
+      <div v-if="usable(current)" class="detail-body">
+        <BoardGithubLink v-if="current.key === 'github'" :board="board" />
+        <BoardMailAddress v-else-if="current.key === 'email'" :board="board" />
         <BoardHooks v-else :board="board" @leave="emit('leave')" />
       </div>
-    </section>
+    </div>
+
+    <!-- Liste courte : actives / disponibles -->
+    <template v-else>
+      <p class="intro">{{ t('extensions.intro') }}</p>
+
+      <section v-if="activeExts.length" class="group">
+        <h4 class="group-label">{{ t('extensions.activeGroup') }}</h4>
+        <div class="list">
+          <div v-for="e in activeExts" :key="e.key" class="ext" :class="{ clickable: usable(e) }" :data-extension="e.key" @click="openExt(e)">
+            <span class="ic-badge on" aria-hidden="true"><component :is="ICON[e.key]" :size="16" /></span>
+            <div class="about">
+              <h3 class="name">{{ t(`extensions.${e.key}.name`) }}</h3>
+              <p class="hint">{{ t(`extensions.${e.key}.hint`) }}</p>
+              <p v-if="e.blocked" class="hint why">{{ t(`extensions.${e.blocked}`) }}</p>
+            </div>
+            <div class="controls" @click.stop>
+              <UiButton v-if="usable(e)" size="sm" variant="ghost" @click="openExt(e)">
+                {{ t('extensions.configure') }}<ChevronRight :size="14" aria-hidden="true" />
+              </UiButton>
+              <UiSwitch :model-value="e.active" :disabled="locked(e)" :label="t(`extensions.${e.key}.name`)" @update:model-value="set(e, $event)" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="availableExts.length" class="group">
+        <h4 class="group-label">{{ t('extensions.availableGroup') }}</h4>
+        <div class="list">
+          <div v-for="e in availableExts" :key="e.key" class="ext" :class="{ blocked: !!e.blocked }" :data-extension="e.key">
+            <span class="ic-badge" aria-hidden="true"><component :is="ICON[e.key]" :size="16" /></span>
+            <div class="about">
+              <h3 class="name">{{ t(`extensions.${e.key}.name`) }}</h3>
+              <p class="hint">{{ t(`extensions.${e.key}.hint`) }}</p>
+              <div v-if="e.blocked" class="blocked-row">
+                <span class="hint why">{{ t(`extensions.${e.blocked}`) }}</span>
+                <UiButton v-if="e.blocked === 'not_configured' && setup[e.key] && user?.is_super_admin" size="sm" :to="links.settings(wsId, setup[e.key]!)">{{ t('extensions.setUp') }}</UiButton>
+              </div>
+            </div>
+            <div class="controls">
+              <UiSwitch :model-value="e.active" :disabled="locked(e)" :label="t(`extensions.${e.key}.name`)" @update:model-value="set(e, $event)" />
+            </div>
+          </div>
+        </div>
+      </section>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.exts { margin-top: 16px; display: flex; flex-direction: column; gap: 12px; }
+.exts { margin-top: 16px; display: flex; flex-direction: column; gap: 16px; }
 .intro { margin: 0; color: var(--text-2); line-height: 1.5; }
-.ext { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-card); }
-.head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
-.ic { display: grid; place-items: center; flex: none; color: var(--text-2); }
+.group { display: flex; flex-direction: column; gap: 8px; }
+.group-label { margin: 0; font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); }
+.list { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-card); overflow: hidden; }
+.ext { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; transition: background var(--dur-fast) var(--ease); }
+.ext + .ext { border-top: 1px solid var(--border); }
+.ext.clickable { cursor: pointer; }
+.ext.clickable:hover { background: var(--bg-hover); }
+.ext.blocked { background: var(--bg-panel); }
+.ext.blocked .name { color: var(--text-2); }
+.ext.blocked .ic-badge { color: var(--text-3); background: var(--bg-hover); border-color: var(--border); }
+.ic-badge {
+  width: 32px; height: 32px; border-radius: var(--r-sm); display: grid; place-items: center; flex: none;
+  border: 1px solid var(--border); background: var(--bg-panel); color: var(--text-2);
+}
+.ic-badge.on { color: var(--accent-text, var(--accent)); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 28%, transparent); }
 .about { flex: 1; min-width: 0; }
 .name { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text); }
 .hint { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; }
-.why { color: var(--text); }
-.body { padding: 0 16px 16px; border-top: 1px solid var(--border); }
+.blocked-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; }
+.why { color: var(--text-3); }
+.controls { display: flex; align-items: center; gap: 8px; flex: none; padding-top: 4px; }
+.detail { display: flex; flex-direction: column; gap: 16px; }
+.detail-head { display: flex; align-items: center; gap: 8px; }
+.back { margin-left: -8px; }
+.spacer { flex: 1; }
+.detail-title { display: flex; align-items: flex-start; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.detail-body { display: flex; flex-direction: column; }
 </style>

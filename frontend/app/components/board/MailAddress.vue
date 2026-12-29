@@ -11,7 +11,7 @@ const props = defineProps<{ board: Board }>()
 const { t } = useI18n()
 const qc = useQueryClient()
 const boardId = computed(() => props.board.id)
-const { data } = useBoardMail(boardId)
+const { data, isLoading } = useBoardMail(boardId)
 
 const columnItems = computed(() => [{ value: '', label: t('mailIntake.firstColumn') }, ...props.board.columns.map((c) => ({ value: c.id, label: c.name }))])
 const column = computed(() => data.value?.column_id ?? '')
@@ -29,24 +29,27 @@ async function setColumn(id: string) {
 </script>
 
 <template>
-  <div v-if="data?.enabled" class="bm">
-    <MailAddressWarning />
-    <div class="field">
-      <span class="field-label">{{ t('mailIntake.boardAddress') }}</span>
-      <div class="bm-address"><code>{{ data.address }}</code><UiButton size="sm" :icon="Copy" @click="copy">{{ t('common.copy') }}</UiButton></div>
-      <p class="field-hint">{{ t('mailIntake.boardHint') }}</p>
-    </div>
-    <div class="field">
-      <span class="field-label">{{ t('mailIntake.column') }}</span>
-      <UiCombobox :model-value="column" :items="columnItems" :width="280" @update:model-value="setColumn($event as string)">
-        <button type="button" class="select" :aria-label="t('mailIntake.column')"><span class="truncate">{{ columnItems.find((c) => c.value === column)?.label }}</span><ChevronDown :size="14" class="select-ic" /></button>
-      </UiCombobox>
-    </div>
+  <div class="bm">
+    <UiSpinner v-if="isLoading" />
+    <template v-else-if="data?.enabled">
+      <MailAddressWarning />
+      <div class="field">
+        <span class="field-label">{{ t('mailIntake.boardAddress') }}</span>
+        <div class="bm-address"><code>{{ data.address }}</code><UiButton size="sm" :icon="Copy" @click="copy">{{ t('common.copy') }}</UiButton></div>
+        <p class="field-hint">{{ t('mailIntake.boardHint') }}</p>
+      </div>
+      <div class="field">
+        <span class="field-label">{{ t('mailIntake.column') }}</span>
+        <UiCombobox :model-value="column" :items="columnItems" :width="280" @update:model-value="setColumn($event as string)">
+          <button type="button" class="select" :aria-label="t('mailIntake.column')"><span class="truncate">{{ columnItems.find((c) => c.value === column)?.label }}</span><ChevronDown :size="14" class="select-ic" /></button>
+        </UiCombobox>
+      </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.bm { margin-top: 16px; display: flex; flex-direction: column; gap: 16px; }
+.bm { display: flex; flex-direction: column; gap: 16px; }
 .bm-address { display: flex; align-items: center; gap: 8px; }
 .bm-address code { min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-code); color: var(--text); font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; user-select: all; }
 .select {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Trash2, Plus, LayoutTemplate, ChevronDown } from 'lucide-vue-next'
-import type { Board, Label } from '~/types'
+import type { Board, BoardExtension, Label } from '~/types'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { saveAsTemplate } from '~/composables/useTemplates'
 import { useBoardActions, LABEL_COLORS } from '~/composables/useBoard'
@@ -8,7 +8,7 @@ import { useI18n } from '~/composables/useI18n'
 import { toast } from '~/composables/useToast'
 
 const open = defineModel<boolean>('open', { default: false })
-const props = defineProps<{ board: Board; initialTab?: 'extensions' }>()
+const props = defineProps<{ board: Board; initialTab?: 'extensions'; initialExtension?: BoardExtension['key'] | null }>()
 const { t } = useI18n()
 const boardId = computed(() => props.board.id)
 const { isAdmin, workspace } = useWorkspace()
@@ -35,6 +35,8 @@ async function save() {
 }
 
 const columnItems = computed(() => [{ value: '', label: t('board.noDoneColumn') }, ...props.board.columns.map((c) => ({ value: c.id, label: c.name }))])
+const activeExtCount = computed(() => props.board.extensions?.length ?? 0)
+const extensionsTabLabel = computed(() => activeExtCount.value ? `${t('extensions.title')} (${activeExtCount.value})` : t('extensions.title'))
 
 // Labels
 const newName = ref('')
@@ -56,7 +58,7 @@ const colorOpen = ref<Record<string, boolean>>({})
 
 <template>
   <UiDialog v-model:open="open" :title="t('board.settings')" :width="560">
-    <UiSegmented v-model="tab" size="md" :options="[{ value: 'automations', label: t('board.automations') }, { value: 'labels', label: t('task.labels') }, { value: 'extensions', label: t('extensions.title') }]" />
+    <UiSegmented v-model="tab" size="md" :options="[{ value: 'automations', label: t('board.general') }, { value: 'labels', label: t('task.labels') }, { value: 'extensions', label: extensionsTabLabel }]" />
 
     <div v-if="tab === 'automations'" class="pane">
       <div class="field">
@@ -89,7 +91,7 @@ const colorOpen = ref<Record<string, boolean>>({})
       </div>
     </div>
 
-    <BoardExtensions v-else-if="tab === 'extensions'" :board="board" @leave="open = false" />
+    <BoardExtensions v-else-if="tab === 'extensions'" :board="board" :initial-extension="initialExtension" @leave="open = false" />
 
     <div v-else class="pane">
       <div class="lbl-list">

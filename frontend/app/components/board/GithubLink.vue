@@ -131,7 +131,7 @@ async function connect() {
 </template>
 
 <style scoped>
-.gh { margin-top: 16px; display: flex; flex-direction: column; gap: 16px; }
+.gh { display: flex; flex-direction: column; gap: 16px; }
 .text { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); line-height: 1.5; }
 .after { margin-top: 8px; }
 .repos { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-card); }
