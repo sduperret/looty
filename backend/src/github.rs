@@ -217,7 +217,7 @@ fn missing_events(app: &Value) -> Vec<&'static str> {
     EVENTS.into_iter().filter(|e| !on.iter().any(|o| o == e)).collect()
 }
 
-fn manifest(base: &str) -> Value {
+fn manifest(base: &str, integrations: &str) -> Value {
     let base = base.trim_end_matches('/');
     let host = reqwest::Url::parse(base).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
     let name: String = format!("Looty {host}").chars().take(34).collect();
@@ -232,8 +232,8 @@ fn manifest(base: &str) -> Value {
         "public": true,
         "default_permissions": { "issues": "write", "metadata": "read" },
     });
-    if reachable(base) {
-        m["hook_attributes"] = json!({ "url": format!("{base}/api/github/webhook"), "active": true });
+    if reachable(integrations) {
+        m["hook_attributes"] = json!({ "url": format!("{integrations}{}", crate::integrations::GITHUB), "active": true });
         m["default_events"] = json!(EVENTS);
     }
     m
@@ -309,7 +309,7 @@ async fn admin_status(State(state): State<AppState>, user: AuthUser) -> ApiResul
             "name": a.name, "html_url": a.html_url, "owner": a.owner_login,
             "webhook": a.webhook_secret_enc.is_some(), "last_webhook_at": a.last_webhook_at,
         })),
-        "reachable": reachable(&state.base_url),
+        "reachable": reachable(&state.integrations_url),
         "accounts": accounts,
         "boards": boards,
     })))
@@ -321,10 +321,23 @@ async fn get_as_app(pool: &PgPool, path: &str) -> ApiResult<Value> {
     Ok(get_json(path, &jwt).await?)
 }
 
+async fn hook_url(pool: &PgPool) -> Option<String> {
+    get_as_app(pool, "/app/hook/config").await.ok()?["url"].as_str().map(str::to_string)
+}
+
+/// Adresse que GitHub appelle, si l'application a un webhook. GitHub injoignable : celle qu'on lui donnerait.
+pub(crate) async fn called_address(pool: &PgPool, base_url: &str) -> Option<String> {
+    crate::crypto::decrypt(&app(pool).await.ok()??.webhook_secret_enc?)?;
+    let given = || format!("{}{}", crate::integrations::resolve(crate::integrations::configured().as_deref(), base_url), crate::integrations::GITHUB);
+    Some(hook_url(pool).await.unwrap_or_else(given))
+}
+
 async fn installations(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     require_super_admin(&user)?;
     let list = get_as_app(&state.pool, "/app/installations?per_page=100").await?;
     let app = get_as_app(&state.pool, "/app").await?;
+    // Celle que GitHub appelle vraiment : une application déjà créée garde la sienne.
+    let hook_url = hook_url(&state.pool).await;
     let missing = if require_app(&state.pool).await?.webhook_secret_enc.is_some() { missing_events(&app) } else { Vec::new() };
     let settings = app["slug"].as_str().map(|slug| {
         let of = app["owner"]["login"].as_str().filter(|_| app["owner"]["type"] == "Organization").map(|o| format!("/organizations/{o}")).unwrap_or_default();
@@ -332,7 +345,7 @@ async fn installations(State(state): State<AppState>, user: AuthUser) -> ApiResu
     });
     Ok(Json(json!({
         "accounts": list.as_array().into_iter().flatten().filter_map(|i| i["account"]["login"].as_str()).collect::<Vec<_>>(),
-        "missing_events": missing, "events_url": settings,
+        "missing_events": missing, "events_url": settings, "hook_url": hook_url,
     })))
 }
 
@@ -369,7 +382,7 @@ async fn start_manifest(State(state): State<AppState>, session: Session, user: A
     let owner = org.map(|o| format!("/organizations/{o}")).unwrap_or_default();
     Ok(Json(json!({
         "action": format!("{}{owner}/settings/apps/new?state={}", web_base(), flow.state),
-        "manifest": manifest(&state.base_url).to_string(),
+        "manifest": manifest(&state.base_url, &state.integrations_url).to_string(),
     })))
 }
 
@@ -580,7 +593,9 @@ pub(crate) async fn user_token(pool: &PgPool, user: Uuid) -> ApiResult<String> {
 }
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/app/callback", get(app_callback)).route("/callback", get(account_callback)).route("/installed", get(installed)).route("/webhook", post(webhook))
+    Router::new().route("/app/callback", get(app_callback)).route("/callback", get(account_callback)).route("/installed", get(installed))
+        // Adresse d'avant `/api/hooks/github`, enregistrée chez GitHub par les applications déjà créées.
+        .route("/webhook", post(webhook))
 }
 
 #[derive(Deserialize)]
@@ -602,7 +617,7 @@ fn signed(secret: &str, header: Option<&str>, body: &[u8]) -> bool {
 }
 
 /// Simple signal : l'issue est relue par l'API, après la réponse (GitHub attend moins de dix secondes).
-async fn webhook(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> ApiResult<StatusCode> {
+pub(crate) async fn webhook(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> ApiResult<StatusCode> {
     let head = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
     let key = app(&state.pool).await?.and_then(|a| a.webhook_secret_enc).and_then(|s| crate::crypto::decrypt(&s)).ok_or(ApiError::NotFound)?;
     if !signed(&key, head("x-hub-signature-256"), &body) {
@@ -632,10 +647,14 @@ mod tests {
         for ko in ["http://looty.example.org", "https://localhost", "https://192.168.1.4", "https://nas.local", "https://looty", "nope"] {
             assert!(!reachable(ko), "{ko}");
         }
-        assert!(manifest("https://looty.example.org")["hook_attributes"]["active"].as_bool().unwrap());
-        let private = manifest("http://localhost:3000");
+        assert!(manifest("https://looty.example.org", "https://looty.example.org")["hook_attributes"]["active"].as_bool().unwrap());
+        // Instance privée, webhooks reçus sur un domaine public : le navigateur, lui, revient sur l'instance.
+        let split = manifest("https://looty.lan", "https://hooks.example.org");
+        assert_eq!(split["hook_attributes"]["url"], "https://hooks.example.org/api/hooks/github");
+        assert_eq!(split["callback_urls"][0], "https://looty.lan/api/github/callback");
+        let private = manifest("http://localhost:3000", "http://localhost:3000");
         assert!(private.get("hook_attributes").is_none() && private.get("default_events").is_none());
-        assert!(manifest("https://a-very-long-host-name-for-looty.example.org")["name"].as_str().unwrap().len() <= 34);
+        assert!(manifest("https://a-very-long-host-name-for-looty.example.org", "https://a-very-long-host-name-for-looty.example.org")["name"].as_str().unwrap().len() <= 34);
     }
 
     #[test]

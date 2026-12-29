@@ -3,7 +3,7 @@ import { useAppHandoff } from '~/composables/useAppHandoff'
 import { X, ChevronUp, ChevronDown, ChevronRight, Link2, MoreHorizontal, Trash2, CalendarDays, CalendarClock, UserRound, Tag, Users, Kanban, CornerLeftUp, Copy, LockKeyhole, ListTree, Hourglass, CircleCheck, Plus } from 'lucide-vue-next'
 import { useDebounceFn, onClickOutside } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
-import { CalendarSync, CalendarRange, CircleDot, ExternalLink, GitBranch, Repeat } from 'lucide-vue-next'
+import { CalendarSync, CalendarRange, CircleDot, ExternalLink, GitBranch, Repeat, Webhook } from 'lucide-vue-next'
 import type { CalEvent, EventDetail } from '~/composables/useCalendar'
 import { isTimed, timeOf } from '~/utils/dates'
 import { api, errorMessage } from '~/composables/api'
@@ -341,6 +341,8 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
           <p v-if="awaited" class="mine-note" role="status"><Users :size="13" aria-hidden="true" /> {{ t('task.validatedForMe', { names: awaited }) }}</p>
 
           <TaskIssueBanner v-if="task.github" :issue="task.github" :closed="task.is_completed" :has-parent="!!parent" @copy-branch="copyBranch" />
+
+          <p v-if="task.webhook" class="mine-note"><Webhook :size="13" aria-hidden="true" /> {{ t('boardHooks.from', { name: task.webhook }) }}</p>
 
           <div class="desc" @focusin="descFocused = true" @focusout="descFocused = false; saveDesc()">
             <EditorLite v-model="description" :editable="canWriteText" :placeholder="t(task.github ? 'github.noDescription' : 'task.descriptionPlaceholder')" />

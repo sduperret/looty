@@ -23,7 +23,7 @@ Pull requests are not imported.
 
 Looty only asks for access to issues, never to code.
 
-GitHub announces changes to `https://your-address/api/github/webhook`. If you filter access to Looty with a proxy, let this address through. Without it, Looty checks for changes every five minutes. *Administration > Diagnostic* reports a problem with the app or with these messages.
+GitHub announces changes to `https://your-address/api/hooks/github` (`/api/github/webhook` for an app created before 0.123.0). If you filter access to Looty with a proxy, [let this address through](/docs/host/install/#addresses-called-by-other-services). Without it, Looty checks for changes every five minutes. *Administration > Diagnostic* reports a problem with the app or with these messages.
 
 For an app created before Looty sent people back after installation, add `https://your-address/api/github/installed` as the *Setup URL* in the app's settings on GitHub, and tick *Redirect on update*. An app created by an earlier version may also lack events, such as *Sub issues* or *Issue comment*: *Administration > GitHub* says which ones to tick and links to the page. Without them, these changes arrive with the next hourly check.
 

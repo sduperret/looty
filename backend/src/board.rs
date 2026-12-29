@@ -136,6 +136,9 @@ pub struct TaskWithEnrichment {
     pub blocks: Vec<crate::dependencies::TaskRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub github: Option<crate::github_sync::IssueRef>,
+    /// Nom du webhook entrant qui a créé la tâche.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webhook: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -282,7 +285,8 @@ pub async fn load_task_enriched(pool: &PgPool, task_id: Uuid) -> ApiResult<TaskW
     let groups: Vec<Uuid> = sqlx::query_scalar("SELECT group_id FROM task_groups WHERE task_id = $1").bind(task_id).fetch_all(pool).await?;
     let github = crate::github_sync::issue_of(pool, task_id).await?;
     let crate::dependencies::Links { blocked_by, blocks } = crate::dependencies::links_of(pool, task_id).await?;
-    Ok(TaskWithEnrichment { task, labels, assignees, validations, wont_do, groups, blocked_by, blocks, github })
+    let webhook = crate::board_hooks::source_of(pool, task_id).await?;
+    Ok(TaskWithEnrichment { task, labels, assignees, validations, wont_do, groups, blocked_by, blocks, github, webhook })
 }
 
 pub(crate) async fn emit_task(state: &AppState, workspace_id: Uuid, kind: &str, task_id: Uuid) {
@@ -335,6 +339,12 @@ pub(crate) fn signed_by(mut data: serde_json::Value, actor: Option<Uuid>, login:
     data
 }
 
+async fn repeat_if_needed(state: &AppState, task_id: Uuid, actor: Option<Uuid>) {
+    if let Some(Err(e)) = crate::bg::guard("next occurrence", spawn_next_occurrence(state, task_id, actor)).await {
+        tracing::warn!("next occurrence of {task_id}: {e:?}");
+    }
+}
+
 /// Une tâche vient d'être terminée : prévenir, puis créer l'occurrence suivante si elle se répète.
 async fn task_completed(state: &AppState, task_id: Uuid, actor: Uuid) {
     let mut done = task_id;
@@ -342,9 +352,7 @@ async fn task_completed(state: &AppState, task_id: Uuid, actor: Uuid) {
     for _ in 0..20 {
         notify_completed(state, done, Some(actor), None).await;
         after_completion(state, done, true, Some(actor), None).await;
-        if let Some(Err(e)) = crate::bg::guard("next occurrence", spawn_next_occurrence(state, done, actor)).await {
-            tracing::warn!("next occurrence of {done}: {e:?}");
-        }
+        repeat_if_needed(state, done, Some(actor)).await;
         match complete_waiting_parent(state, done, actor).await {
             Ok(Some(parent)) => done = parent,
             Ok(None) => break,
@@ -447,7 +455,7 @@ async fn clear_parent_validation(state: &AppState, ws: Uuid, task: &Task, me: Op
 /// Crée la prochaine occurrence d'une tâche récurrente terminée : même tableau (dans sa
 /// colonne d'avant « terminé »), mêmes contenu, priorité, étiquettes, personnes et
 /// répétition, dates décalées. Une seule par tâche (`repeat_next_id`).
-async fn spawn_next_occurrence(state: &AppState, task_id: Uuid, actor: Uuid) -> ApiResult<()> {
+async fn spawn_next_occurrence(state: &AppState, task_id: Uuid, actor: Option<Uuid>) -> ApiResult<()> {
     let pool = &state.pool;
     let task = fetch_task(pool, task_id).await?;
     let Some(repeat) = task.repeat.as_deref().filter(|r| crate::recurrence::is_valid(r)) else { return Ok(()) };
@@ -530,7 +538,9 @@ async fn spawn_next_occurrence(state: &AppState, task_id: Uuid, actor: Uuid) -> 
     sqlx::query("UPDATE tasks SET reminders = $2 WHERE id = $1").bind(next_id).bind(&next_reminders).execute(&mut *tx).await?;
     tx.commit().await?;
 
-    log_activity(pool, next_id, actor, "create", None, Some(serde_json::json!({ "title": task.title, "repeat_of": task_id }))).await;
+    if let Some(a) = actor {
+        log_activity(pool, next_id, a, "create", None, Some(serde_json::json!({ "title": task.title, "repeat_of": task_id }))).await;
+    }
     emit_task(state, ctx.workspace_id, "TASK_CREATED", next_id).await;
     Ok(())
 }
@@ -616,6 +626,7 @@ pub(crate) async fn set_completed_externally(state: &AppState, board_id: Uuid, t
             None => {
                 notify_completed(state, task_id, None, login).await;
                 after_completion(state, task_id, true, None, login).await;
+                repeat_if_needed(state, task_id, None).await;
             }
         }
         return Ok(());
@@ -840,6 +851,7 @@ pub(crate) async fn get_board(
         true => HashMap::new(),
         false => crate::github_sync::issues_of_board(&pool, board_id).await?.into_iter().map(|i| (i.task_id, i)).collect(),
     };
+    let mut hooks: HashMap<Uuid, String> = crate::board_hooks::sources_of_board(&pool, board_id).await?.into_iter().collect();
     let mut links = crate::dependencies::links_of_board(&pool, board_id, user.id).await?;
     let mut tasks_of: HashMap<Uuid, Vec<TaskWithEnrichment>> = HashMap::new();
     for task in tasks {
@@ -855,6 +867,7 @@ pub(crate) async fn get_board(
             blocked_by,
             blocks,
             github: issues.remove(&id),
+            webhook: hooks.remove(&id),
         });
     }
     let columns = columns

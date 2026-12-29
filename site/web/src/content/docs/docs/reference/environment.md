@@ -21,6 +21,7 @@ This page is generated from `docs/env-vars.json` and checked in CI against the c
 | `TRAEFIK_CERT_RESOLVER` | docker compose | Traefik only, with the generator or install.sh --traefik-resolver: certificate resolver of your Traefik for the routers. | – | no | `letsencrypt` | 0.50.0 | yes |
 | `LOOTY_VERSION` | docker compose | Version of the Docker images. Set a version number to stay on it. | `latest` | no | `0.33.0` | 0.10.0 | yes |
 | `BASE_URL` | backend | Public address of the instance (https://domain, no trailing slash). Used in sign-in redirects, emails and links. | `http://localhost:3000` | yes | `https://looty.example.org` | 0.1.0 | yes |
+| `INTEGRATIONS_BASE_URL` | backend | Address, with no path, given to the outside services that call Looty (webhooks and MCP), if different from BASE_URL. Your proxy must route it to the backend. | `BASE_URL` | no | `https://hooks.example.org` | 0.123.0 | yes |
 
 ## Database
 

@@ -51,6 +51,11 @@ pub async fn run(pool: Option<&PgPool>, base_url: &str, local_accounts: bool, he
     let mut out = vec![check_base_url(base_url)];
     out.push(check_reachable(base_url).await);
     out.push(check_proxy(base_url, headers));
+    let (mcp, github) = match pool {
+        Some(pool) => (crate::admin::mcp_enabled(pool).await.unwrap_or(true), crate::github::called_address(pool, base_url).await),
+        None => (true, None),
+    };
+    out.extend(check_integrations(crate::integrations::configured().as_deref(), base_url, mcp, github).await);
     out.push(check_caldav(base_url).await);
     match pool {
         Some(pool) => {
@@ -135,6 +140,35 @@ async fn check_reachable(base: &str) -> Check {
             }
         }
     }
+}
+
+/// Ce que les services extérieurs appellent : chaque adresse mène bien à Looty, sans page de connexion devant.
+/// Un proxy peut en laisser passer une et pas l'autre. `github` : l'adresse que GitHub appelle, s'il y en a une.
+async fn check_integrations(configured: Option<&str>, base: &str, mcp: bool, github: Option<String>) -> Vec<Check> {
+    if let Some(bad) = configured.filter(|v| !crate::integrations::valid(v)) {
+        return vec![check("integrations", Status::Error, "integrations_shape", bad)];
+    }
+    let url = crate::integrations::resolve(configured, base);
+    // Refus que seul Looty donne : webhook inconnu exprès, appel sans jeton, message sans signature.
+    let (hooks, mcp, github) = tokio::join!(
+        check_called("integrations", Some(format!("{url}/api/hooks/board/diagnostic")), 404, "not_found"),
+        check_called("integrations_mcp", mcp.then(|| format!("{url}{}", crate::integrations::MCP)), 401, "mcp_token_required"),
+        check_called("integrations_github", github, 401, "unauthorized"),
+    );
+    [hooks, mcp, github].into_iter().flatten().collect()
+}
+
+async fn check_called(id: &'static str, url: Option<String>, status: u16, error: &str) -> Option<Check> {
+    let url = url?;
+    let Some(http) = client(false) else { return Some(check(id, Status::Error, "client", "")) };
+    Some(match http.post(&url).send().await {
+        Ok(r) => {
+            let got = r.status();
+            let looty = got.as_u16() == status && r.json::<serde_json::Value>().await.is_ok_and(|v| v["error"] == error);
+            if looty { check(id, Status::Ok, "", url) } else { check(id, Status::Warn, "integrations_blocked", format!("{url} : HTTP {got}")) }
+        }
+        Err(e) => check(id, Status::Warn, "self_unreachable", format!("{url} : {}", chain(&e))),
+    })
 }
 
 /// En-têtes du proxy inverse, tels que cette requête les a reçus (page d'administration seulement).
@@ -357,6 +391,38 @@ mod tests {
         assert_eq!(check_base_url("https://looty.example.org/").code, "base_url_shape");
         assert_eq!(check_base_url("https://looty.example.org/app").code, "base_url_shape");
         assert_eq!(check_base_url("looty.example.org").code, "base_url_invalid");
+    }
+
+    #[tokio::test]
+    async fn a_login_page_in_front_of_one_address_is_reported_for_that_address() {
+        let shape = check_integrations(Some("https://x.test/looty"), "https://looty.example.org", true, Some("https://x.test".into())).await;
+        assert_eq!(shape.iter().map(|c| c.code).collect::<Vec<_>>(), ["integrations_shape"]);
+
+        type Answer = (u16, &'static str);
+        const LOOTY: [(&str, Answer); 3] =
+            [("/api/hooks/board/diagnostic", (404, r#"{"error":"not_found"}"#)), ("/api/mcp", (401, r#"{"error":"mcp_token_required"}"#)), ("/api/hooks/github", (401, r#"{"error":"unauthorized"}"#))];
+        // `blocked` : le chemin devant lequel autre chose répond.
+        let serve = |blocked: &'static str, by: Answer| async move {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", l.local_addr().unwrap());
+            let app = axum::Router::new().fallback(move |uri: axum::http::Uri| async move {
+                let (status, body) = LOOTY.into_iter().find(|(p, _)| *p == uri.path() && *p != blocked).map_or(by, |(_, a)| a);
+                (axum::http::StatusCode::from_u16(status).unwrap(), body)
+            });
+            tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+            url
+        };
+        let run = |url: String| async move { check_integrations(Some(&url), "https://looty.example.org", true, Some(format!("{url}/api/hooks/github"))).await.into_iter().map(|c| (c.id, c.code)).collect::<Vec<_>>() };
+        let ids = ["integrations", "integrations_mcp", "integrations_github"];
+        assert_eq!(run(serve("", (500, "")).await).await, ids.map(|id| (id, "")));
+        for by in [(302, ""), (200, "<form>"), (404, "404 page not found"), (401, "Unauthorized")] {
+            for (i, (path, _)) in LOOTY.into_iter().enumerate() {
+                let want: Vec<_> = ids.into_iter().enumerate().map(|(k, id)| (id, if k == i { "integrations_blocked" } else { "" })).collect();
+                assert_eq!(run(serve(path, by).await).await, want, "{path} {by:?}");
+            }
+        }
+        let url = serve("", (500, "")).await;
+        assert_eq!(check_integrations(None, &url, false, None).await.len(), 1, "nothing to check for what is not in use");
     }
 
     #[test]

@@ -96,17 +96,17 @@ impl Client {
 
 /// `Origin` présent et différent de l'adresse de l'instance : une page web d'ailleurs appelle ce serveur
 /// (la spécification impose 403). Les clients MCP n'envoient pas cet en-tête.
-fn foreign_origin(headers: &HeaderMap, base_url: &str) -> bool {
-    let own = reqwest::Url::parse(base_url).ok().map(|u| u.origin());
+fn foreign_origin(headers: &HeaderMap, own: [&str; 2]) -> bool {
+    let own = own.map(|u| reqwest::Url::parse(u).ok().map(|u| u.origin()));
     headers.get_all(header::ORIGIN).iter().any(|o| {
         let origin = o.to_str().ok().and_then(|o| reqwest::Url::parse(o).ok()).map(|u| u.origin()).filter(|o| o.is_tuple());
-        origin.is_none() || origin != own
+        origin.is_none() || !own.contains(&origin)
     })
 }
 
 async fn endpoint(State(state): State<AppState>, mut req: Request) -> Response {
     let refuse = |status: StatusCode, code: &str| (status, Json(serde_json::json!({ "error": code }))).into_response();
-    if foreign_origin(req.headers(), &state.base_url) {
+    if foreign_origin(req.headers(), [&state.base_url, &state.integrations_url]) {
         return refuse(StatusCode::FORBIDDEN, "invalid_origin");
     }
     let client = match Client::authenticate(&state.pool, req.headers()).await {
@@ -183,11 +183,12 @@ mod origin_tests {
             for o in origins {
                 h.append(header::ORIGIN, o.parse().unwrap());
             }
-            foreign_origin(&h, "https://looty.example.org")
+            foreign_origin(&h, ["https://looty.example.org", "https://hooks.example.org"])
         };
         assert!(!with(&[]));
         assert!(!with(&["https://looty.example.org"]));
         assert!(!with(&["https://looty.example.org:443"]));
+        assert!(!with(&["https://hooks.example.org"]));
         for bad in ["https://evil.example", "http://looty.example.org", "https://looty.example.org:8443", "https://looty.example.org.evil.example", "null", "", "looty.example.org", "file:///x"] {
             assert!(with(&[bad]), "{bad}");
         }

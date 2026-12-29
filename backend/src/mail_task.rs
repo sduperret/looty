@@ -48,7 +48,7 @@ fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-fn text_to_html(text: &str) -> String {
+pub(crate) fn text_to_html(text: &str) -> String {
     let link = |word: &str| {
         let e = esc(word);
         if word.starts_with("https://") || word.starts_with("http://") { format!("<a href=\"{e}\">{e}</a>") } else { e }

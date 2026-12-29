@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Github, Mail } from 'lucide-vue-next'
+import { Github, Mail, Webhook } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board, BoardExtension } from '~/types'
 import { api } from '~/composables/api'
@@ -12,6 +12,7 @@ import { confirmDialog } from '~/composables/useConfirm'
 
 /** Modules du tableau : actifs seulement si on le choisit (GLOSSARY : extension). */
 const props = defineProps<{ board: Board }>()
+const emit = defineEmits<{ (e: 'leave'): void }>()
 const { t } = useI18n()
 const { wsId } = useWorkspace()
 const { user } = useAuth()
@@ -20,7 +21,8 @@ const base = computed(() => `/api/boards/${props.board.id}/extensions`)
 const key = computed(() => ['board-extensions', props.board.id])
 const { data, isError } = useQuery({ queryKey: key, queryFn: () => api<BoardExtension[]>(base.value, { silent: true }) })
 
-const setup: Record<BoardExtension['key'], string> = { github: 'admin-github', email: 'admin-email' }
+const setup: Partial<Record<BoardExtension['key'], string>> = { github: 'admin-github', email: 'admin-email' }
+const ICON = { github: Github, email: Mail, webhook: Webhook }
 const busy = ref(false)
 
 /** Les réglages d'un module ne se montrent qu'à qui peut s'en servir ; un dépôt déjà relié se délie toujours. */
@@ -49,18 +51,19 @@ async function set(e: BoardExtension, active: boolean) {
     <UiSpinner v-else-if="!data" />
     <section v-for="e in data" :key="e.key" class="ext" :data-extension="e.key">
       <div class="head">
-        <span class="ic" aria-hidden="true"><Github v-if="e.key === 'github'" :size="18" /><Mail v-else :size="18" /></span>
+        <span class="ic" aria-hidden="true"><component :is="ICON[e.key]" :size="18" /></span>
         <div class="about">
           <h3 class="name">{{ t(`extensions.${e.key}.name`) }}</h3>
           <p class="hint">{{ t(`extensions.${e.key}.hint`) }}</p>
           <p v-if="e.blocked" class="hint why">{{ t(`extensions.${e.blocked}`) }}</p>
         </div>
-        <UiButton v-if="e.blocked === 'not_configured' && user?.is_super_admin" size="sm" :to="links.settings(wsId, setup[e.key])">{{ t('extensions.setUp') }}</UiButton>
+        <UiButton v-if="e.blocked === 'not_configured' && setup[e.key] && user?.is_super_admin" size="sm" :to="links.settings(wsId, setup[e.key]!)">{{ t('extensions.setUp') }}</UiButton>
         <UiSwitch :model-value="e.active" :disabled="locked(e)" :label="t(`extensions.${e.key}.name`)" @update:model-value="set(e, $event)" />
       </div>
       <div v-if="usable(e)" class="body">
         <BoardGithubLink v-if="e.key === 'github'" :board="board" />
-        <BoardMailAddress v-else :board="board" />
+        <BoardMailAddress v-else-if="e.key === 'email'" :board="board" />
+        <BoardHooks v-else :board="board" @leave="emit('leave')" />
       </div>
     </section>
   </div>

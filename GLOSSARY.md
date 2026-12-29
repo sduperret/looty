@@ -373,12 +373,16 @@ _Avoid_: validation, accord d'écriture
 Adresse qui reçoit, pour un espace, un message signé (HMAC) à chaque événement choisi (tâche créée, modifiée ou terminée ; document modifié ; événement créé ; annonce publiée). Géré par les administrateurs de l'espace ; les éléments personnels n'y sont jamais envoyés. Chaque livraison est journalisée et réessayée en cas d'échec.
 _Avoid_: callback, notification (réservé aux notifications de la boîte de réception)
 
+**Webhook entrant**:
+Adresse secrète d'un tableau, donnée à un autre outil (supervision, automatisation) pour qu'il y crée des tâches, les mette à jour et les termine. Il n'agit que sur les tâches qu'il a créées et ne lit rien. C'est une *extension*. À l'inverse, un *webhook* tout court envoie des messages hors de Looty.
+_Avoid_: webhook (seul), jeton d'accès, formulaire
+
 **Modèle**:
 Tableau (colonnes, étiquettes, tâches types) ou document enregistré par un administrateur d'un espace, proposé aux membres qui peuvent créer. Looty en fournit quelques-uns (suivi de projet, rétrospective, compte rendu de réunion, notes de cours, compte rendu de TP). Un élément personnel ne devient jamais un modèle. Pour les présentations : cinq modèles fournis (rapport, pitch, cours, réunion, portfolio) et les présentations qu'un administrateur marque « modèle », partagées avec tout l'espace ; la copie ne reprend ni commentaires, ni versions, ni pièces jointes.
 _Avoid_: gabarit, template (en français)
 
 **Extension**:
-Module fourni par Looty qu'on active sur un tableau dans ses paramètres : GitHub ou Tâches par mail. Inactive, elle n'affiche rien et ne fait rien ; la désactiver ne supprime aucune tâche, mais celle de GitHub délie les dépôts. À ne pas confondre avec une fonction toujours présente, comme les *dépendances*.
+Module fourni par Looty qu'on active sur un tableau dans ses paramètres : GitHub, Tâches par mail ou Webhook entrant. Inactive, elle n'affiche rien et ne fait rien ; la désactiver ne supprime aucune tâche, mais celle de GitHub délie les dépôts. À ne pas confondre avec une fonction toujours présente, comme les *dépendances*.
 _Avoid_: power-up, plugin, module complémentaire, greffon
 
 **Adresse de l'instance**:
