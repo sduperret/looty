@@ -1,13 +1,15 @@
 // Jeu de données « Looty Démo » (#145) : la commande backend `seed-demo` crée l'espace modèle en français et en
 // anglais, on le vérifie par l'API en se connectant comme chaque personnage, puis on la relance (idempotence).
 //   LOOTY_BACKEND_BIN : binaire du backend (défaut backend/target/debug/backend), lancé depuis backend/ avec DATABASE_URL.
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { B, ok } from '../lib/index.mjs'
 
 const backendDir = fileURLToPath(new URL('../../backend/', import.meta.url))
 const bin = process.env.LOOTY_BACKEND_BIN || backendDir + 'target/debug/backend'
-const seed = () => JSON.parse(execFileSync(bin, ['seed-demo'], { cwd: backendDir, env: process.env, timeout: 240_000 }).toString())
+// Asynchrone : bloqué, Node ne verrait pas le serveur fermer les connexions inactives et en réutiliserait une.
+const seed = async () => JSON.parse((await promisify(execFile)(bin, ['seed-demo'], { cwd: backendDir, env: process.env, timeout: 240_000, maxBuffer: 16 * 1024 * 1024 })).stdout)
 
 const session = async (email) => {
   const r = await fetch(`${B}/api/auth/dev-login?email=${encodeURIComponent(email)}&redirect=/`, { redirect: 'manual' })
@@ -26,7 +28,7 @@ const personalTasks = async (as) => {
   return (await Promise.all(boards.map((b) => as(`/api/boards/${b.id}`)))).flatMap((b) => b.columns.flatMap((c) => c.tasks)).length
 }
 
-const first = seed()
+const first = await seed()
 const DAY = 86_400_000
 for (const lang of ['fr', 'en']) {
   const out = first[lang]
@@ -98,7 +100,7 @@ for (const lang of ['fr', 'en']) {
 ok('English and French texts differ', first.fr.board_name !== first.en.board_name)
 
 // Relancer : on remplace l'espace au lieu d'en ajouter un.
-const again = seed()
+const again = await seed()
 for (const lang of ['fr', 'en']) {
   const admin = again[lang].characters.find((c) => c.role === 'admin')
   const as = await session(admin.email)
