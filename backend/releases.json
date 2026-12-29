@@ -4,6 +4,50 @@
   "releases": [
     {
       "platform": "web",
+      "version": "0.125.0",
+      "date": "2026-12-29",
+      "title": {
+        "en": "Tasks by email, dependencies, webhooks and bulk board actions",
+        "fr": "Tâches par mail, dépendances, webhooks et actions en lot"
+      },
+      "notes": {
+        "en": [
+          "**Tasks by email**: send an email to Looty or to a board’s address to create a task, with attachments and confirmation in the inbox; preview PDF, image and text attachments right in Mail.",
+          "**Task dependencies**: mark a task as *blocked by* another (even in another board), filter blocked tasks, and get notified when a blocker is completed.",
+          "**Board extensions & incoming webhooks**: turn GitHub, tasks by email and incoming webhooks on board by board from a dedicated Extensions screen; tools like Uptime Kuma or n8n can create, update and complete their own tasks via a secret `/api/hooks/board/` address (with optional `INTEGRATIONS_BASE_URL`).",
+          "**Faster boards & bulk actions**: select multiple tasks (`Ctrl`/`Shift`+click) to move, assign, label, prioritize, complete or delete them at once, use contextual board actions in the command palette, and open large boards faster."
+        ],
+        "fr": [
+          "**Tâches par mail** : écrivez à l’adresse de Looty ou d’un tableau pour créer une tâche avec ses pièces jointes et confirmation dans la boîte de réception ; prévisualisez les pièces jointes PDF, images et texte directement dans Mail.",
+          "**Dépendances entre tâches** : indiquez qu’une tâche est *bloquée par* une autre (y compris dans un autre tableau), filtrez les tâches bloquées et soyez prévenu quand le blocage est levé.",
+          "**Extensions de tableau et webhooks entrants** : activez GitHub, Tâches par mail et Webhooks entrants tableau par tableau depuis un écran Extensions dédié ; des outils comme Uptime Kuma ou n8n créent, mettent à jour et terminent leurs tâches via une adresse secrète `/api/hooks/board/` (avec `INTEGRATIONS_BASE_URL` en option).",
+          "**Tableaux plus rapides et actions en lot** : sélectionnez plusieurs tâches (`Ctrl`/`Maj`+clic) pour les déplacer, assigner, labelliser, prioriser, terminer ou supprimer d’un coup, accédez aux actions du tableau depuis la palette de commandes et profitez d’un chargement plus rapide des gros tableaux."
+        ]
+      }
+    },
+    {
+      "platform": "android",
+      "version": "0.41.0",
+      "date": "2026-12-29",
+      "title": {
+        "en": "Tasks by email and task dependencies",
+        "fr": "Tâches par mail et dépendances entre tâches"
+      },
+      "notes": {
+        "en": [
+          "**Tasks by email**: create a task from an email, confirm pending emails from the inbox, and view the original email on tasks created by mail.",
+          "**Task dependencies**: see what blocks a task or what it blocks right on the board and in the task screen, with a warning before completing a blocked task.",
+          "**Board extensions**: tasks created by incoming webhooks show their source on the task screen."
+        ],
+        "fr": [
+          "**Tâches par mail** : créez une tâche depuis un mail, confirmez les messages en attente depuis la boîte de réception et consultez le mail d’origine sur la tâche.",
+          "**Dépendances entre tâches** : voyez ce qui bloque une tâche ou ce qu’elle bloque sur le tableau et la fiche, avec un avertissement avant de terminer une tâche encore bloquée.",
+          "**Extensions de tableau** : les tâches créées par un webhook entrant affichent leur origine dans la fiche de la tâche."
+        ]
+      }
+    },
+    {
+      "platform": "web",
       "version": "0.124.0",
       "date": "2026-12-29",
       "title": {
