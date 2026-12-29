@@ -9,9 +9,9 @@ import { doneFor } from '~/utils/taskState'
 import { childrenOf } from '~/utils/taskTree'
 import { indexTasks, openBlockers } from '~/utils/taskLinks'
 
-const props = defineProps<{ board: Board; fullBoard: Board; canWrite: boolean; canValidate?: boolean; focusedId?: string | null }>()
+const props = defineProps<{ board: Board; fullBoard: Board; canWrite: boolean; canValidate?: boolean; focusedId?: string | null; selectedIds?: Set<string> }>()
 const emit = defineEmits<{
-  (e: 'open', t: Task): void
+  (e: 'open', t: Task, ev?: MouseEvent): void
   (e: 'toggle', t: Task, ev: MouseEvent): void
   (e: 'menu', t: Task, ev: MouseEvent): void
   (e: 'create', columnId: string, titles: string[], atTop: boolean, issue: number | null): void
@@ -62,9 +62,9 @@ function dueTone(tk: Task) {
         <template v-for="tk in col.tasks" :key="tk.id">
         <div
           class="lv-row"
-          :class="{ focused: focusedId === tk.id, done: tk.is_completed }"
+          :class="{ focused: focusedId === tk.id, selected: selectedIds?.has(tk.id), done: tk.is_completed }"
           :data-task-id="tk.id"
-          @click="emit('open', tk)"
+          @click="emit('open', tk, $event)"
           @contextmenu.prevent="emit('menu', tk, $event)"
         >
           <span class="lv-prio"><TaskPriorityIcon :priority="tk.priority" :size="14" /></span>
@@ -130,6 +130,7 @@ function dueTone(tk: Task) {
 }
 .lv-row:hover { background: var(--bg-hover); }
 .lv-row.focused { background: var(--bg-selected); box-shadow: inset 2px 0 0 var(--accent); }
+.lv-row.selected { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .lv-row.done .lv-title { color: var(--text-3); }
 .lv-prio { flex: none; display: grid; }
 .lv-status { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; }

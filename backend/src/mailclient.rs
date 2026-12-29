@@ -78,14 +78,14 @@ async fn open(a: &Account) -> ApiResult<Imap> {
         tokio::spawn(async {
             loop {
                 tokio::time::sleep(Duration::from_secs(60)).await;
-                let mut p = POOL.lock().unwrap();
+                let mut p = POOL.lock().unwrap_or_else(|e| e.into_inner());
                 p.values_mut().for_each(|v| v.retain(|(_, at)| at.elapsed() < IDLE));
                 p.retain(|_, v| !v.is_empty());
             }
         });
     });
     loop {
-        let idle = POOL.lock().unwrap().get_mut(&a.id).and_then(|v| v.pop());
+        let idle = POOL.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&a.id).and_then(|v| v.pop());
         let Some((mut s, at)) = idle else { break };
         if at.elapsed() < IDLE && matches!(tokio::time::timeout(Duration::from_secs(5), s.noop()).await, Ok(Ok(()))) {
             drain(&s);
@@ -106,7 +106,7 @@ async fn release(id: Uuid, mut s: Imap) {
         _ => return,
     }
     drain(&s);
-    let mut p = POOL.lock().unwrap();
+    let mut p = POOL.lock().unwrap_or_else(|e| e.into_inner());
     let v = p.entry(id).or_default();
     if v.len() < 2 {
         v.push((s, Instant::now()));
@@ -121,7 +121,7 @@ fn drain(s: &Imap) {
 
 /// Oublie les connexions d'un compte (mot de passe changé, compte supprimé).
 pub(crate) fn forget(id: Uuid) {
-    POOL.lock().unwrap().remove(&id);
+    POOL.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
 }
 
 // ---------------------------------------------------------------------------

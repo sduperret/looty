@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Search, ListFilter, SlidersHorizontal, X, Check, UserRound, Tag, Signal, CalendarDays, ArrowUpDown, Ban, Hourglass, Github, Mail, Plug, Webhook } from 'lucide-vue-next'
 import type { Board, BoardExtension } from '~/types'
-import type { DueFilter, OriginFilter, BoardFilters } from '~/composables/useBoardFilters'
+import type { DueFilter, OriginFilter } from '~/utils/boardFilters'
+import type { BoardFilters } from '~/composables/useBoardFilters'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { useI18n } from '~/composables/useI18n'
 import { PRIORITIES } from '~/composables/useBoard'

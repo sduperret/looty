@@ -22,6 +22,20 @@ export default {
     origin: 'Origin', originValues: { github: 'GitHub', mail: 'Mail', webhook: 'Webhook' },
     due: { overdue: 'Overdue', today: 'Today', week: 'This week', none: 'No due date' },
   },
+  bulk: {
+    label: 'Actions on {count} selected tasks',
+    countOne: '{count} selected',
+    countMany: '{count} selected',
+    move: 'Move',
+    assign: 'Assign',
+    labelBtn: 'Label',
+    complete: 'Complete',
+    clear: 'Clear selection (Esc)',
+    done: '{count} task(s) updated',
+    deleted: '{count} task(s) deleted',
+    deleteTitle: 'Delete {count} tasks?',
+    deleteMessage: 'Selected tasks will be moved to the trash.',
+  },
   boardSort: {
     label: 'Sort', by: 'Sort: {key}', direction: 'Order',
     keys: {

@@ -1,6 +1,25 @@
-import { ref } from 'vue'
+import { onBeforeUnmount, ref, watchEffect, type Component } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import type { Priority } from '~/types'
+
+/** Action contextuelle enregistrée par la page active dans la palette de commandes. */
+export interface PageCommand {
+  id: string
+  group: string
+  label: string
+  hint?: string
+  icon?: Component
+  shortcut?: string | string[]
+  keywords?: string
+  run: () => void
+}
+const pageCommands = ref<PageCommand[]>([])
+
+/** Enregistre des commandes contextuelles tant que le composant est monté. */
+export function usePageCommands(getter: () => PageCommand[]) {
+  watchEffect(() => { pageCommands.value = getter() })
+  onBeforeUnmount(() => { pageCommands.value = [] })
+}
 
 /** État d'interface global (barre latérale, palette, dialogues de création). */
 const sidebarOpen = ref(false) // tiroir mobile
@@ -62,5 +81,6 @@ export function useUi() {
     openCreateTask,
     expandedPages,
     sectionsCollapsed,
+    pageCommands,
   }
 }
