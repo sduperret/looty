@@ -74,7 +74,7 @@ export default {
     reason: {
       invalid_json: 'Le message n’est pas du JSON valide.', title_required: 'Il manque le titre.', invalid_title: 'Le titre doit être du texte.', invalid_description: 'La description doit être du texte.',
       invalid_priority: 'La priorité doit être un nombre de 0 à 4.', invalid_due_date: 'L’échéance n’est pas valide.', invalid_key: 'La clé n’est pas valide, ou trop longue.',
-      invalid_done: '« done » doit valoir true ou false.', key_required: '« done » a besoin d’une clé.', nothing_to_complete: 'Aucune tâche ouverte n’a cette clé.', linked_to_issue: 'La tâche suit une issue GitHub.',
+      invalid_done: '« done » doit valoir true ou false.', key_required: '« done » a besoin d’une clé.', nothing_to_complete: 'Aucune tâche ouverte n’a cette clé.', linked_to_issue: 'La tâche suit une issue GitHub.', open_subtasks: 'La tâche a encore des sous-tâches ouvertes.',
       too_many_messages: 'Trop de messages en une minute.', too_many_open_tasks: 'Ce webhook a déjà 500 tâches ouvertes.', board_has_no_column: 'Le tableau n’a pas de colonne.',
     },
   },

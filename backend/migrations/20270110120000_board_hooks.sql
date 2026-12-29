@@ -10,12 +10,17 @@ CREATE TABLE board_hooks (
 );
 CREATE INDEX idx_board_hooks_board ON board_hooks(board_id);
 
--- Tâches créées par un webhook. Le nom survit au webhook.
+-- Tâches créées par un webhook. Le nom survit au webhook. `sent_*` : dernières valeurs écrites par le webhook ; un champ
+-- qui en diffère a été modifié par quelqu'un.
 CREATE TABLE board_hook_tasks (
     task_id UUID PRIMARY KEY REFERENCES tasks_all(id) ON DELETE CASCADE,
     hook_id UUID REFERENCES board_hooks(id) ON DELETE SET NULL,
     hook_name TEXT NOT NULL,
-    key TEXT
+    key TEXT,
+    sent_title TEXT,
+    sent_description TEXT,
+    sent_priority INTEGER,
+    sent_due_date TIMESTAMPTZ
 );
 CREATE INDEX idx_board_hook_tasks_hook ON board_hook_tasks(hook_id, key);
 

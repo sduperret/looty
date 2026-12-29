@@ -12,6 +12,7 @@ import { confirmDialog } from '~/composables/useConfirm'
 
 /** Modules du tableau : actifs seulement si on le choisit (GLOSSARY : extension). */
 const props = defineProps<{ board: Board }>()
+const emit = defineEmits<{ (e: 'leave'): void }>()
 const { t } = useI18n()
 const { wsId } = useWorkspace()
 const { user } = useAuth()
@@ -62,7 +63,7 @@ async function set(e: BoardExtension, active: boolean) {
       <div v-if="usable(e)" class="body">
         <BoardGithubLink v-if="e.key === 'github'" :board="board" />
         <BoardMailAddress v-else-if="e.key === 'email'" :board="board" />
-        <BoardHooks v-else :board="board" />
+        <BoardHooks v-else :board="board" @leave="emit('leave')" />
       </div>
     </section>
   </div>

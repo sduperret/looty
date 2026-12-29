@@ -38,6 +38,8 @@ curl -X POST 'https://looty.example.org/api/hooks/board/SECRET' \
 
 Sans `key`, chaque message crée une tâche. Une fois la tâche terminée, le message suivant de même clé en crée une nouvelle.
 
+Un message ne remplace jamais ce que quelqu’un a modifié dans la tâche : le titre, la description, la priorité ou l’échéance changés à la main restent. Une tâche qui a des sous-tâches ouvertes n’est pas terminée par `done` : le message est ignoré.
+
 Looty répond `{"status": "created"}`, `updated`, `completed` ou `ignored`. Une erreur donne sa raison, par exemple `{"error": "title_required"}`. Les mêmes informations sont dans **Messages reçus**, qui garde les 20 derniers, sans leur contenu.
 
 Un webhook accepte 60 messages par minute, de 64 Ko chacun, et 500 tâches ouvertes. Au-delà, il refuse les messages.
@@ -50,12 +52,12 @@ Ajoutez une notification de type **Webhook**, collez l’adresse, choisissez un 
 {
   "title": {{ msg | json }},
   "description": {{ hostnameOrURL | json }},
-  "key": {{ monitorJSON.id | default: "test" | json }},
+  "key": {{ monitorJSON.id | default: msg | truncate: 200 | json }},
   "done": {% if heartbeatJSON.status == 1 %}true{% else %}false{% endif %}
 }
 ```
 
-Chaque sonde a une tâche : créée quand la sonde tombe, terminée quand elle revient. Le bouton **Test** crée aussi une tâche.
+Chaque sonde a une tâche : créée quand la sonde tombe, terminée quand elle revient. Le bouton **Test** et les avis d’expiration (certificat, nom de domaine) créent aussi une tâche, que Uptime Kuma ne termine jamais : terminez-la vous-même.
 
 ## n8n et les autres outils d’automatisation
 

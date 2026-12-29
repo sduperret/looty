@@ -89,7 +89,7 @@ const colorOpen = ref<Record<string, boolean>>({})
       </div>
     </div>
 
-    <BoardExtensions v-else-if="tab === 'extensions'" :board="board" />
+    <BoardExtensions v-else-if="tab === 'extensions'" :board="board" @leave="open = false" />
 
     <div v-else class="pane">
       <div class="lbl-list">

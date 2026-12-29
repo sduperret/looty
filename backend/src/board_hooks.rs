@@ -345,25 +345,15 @@ async fn apply(state: &AppState, hook: &Target, m: &Message) -> ApiResult<Outcom
     match open {
         // Son texte et son état se décident sur GitHub, au nom d'une personne (ADR 0026).
         Some((task, true)) => Ok(Ok(("ignored", Some("linked_to_issue"), Some(task)))),
+        // Comme pour une personne : ce qui reste à faire n'est pas déclaré fait.
+        Some((task, false)) if m.done && has_open_subtasks(pool, task).await? => Ok(Ok(("ignored", Some("open_subtasks"), Some(task)))),
         Some((task, false)) if m.done => {
             crate::board::set_completed_externally(state, hook.board_id, task, true, None, Some(&hook.name), None).await?;
             crate::board::emit_task(state, hook.workspace_id, "TASK_UPDATED", task).await;
             Ok(Ok(("completed", None, Some(task))))
         }
         Some((task, false)) => {
-            let changed = sqlx::query(
-                "UPDATE tasks SET title = $2, description = COALESCE($3, description), priority = COALESCE($4, priority), due_date = COALESCE($5, due_date), updated_at = NOW()
-                 WHERE id = $1 AND (title, description, priority, due_date) IS DISTINCT FROM ($2, COALESCE($3, description), COALESCE($4, priority), COALESCE($5, due_date))",
-            )
-            .bind(task)
-            .bind(&m.title)
-            .bind(&m.description)
-            .bind(m.priority)
-            .bind(m.due_date)
-            .execute(pool)
-            .await?
-            .rows_affected();
-            if changed > 0 {
+            if rewrite(pool, task, m).await? {
                 crate::board::emit_task(state, hook.workspace_id, "TASK_UPDATED", task).await;
             }
             Ok(Ok(("updated", None, Some(task))))
@@ -371,6 +361,52 @@ async fn apply(state: &AppState, hook: &Target, m: &Message) -> ApiResult<Outcom
         None if m.done => Ok(Ok(("ignored", Some("nothing_to_complete"), None))),
         None => add(state, hook, m).await,
     }
+}
+
+async fn has_open_subtasks(pool: &PgPool, task: Uuid) -> ApiResult<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM tasks s WHERE s.parent_id = $1 AND NOT s.is_completed AND NOT EXISTS(SELECT 1 FROM github_issues g WHERE g.task_id = s.id))").bind(task).fetch_one(pool).await?)
+}
+
+/// Reporte le message sur la tâche, sauf dans les champs que quelqu'un a modifiés. Renvoie si la tâche a changé.
+async fn rewrite(pool: &PgPool, task: Uuid, m: &Message) -> ApiResult<bool> {
+    let mut tx = pool.begin().await?;
+    let changed = sqlx::query(
+        "UPDATE tasks t SET title = n.title, description = n.description, priority = n.priority, due_date = n.due_date, updated_at = NOW()
+         FROM (SELECT o.id,
+                      CASE WHEN o.title = k.sent_title THEN $2 ELSE o.title END AS title,
+                      CASE WHEN $3::text IS NOT NULL AND o.description IS NOT DISTINCT FROM k.sent_description THEN $3 ELSE o.description END AS description,
+                      CASE WHEN $4::int IS NOT NULL AND o.priority = k.sent_priority THEN $4 ELSE o.priority END AS priority,
+                      CASE WHEN $5::timestamptz IS NOT NULL AND o.due_date IS NOT DISTINCT FROM k.sent_due_date THEN $5 ELSE o.due_date END AS due_date
+               FROM tasks o JOIN board_hook_tasks k ON k.task_id = o.id WHERE o.id = $1) n
+         WHERE t.id = n.id AND (t.title, t.description, t.priority, t.due_date) IS DISTINCT FROM (n.title, n.description, n.priority, n.due_date)",
+    )
+    .bind(task)
+    .bind(&m.title)
+    .bind(&m.description)
+    .bind(m.priority)
+    .bind(m.due_date)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        > 0;
+    // Un champ gardé conserve l'ancienne valeur envoyée : le webhook le reprend si la personne y revient.
+    sqlx::query(
+        "UPDATE board_hook_tasks k SET
+             sent_title = CASE WHEN t.title = $2 THEN $2 ELSE k.sent_title END,
+             sent_description = CASE WHEN t.description = $3 THEN $3 ELSE k.sent_description END,
+             sent_priority = CASE WHEN t.priority = $4 THEN $4 ELSE k.sent_priority END,
+             sent_due_date = CASE WHEN t.due_date = $5 THEN $5 ELSE k.sent_due_date END
+         FROM tasks t WHERE k.task_id = $1 AND t.id = k.task_id",
+    )
+    .bind(task)
+    .bind(&m.title)
+    .bind(&m.description)
+    .bind(m.priority)
+    .bind(m.due_date)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(changed)
 }
 
 async fn add(state: &AppState, hook: &Target, m: &Message) -> ApiResult<Outcome> {
@@ -394,7 +430,16 @@ async fn add(state: &AppState, hook: &Target, m: &Message) -> ApiResult<Outcome>
         .bind(hook.private_to)
         .fetch_one(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO board_hook_tasks (task_id, hook_id, hook_name, key) VALUES ($1, $2, $3, $4)").bind(task).bind(hook.id).bind(&hook.name).bind(&m.key).execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO board_hook_tasks (task_id, hook_id, hook_name, key, sent_title, sent_description, sent_priority, sent_due_date)
+         SELECT id, $2, $3, $4, title, description, priority, due_date FROM tasks WHERE id = $1",
+    )
+    .bind(task)
+    .bind(hook.id)
+    .bind(&hook.name)
+    .bind(&m.key)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     crate::board::emit_task(state, hook.workspace_id, "TASK_CREATED", task).await;
     Ok(Ok(("created", None, Some(task))))
@@ -550,6 +595,88 @@ mod tests {
         assert_eq!(w.send(&one, json!({ "key": "k", "done": true })).await.1["status"], "ignored");
         assert_eq!(w.send(&one, json!({ "title": "Again", "key": "k" })).await.1["status"], "created");
         assert_eq!(w.tasks().await[0], ("One".to_string(), false, col));
+    }
+
+    async fn edit(w: &W, sql: &str) {
+        sqlx::query(sqlx::AssertSqlSafe(sql.to_string())).execute(&w.pool).await.unwrap();
+    }
+
+    #[sqlx::test]
+    async fn what_someone_wrote_survives_the_next_message(pool: PgPool) {
+        let w = W::new(pool).await;
+        let (_, url) = w.hook(None).await;
+        let now = || async { sqlx::query_as::<_, (String, Option<String>, i32, Option<NaiveDate>)>("SELECT title, description, priority, due_date::date FROM tasks").fetch_one(&w.pool).await.unwrap() };
+        let day = |d| NaiveDate::from_ymd_opt(2027, 1, d);
+        w.send(&url, json!({ "title": "Down", "key": "a", "priority": 3 })).await;
+        edit(&w, "UPDATE tasks SET description = '<p>My notes</p>', priority = 1").await;
+        assert_eq!(w.send(&url, json!({ "title": "Down 5 min", "description": "auto", "priority": 2, "due_date": "2027-01-05", "key": "a" })).await.1["status"], "updated");
+        assert_eq!(now().await, ("Down 5 min".into(), Some("<p>My notes</p>".into()), 1, day(5)), "untouched fields still follow the messages");
+
+        edit(&w, "UPDATE tasks SET title = 'Disk of the NAS', due_date = NULL").await;
+        for _ in 0..2 {
+            w.send(&url, json!({ "title": "Down 9 min", "due_date": "2027-01-09", "key": "a" })).await;
+        }
+        assert_eq!(now().await, ("Disk of the NAS".into(), Some("<p>My notes</p>".into()), 1, None));
+        edit(&w, "UPDATE tasks SET title = 'Down 5 min'").await;
+        w.send(&url, json!({ "title": "Down 12 min", "key": "a" })).await;
+        assert_eq!(now().await.0, "Down 12 min", "back to the text sent: the messages apply again");
+    }
+
+    #[sqlx::test]
+    async fn open_subtasks_keep_the_task_open(pool: PgPool) {
+        let w = W::new(pool).await;
+        let (id, url) = w.hook(None).await;
+        w.send(&url, json!({ "title": "Down", "key": "a" })).await;
+        edit(&w, "INSERT INTO tasks (column_id, parent_id, title, position) SELECT column_id, id, 'Write the report', 1 FROM tasks").await;
+        assert_eq!(w.send(&url, json!({ "key": "a", "done": true })).await, (200, json!({ "status": "ignored" })));
+        let (_, log) = w.api(w.ana, "GET", &format!("/hooks/{id}/messages"), Value::Null).await;
+        assert_eq!((&log[0]["reason"], &log[0]["task_title"]), (&json!("open_subtasks"), &json!("Down")));
+        edit(&w, "UPDATE tasks SET is_completed = true WHERE parent_id IS NOT NULL").await;
+        assert_eq!(w.send(&url, json!({ "key": "a", "done": true })).await.1["status"], "completed");
+    }
+
+    #[sqlx::test]
+    async fn a_repeating_task_comes_back_after_done(pool: PgPool) {
+        let w = W::new(pool).await;
+        let (_, url) = w.hook(None).await;
+        w.send(&url, json!({ "title": "Backup", "key": "b", "due_date": "2026-01-01" })).await;
+        edit(&w, "UPDATE tasks SET repeat = 'weekly'").await;
+        assert_eq!(w.send(&url, json!({ "key": "b", "done": true })).await.1["status"], "completed");
+        assert_eq!(w.tasks().await.iter().map(|t| t.1).collect::<Vec<_>>(), [true, false]);
+        let next: DateTime<Utc> = sqlx::query_scalar("SELECT due_date FROM tasks WHERE NOT is_completed").fetch_one(&w.pool).await.unwrap();
+        assert!(next > Utc::now(), "{next}");
+    }
+
+    #[sqlx::test]
+    async fn a_task_that_became_an_issue_is_left_alone(pool: PgPool) {
+        let w = W::new(pool).await;
+        let (id, url) = w.hook(None).await;
+        w.send(&url, json!({ "title": "Down", "key": "a" })).await;
+        edit(&w, "INSERT INTO github_boards (board_id, repo_id, repo, private) SELECT id, 7, 'o/r', false FROM boards").await;
+        edit(&w, "INSERT INTO github_issues (board_id, repo_id, number, task_id, url, state, content_hash) SELECT b.id, 7, 1, t.id, 'https://github.com/o/r/issues/1', 'open', '' FROM boards b, tasks t").await;
+        for m in [json!({ "title": "Other", "key": "a" }), json!({ "key": "a", "done": true })] {
+            assert_eq!(w.send(&url, m).await.1["status"], "ignored");
+        }
+        assert_eq!(w.tasks().await, [("Down".to_string(), false, w.cols[0])]);
+        assert_eq!(w.api(w.ana, "GET", &format!("/hooks/{id}/messages"), Value::Null).await.1[0]["reason"], "linked_to_issue");
+    }
+
+    #[sqlx::test]
+    async fn trash_missing_columns_and_too_many_tasks(pool: PgPool) {
+        let w = W::new(pool).await;
+        let (_, url) = w.hook(Some(w.cols[1])).await;
+        w.send(&url, json!({ "title": "Down", "key": "a" })).await;
+        edit(&w, "UPDATE tasks_all SET deleted_at = NOW()").await;
+        assert_eq!(w.send(&url, json!({ "key": "a", "done": true })).await.1["status"], "ignored");
+        assert_eq!(w.send(&url, json!({ "title": "Down again", "key": "a" })).await.1["status"], "created");
+        edit(&w, "WITH n AS (INSERT INTO tasks_all (column_id, title, position) SELECT (SELECT id FROM board_columns WHERE name = 'Todo'), 'f', g FROM generate_series(1, 499) g RETURNING id)
+                  INSERT INTO board_hook_tasks (task_id, hook_id, hook_name) SELECT id, (SELECT id FROM board_hooks), 'x' FROM n").await;
+        assert_eq!(w.send(&url, json!({ "title": "x" })).await, (400, json!({ "error": "too_many_open_tasks" })));
+        assert_eq!(w.send(&url, json!({ "key": "a", "done": true })).await.1["status"], "completed", "what is open can still be completed");
+        edit(&w, "DELETE FROM board_columns WHERE name = 'Alerts'").await;
+        assert_eq!(w.send(&url, json!({ "title": "x" })).await.1["status"], "created", "first column instead of the deleted one");
+        edit(&w, "DELETE FROM board_columns").await;
+        assert_eq!(w.send(&url, json!({ "title": "x" })).await, (400, json!({ "error": "board_has_no_column" })));
     }
 
     #[sqlx::test]

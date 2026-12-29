@@ -188,6 +188,7 @@ mod origin_tests {
         assert!(!with(&[]));
         assert!(!with(&["https://looty.example.org"]));
         assert!(!with(&["https://looty.example.org:443"]));
+        assert!(!with(&["https://hooks.example.org"]));
         for bad in ["https://evil.example", "http://looty.example.org", "https://looty.example.org:8443", "https://looty.example.org.evil.example", "null", "", "looty.example.org", "file:///x"] {
             assert!(with(&[bad]), "{bad}");
         }

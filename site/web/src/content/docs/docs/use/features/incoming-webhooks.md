@@ -38,6 +38,8 @@ curl -X POST 'https://looty.example.org/api/hooks/board/SECRET' \
 
 Without a `key`, each message creates a task. Once a task is completed, the next message with its key creates a new one.
 
+A message never replaces what someone changed in the task: a title, description, priority or due date edited by hand stays. `done` does not complete a task that has open sub-tasks: the message is ignored.
+
 Looty answers `{"status": "created"}`, `updated`, `completed` or `ignored`. An error gives its reason, for example `{"error": "title_required"}`. The same information is in **Messages received**, which keeps the last 20, without their content.
 
 A webhook accepts 60 messages a minute, 64 KB each, and 500 open tasks. Beyond that, it refuses messages.
@@ -50,12 +52,12 @@ Add a notification of type **Webhook**, paste the address, choose **Custom body*
 {
   "title": {{ msg | json }},
   "description": {{ hostnameOrURL | json }},
-  "key": {{ monitorJSON.id | default: "test" | json }},
+  "key": {{ monitorJSON.id | default: msg | truncate: 200 | json }},
   "done": {% if heartbeatJSON.status == 1 %}true{% else %}false{% endif %}
 }
 ```
 
-Each monitor has one task: created when the monitor goes down, completed when it is up again. The **Test** button creates a task too.
+Each monitor has one task: created when the monitor goes down, completed when it is up again. The **Test** button and the expiry notices (certificate, domain name) also create a task, which Uptime Kuma never completes: complete it yourself.
 
 ## n8n and other automation tools
 

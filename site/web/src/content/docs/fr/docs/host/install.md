@@ -66,7 +66,7 @@ Pour exempter les webhooks et MCP d'une page de connexion :
 ```text
 # Caddy, avec Authelia
 looty.example.org {
-	@login not path /api/hooks/* /api/mcp /api/mcp/*
+	@login not path /api/hooks/* /api/github/webhook /api/mcp /api/mcp/*
 	forward_auth @login authelia:9091 {
 		uri /api/authz/forward-auth
 	}
@@ -76,8 +76,10 @@ looty.example.org {
 
 ```nginx
 # nginx, à côté des emplacements protégés par auth_request
-location ~ ^/api/(hooks/|mcp(/|$)) {
+location ~ ^/api/(hooks/|github/webhook$|mcp(/|$)) {
     auth_request off;
+    # Images envoyées par MCP : 10 Mo, un peu plus en base64.
+    client_max_body_size 20m;
     proxy_pass http://backend:8080;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $remote_addr;
@@ -87,7 +89,7 @@ location ~ ^/api/(hooks/|mcp(/|$)) {
 
 ```yaml
 # Traefik, étiquettes du service backend : un routeur sans le middleware de connexion. Remplacez looty par votre APP_NAME, et reprenez les étiquettes entrypoints et tls du routeur looty-api.
-- "traefik.http.routers.looty-hooks.rule=Host(`looty.example.org`) && (PathPrefix(`/api/hooks/`) || PathPrefix(`/api/mcp`))"
+- "traefik.http.routers.looty-hooks.rule=Host(`looty.example.org`) && (PathPrefix(`/api/hooks/`) || Path(`/api/github/webhook`) || PathPrefix(`/api/mcp`))"
 - "traefik.http.routers.looty-hooks.priority=1000"
 - "traefik.http.routers.looty-hooks.service=looty-api"
 ```
@@ -98,7 +100,7 @@ Une instance accessible seulement depuis votre réseau peut quand même recevoir
 
 ```text
 hooks.example.org {
-	@integrations path /api/hooks/* /api/mcp /api/mcp/*
+	@integrations path /api/hooks/* /api/github/webhook /api/mcp /api/mcp/*
 	handle @integrations {
 		reverse_proxy backend:8080
 	}

@@ -13,6 +13,7 @@ interface Hook { id: string; name: string; column_id: string | null; created_at:
 interface Received { status: 'created' | 'updated' | 'completed' | 'ignored' | 'refused'; reason: string | null; task_id: string | null; task_title: string | null; received_at: string }
 
 const props = defineProps<{ board: Board }>()
+const emit = defineEmits<{ (e: 'leave'): void }>()
 const { t, relativeTime } = useI18n()
 const { wsId } = useWorkspace()
 const qc = useQueryClient()
@@ -64,7 +65,18 @@ function copy(text: string) {
   toast.success(t('common.copied'))
 }
 
+// L'adresse remplace la fenêtre qui avait le focus : sans cela, il se perdrait derrière elle.
+const newButton = ref<{ $el: HTMLElement } | null>(null)
+const copyButton = ref<{ $el: HTMLElement } | null>(null)
+watch(address, () => nextTick(() => (address.value ? copyButton : newButton).value?.$el.focus()))
+
 const logOf = ref<Hook | null>(null)
+/** La tâche s'ouvre dans cette page, sous les fenêtres : elles se ferment, sauf si le lien part dans un autre onglet. */
+function follow(e: MouseEvent) {
+  if (e.ctrlKey || e.metaKey || e.shiftKey) return
+  logOf.value = null
+  emit('leave')
+}
 const { data: log } = useQuery({
   queryKey: computed(() => [...key.value, 'messages', logOf.value?.id]),
   queryFn: () => api<Received[]>(`${base.value}/${logOf.value!.id}/messages`),
@@ -77,7 +89,7 @@ const { data: log } = useQuery({
   <div class="bh">
     <div class="bh-top">
       <p class="field-hint">{{ t('boardHooks.intro') }} <a :href="docs" target="_blank" rel="noopener">{{ t('boardHooks.docs') }}</a></p>
-      <UiButton size="sm" :icon="Plus" @click="edit(null)">{{ t('boardHooks.new') }}</UiButton>
+      <UiButton ref="newButton" size="sm" :icon="Plus" @click="edit(null)">{{ t('boardHooks.new') }}</UiButton>
     </div>
     <ul v-if="data?.length" class="bh-list">
       <li v-for="h in data" :key="h.id" class="bh-row" :data-hook="h.name">
@@ -108,7 +120,7 @@ const { data: log } = useQuery({
 
     <UiDialog :open="!!address" :title="t('boardHooks.addressTitle')" :width="560" @update:open="(v) => !v && (address = null)">
       <p class="field-hint">{{ t('boardHooks.addressHint') }}</p>
-      <div class="bh-code"><code data-hook-address>{{ address }}</code><UiButton size="sm" :icon="Copy" @click="copy(address!)">{{ t('common.copy') }}</UiButton></div>
+      <div class="bh-code"><code data-hook-address>{{ address }}</code><UiButton ref="copyButton" size="sm" :icon="Copy" @click="copy(address!)">{{ t('common.copy') }}</UiButton></div>
       <p class="field-hint">{{ t('boardHooks.tryIt') }}</p>
       <div class="bh-code"><code>{{ example }}</code><UiButton size="sm" :icon="Copy" @click="copy(example)">{{ t('common.copy') }}</UiButton></div>
       <template #footer><UiButton variant="primary" @click="address = null">{{ t('common.done') }}</UiButton></template>
@@ -119,8 +131,10 @@ const { data: log } = useQuery({
       <ul class="bh-log">
         <li v-for="(m, i) in log ?? []" :key="i">
           <span class="bh-status" :class="m.status">{{ t(`boardHooks.status.${m.status}`) }}</span>
-          <NuxtLink v-if="m.task_id && m.task_title" class="bh-what truncate" :to="links.task(wsId, board.id, m.task_id)">{{ m.task_title }}</NuxtLink>
-          <span v-else class="bh-what">{{ m.reason ? t(`boardHooks.reason.${m.reason}`) : '' }}</span>
+          <div class="bh-what">
+            <NuxtLink v-if="m.task_id && m.task_title" class="bh-task truncate" :to="links.task(wsId, board.id, m.task_id)" @click="follow">{{ m.task_title }}</NuxtLink>
+            <span v-if="m.reason">{{ t(`boardHooks.reason.${m.reason}`) }}</span>
+          </div>
           <span class="field-hint">{{ relativeTime(m.received_at) }}</span>
         </li>
       </ul>
@@ -147,7 +161,9 @@ const { data: log } = useQuery({
 .bh-status { flex: none; min-width: 84px; font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
 .bh-status.refused { color: color-mix(in srgb, var(--red) 60%, var(--text)); }
 .bh-what { flex: 1; min-width: 0; color: var(--text); }
-a.bh-what:hover { text-decoration: underline; }
+.bh-task { display: block; color: inherit; }
+.bh-task:hover { text-decoration: underline; }
+.bh-task + span { color: var(--text-2); font-size: var(--fs-sm); }
 .select {
   display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; min-width: 240px; border-radius: var(--r-sm);
   border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text); text-align: left;

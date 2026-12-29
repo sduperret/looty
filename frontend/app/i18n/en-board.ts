@@ -74,7 +74,7 @@ export default {
     reason: {
       invalid_json: 'The message is not valid JSON.', title_required: 'The title is missing.', invalid_title: 'The title must be text.', invalid_description: 'The description must be text.',
       invalid_priority: 'The priority must be a number from 0 to 4.', invalid_due_date: 'The due date is not valid.', invalid_key: 'The key is not valid, or too long.',
-      invalid_done: '“done” must be true or false.', key_required: '“done” needs a key.', nothing_to_complete: 'No open task has this key.', linked_to_issue: 'The task follows a GitHub issue.',
+      invalid_done: '“done” must be true or false.', key_required: '“done” needs a key.', nothing_to_complete: 'No open task has this key.', linked_to_issue: 'The task follows a GitHub issue.', open_subtasks: 'The task still has open sub-tasks.',
       too_many_messages: 'Too many messages in one minute.', too_many_open_tasks: 'This webhook already has 500 open tasks.', board_has_no_column: 'The board has no column.',
     },
   },
