@@ -1,18 +1,20 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronDown, Copy, KeyRound, Pencil, Plus, ScrollText, Send, Trash2 } from 'lucide-vue-next'
+import { ArrowLeft, Copy, KeyRound, MoreHorizontal, Pencil, Plus, ScrollText, Send, Trash2 } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board } from '~/types'
+import type { MenuItem } from '~/components/ui/Menu.vue'
 import { api, errorMessage } from '~/composables/api'
 import { links, useWorkspace } from '~/composables/useWorkspace'
 import { currentLocale, useI18n } from '~/composables/useI18n'
 import { confirmDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
-import { N8N_BODY, UPTIME_KUMA_BODY } from '~/utils/hookTemplates'
+import { useLeaveGuard } from '~/composables/useLeaveGuard'
+import { UPTIME_KUMA_BODY } from '~/utils/hookTemplates'
 
 /** Webhooks entrants du tableau (GLOSSARY) : création, adresse et journal intégrés dans la page de l'extension. */
 interface Hook { id: string; name: string; column_id: string | null; created_at: string; last_received_at: string | null }
 interface Received { status: 'created' | 'updated' | 'completed' | 'ignored' | 'refused'; reason: string | null; task_id: string | null; task_title: string | null; received_at: string }
-type Tool = 'kuma' | 'n8n' | 'other'
+type Tool = 'kuma' | 'other'
 
 const props = defineProps<{ board: Board; firstStep?: boolean }>()
 const emit = defineEmits<{ (e: 'leave'): void }>()
@@ -34,10 +36,14 @@ const hint = (h: Hook) => `${columnName(h.column_id)} · ${h.last_received_at ? 
 
 const toolOptions = computed(() => [
   { value: 'kuma' as Tool, label: 'Uptime Kuma' },
-  { value: 'n8n' as Tool, label: 'n8n' },
   { value: 'other' as Tool, label: t('boardHooks.toolOther') },
 ])
-const toolPlaceholder = computed(() => (form.tool === 'kuma' ? 'Uptime Kuma' : form.tool === 'n8n' ? 'n8n' : t('boardHooks.namePlaceholder')))
+const rowMenu = (h: Hook): MenuItem[] => [
+  { label: t('common.edit'), icon: Pencil, onSelect: () => edit(h) },
+  { label: t('boardHooks.renew'), icon: KeyRound, onSelect: () => renew(h) },
+  { divider: true },
+  { label: t('common.delete'), icon: Trash2, danger: true, onSelect: () => remove(h) },
+]
 
 const view = ref<'list' | 'form' | 'address' | 'log'>('list')
 const editing = ref<Hook | null>(null)
@@ -63,6 +69,7 @@ async function save() {
       view.value = 'list'
     } else {
       const res = await api<{ id: string; url: string }>(base.value, { method: 'POST', body, silent: true })
+      copied.value = false
       created.value = { id: res.id, name: body.name, url: res.url, tool: form.tool }
       view.value = 'address'
     }
@@ -72,6 +79,7 @@ async function save() {
 async function renew(h: Hook) {
   if (!(await confirmDialog({ title: t('boardHooks.renewTitle'), message: t('boardHooks.renewMessage', { name: h.name }), confirmLabel: t('boardHooks.renew'), danger: true }))) return
   const res = await api<{ url: string }>(`${base.value}/${h.id}/secret`, { method: 'POST' })
+  copied.value = false
   created.value = { id: h.id, name: h.name, url: res.url, tool: 'other' }
   view.value = 'address'
 }
@@ -86,23 +94,32 @@ function closeAddress() {
 }
 function openCreatedLog() {
   if (!created.value) return
-  const id = created.value.id
-  const name = created.value.name
-  const hook = data.value?.find((h) => h.id === id) ?? { id, name, column_id: null, created_at: new Date().toISOString(), last_received_at: null }
-  created.value = null
-  openLog(hook)
+  const { id, name } = created.value
+  openLog(data.value?.find((h) => h.id === id) ?? { id, name, column_id: null, created_at: new Date().toISOString(), last_received_at: null })
 }
-function copy(text: string) {
-  navigator.clipboard.writeText(text)
+async function copy(text: string) {
+  await navigator.clipboard.writeText(text)
   toast.success(t('common.copied'))
 }
 
-// Le focus suit l'adresse secrète quand elle remplace le formulaire ou la liste.
+// L'adresse n'est montrée qu'une fois : tant qu'elle n'est pas copiée, rien ne la fait disparaître sans prévenir.
+const copied = ref(false)
+const { setGuard } = useLeaveGuard()
+const confirmLeave = () => confirmDialog({ title: t('boardHooks.leaveTitle'), message: t('boardHooks.leaveMessage'), confirmLabel: t('boardHooks.leave'), danger: true })
+const atRisk = computed(() => !!created.value && !copied.value)
+watch(atRisk, (v) => setGuard(v ? confirmLeave : null))
+onBeforeUnmount(() => setGuard(null))
+async function copyAddress(text: string) {
+  await copy(text)
+  copied.value = true
+}
+
+// Chaque vue remplace la précédente : le focus la suit (le formulaire place le sien sur le nom).
 const newButton = ref<{ $el: HTMLElement } | null>(null)
 const copyButton = ref<{ $el: HTMLElement } | null>(null)
-watch(view, (v, old) => nextTick(() => {
-  if (v === 'address') copyButton.value?.$el.focus()
-  else if (old === 'address' && v === 'list') newButton.value?.$el.focus()
+const logBack = ref<{ $el: HTMLElement } | null>(null)
+watch(view, (v) => nextTick(() => {
+  if (v !== 'form') ({ list: newButton, address: copyButton, log: logBack })[v].value?.$el.focus()
 }))
 
 const logOf = ref<Hook | null>(null)
@@ -112,11 +129,16 @@ function openLog(h: Hook) {
 }
 function closeLog() {
   logOf.value = null
-  view.value = 'list'
+  view.value = created.value ? 'address' : 'list'
 }
 /** La tâche s'ouvre dans cette page, sous la fenêtre : elle se ferme, sauf si le lien part dans un autre onglet. */
-function follow(e: MouseEvent) {
+async function follow(e: MouseEvent, to: string) {
   if (e.ctrlKey || e.metaKey || e.shiftKey) return
+  if (atRisk.value) {
+    e.preventDefault()
+    if (!(await confirmLeave())) return
+    navigateTo(to)
+  }
   logOf.value = null
   emit('leave')
 }
@@ -153,10 +175,10 @@ const { data: log, isLoading: logLoading } = useQuery({
         <li v-for="h in data" :key="h.id" class="bh-row" :data-hook="h.name">
           <div class="bh-text"><div class="bh-name">{{ h.name }}</div><div class="field-hint">{{ hint(h) }}</div></div>
           <div class="bh-actions">
-            <UiButton size="sm" variant="ghost" :icon="ScrollText" :aria-label="t('boardHooks.log')" :title="t('boardHooks.log')" @click="openLog(h)" />
-            <UiButton size="sm" variant="ghost" :icon="KeyRound" :aria-label="t('boardHooks.renew')" :title="t('boardHooks.renew')" @click="renew(h)" />
-            <UiButton size="sm" variant="ghost" :icon="Pencil" :aria-label="t('common.edit')" :title="t('common.edit')" @click="edit(h)" />
-            <UiButton size="sm" variant="ghost" :icon="Trash2" :aria-label="t('common.delete')" :title="t('common.delete')" @click="remove(h)" />
+            <UiButton size="sm" variant="ghost" :icon="ScrollText" @click="openLog(h)">{{ t('boardHooks.log') }}</UiButton>
+            <UiMenu :items="rowMenu(h)" placement="bottom-end">
+              <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('common.more')" />
+            </UiMenu>
           </div>
         </li>
       </ul>
@@ -174,10 +196,10 @@ const { data: log, isLoading: logLoading } = useQuery({
           <UiSegmented v-model="form.tool" size="md" :options="toolOptions" class="bh-tools" />
         </template>
         <label class="field-label" for="bh-name">{{ t('boardHooks.name') }}</label>
-        <UiInput id="bh-name" v-model="form.name" :placeholder="toolPlaceholder" maxlength="100" autofocus @keydown.enter.prevent="save" />
+        <UiInput id="bh-name" v-model="form.name" :placeholder="form.tool === 'kuma' ? 'Uptime Kuma' : t('boardHooks.namePlaceholder')" maxlength="100" autofocus @keydown.enter.prevent="save" />
         <span class="field-label">{{ t('mailIntake.column') }}</span>
         <UiCombobox v-model="form.column" :items="columnItems" :width="280">
-          <button type="button" class="select" :aria-label="t('mailIntake.column')"><span class="truncate">{{ columnName(form.column) }}</span><ChevronDown :size="14" class="select-ic" /></button>
+          <UiSelectButton :aria-label="t('mailIntake.column')">{{ columnName(form.column) }}</UiSelectButton>
         </UiCombobox>
       </div>
       <div class="bh-footer">
@@ -192,19 +214,15 @@ const { data: log, isLoading: logLoading } = useQuery({
         <h4 class="bh-subtitle">{{ t('boardHooks.addressTitle') }}</h4>
       </div>
       <p class="field-hint">{{ t('boardHooks.addressHint') }}</p>
-      <div class="bh-code"><code data-hook-address>{{ created.url }}</code><UiButton ref="copyButton" size="sm" :icon="Copy" @click="copy(created.url)">{{ t('common.copy') }}</UiButton></div>
+      <div class="bh-code"><code data-hook-address @copy="copied = true">{{ created.url }}</code><UiButton ref="copyButton" size="sm" :icon="Copy" @click="copyAddress(created.url)">{{ t('common.copy') }}</UiButton></div>
 
       <template v-if="created.tool === 'kuma'">
         <div class="bh-kuma"><p class="field-hint">{{ t('boardHooks.kumaHint') }}</p><UiButton size="sm" :icon="Copy" @click="copy(UPTIME_KUMA_BODY)">{{ t('boardHooks.kumaCopy') }}</UiButton></div>
         <div class="bh-code"><pre class="bh-pre"><code>{{ UPTIME_KUMA_BODY }}</code></pre></div>
       </template>
-      <template v-else-if="created.tool === 'n8n'">
-        <div class="bh-kuma"><p class="field-hint">{{ t('boardHooks.n8nHint') }}</p><UiButton size="sm" :icon="Copy" @click="copy(N8N_BODY)">{{ t('boardHooks.n8nCopy') }}</UiButton></div>
-        <div class="bh-code"><pre class="bh-pre"><code>{{ N8N_BODY }}</code></pre></div>
-      </template>
       <template v-else>
         <p class="field-hint">{{ t('boardHooks.tryIt') }}</p>
-        <div class="bh-code"><code>{{ example }}</code><UiButton size="sm" :icon="Copy" @click="copy(example)">{{ t('common.copy') }}</UiButton></div>
+        <div class="bh-code"><code>{{ example }}</code><UiButton size="sm" :icon="Copy" @click="copyAddress(example)">{{ t('common.copy') }}</UiButton></div>
       </template>
 
       <p class="field-hint bh-test">{{ t('boardHooks.testHint') }}</p>
@@ -218,7 +236,7 @@ const { data: log, isLoading: logLoading } = useQuery({
     <!-- Vue journal -->
     <template v-else-if="view === 'log' && logOf">
       <div class="bh-subhead">
-        <UiButton size="sm" variant="ghost" :icon="ArrowLeft" class="bh-back" :aria-label="t('common.close')" @click="closeLog" />
+        <UiButton ref="logBack" size="sm" variant="ghost" :icon="ArrowLeft" class="bh-back" :aria-label="t('common.back')" @click="closeLog" />
         <h4 class="bh-subtitle">{{ t('boardHooks.log') }} · {{ logOf.name }}</h4>
       </div>
       <UiSpinner v-if="logLoading" />
@@ -228,7 +246,7 @@ const { data: log, isLoading: logLoading } = useQuery({
           <li v-for="(m, i) in log ?? []" :key="i">
             <span class="bh-status" :class="m.status">{{ t(`boardHooks.status.${m.status}`) }}</span>
             <div class="bh-what">
-              <NuxtLink v-if="m.task_id && m.task_title" class="bh-task truncate" :to="links.task(wsId, board.id, m.task_id)" @click="follow">{{ m.task_title }}</NuxtLink>
+              <NuxtLink v-if="m.task_id && m.task_title" class="bh-task truncate" :to="links.task(wsId, board.id, m.task_id)" @click.capture="follow($event, links.task(wsId, board.id, m.task_id))">{{ m.task_title }}</NuxtLink>
               <span v-if="m.reason">{{ t(`boardHooks.reason.${m.reason}`) }}</span>
             </div>
             <span class="field-hint">{{ relativeTime(m.received_at) }}</span>
@@ -275,12 +293,5 @@ const { data: log, isLoading: logLoading } = useQuery({
 .bh-task { display: block; color: inherit; }
 .bh-task:hover { text-decoration: underline; }
 .bh-task + span { color: var(--text-2); font-size: var(--fs-sm); }
-.select {
-  display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; min-width: 240px; border-radius: var(--r-sm);
-  border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text); text-align: left;
-}
-.select .truncate { flex: 1; }
-.select-ic { color: var(--text-2); flex: none; }
-.select:focus-visible { outline: none; border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--accent-soft); }
 @media (max-width: 639px) { .bh-top, .bh-row { flex-wrap: wrap; } }
 </style>

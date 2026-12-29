@@ -9,6 +9,7 @@ import { links, useWorkspace } from '~/composables/useWorkspace'
 import { useAuth } from '~/composables/useAuth'
 import { useI18n } from '~/composables/useI18n'
 import { confirmDialog } from '~/composables/useConfirm'
+import { useLeaveGuard } from '~/composables/useLeaveGuard'
 
 /** Modules du tableau : liste courte (actives / disponibles) puis page de réglages par extension (GLOSSARY : extension, ADR 0031). */
 const props = defineProps<{ board: Board; initialExtension?: BoardExtension['key'] | null }>()
@@ -21,6 +22,8 @@ const base = computed(() => `/api/boards/${props.board.id}/extensions`)
 const key = computed(() => ['board-extensions', props.board.id])
 const { data, isError } = useQuery({ queryKey: key, queryFn: () => api<BoardExtension[]>(base.value, { silent: true }) })
 
+const { mayLeave } = useLeaveGuard()
+
 const setup: Partial<Record<BoardExtension['key'], string>> = { github: 'admin-github', email: 'admin-email' }
 const ICON = { github: Github, email: Mail, webhook: Webhook }
 const busyKey = ref<BoardExtension['key'] | null>(null)
@@ -29,15 +32,21 @@ const justActivated = ref<BoardExtension['key'] | null>(null)
 
 watch(() => props.initialExtension, (v) => { selected.value = v ?? null; justActivated.value = null })
 
-function goBack() {
+// La page remplace la liste, et inversement : le focus suit, sinon il sortirait de la fenêtre.
+const root = ref<HTMLElement | null>(null)
+const backButton = ref<{ $el: HTMLElement } | null>(null)
+const focusRow = (k: BoardExtension['key']) => nextTick(() => root.value?.querySelector<HTMLElement>(`[data-extension="${k}"] button:not(:disabled)`)?.focus())
+watch(selected, (v, old) => { if (v) nextTick(() => backButton.value?.$el.focus()); else if (old) focusRow(old) })
+
+async function goBack() {
+  if (!(await mayLeave())) return
   selected.value = null
   justActivated.value = null
 }
 
 function statusParts(e: BoardExtension): string {
   const parts: string[] = []
-  if (e.key === 'github' && typeof e.count === 'number') parts.push(t(e.count === 1 ? 'extensions.reposCount.one' : 'extensions.reposCount.other', { count: e.count }))
-  if (e.key === 'webhook' && typeof e.count === 'number') parts.push(t(e.count === 1 ? 'extensions.hooksCount.one' : 'extensions.hooksCount.other', { count: e.count }))
+  if (e.count !== undefined) parts.push(t(e.key === 'github' ? 'extensions.reposCount' : 'extensions.hooksCount', { count: e.count }))
   parts.push(e.last_activity_at ? t('extensions.lastActivity', { time: relativeTime(e.last_activity_at) }) : t('extensions.noActivity'))
   return parts.join(' · ')
 }
@@ -45,11 +54,13 @@ function statusParts(e: BoardExtension): string {
 function errorLabel(e: BoardExtension): string {
   if (!e.error) return ''
   if (e.key === 'github') return errorMessage({ code: e.error })
-  return t('extensions.webhookRefused', { reason: t(`boardHooks.reason.${e.error}`, undefined) || e.error })
+  return t('extensions.webhookRefused', { reason: t(`boardHooks.reason.${e.error}`) })
 }
 
 /** Les réglages d'un module ne se montrent qu'à qui peut s'en servir ; un dépôt déjà relié se délie toujours. */
 const usable = (e: BoardExtension) => e.active && (!e.blocked || (e.blocked === 'not_configured' && e.key === 'github' && !!props.board.github?.length))
+/** Il reste quelque chose à régler sur l'instance, et cette personne peut le faire. */
+const canSetUp = (e: BoardExtension) => e.blocked === 'not_configured' && !!setup[e.key] && !!user.value?.is_super_admin
 const locked = (e: BoardExtension) => busyKey.value === e.key || e.blocked === 'admins_only' || (!!e.blocked && !e.active)
 
 const activeExts = computed(() => (data.value ?? []).filter((e) => e.active))
@@ -78,6 +89,7 @@ async function confirmOff(e: BoardExtension): Promise<boolean> {
       confirmLabel: t('extensions.turnOff'),
     })
   }
+  if (e.count === 0) return true
   return confirmDialog({
     title: t('extensions.webhookOffTitle'),
     message: t('extensions.webhookOffMessage'),
@@ -86,7 +98,7 @@ async function confirmOff(e: BoardExtension): Promise<boolean> {
 }
 
 async function set(e: BoardExtension, active: boolean) {
-  if (!active && !(await confirmOff(e))) return
+  if (!active && !((await mayLeave()) && (await confirmOff(e)))) return
   busyKey.value = e.key
   try {
     qc.setQueryData(key.value, await api<BoardExtension[]>(`${base.value}/${e.key}`, { method: 'PUT', body: { active } }))
@@ -95,19 +107,20 @@ async function set(e: BoardExtension, active: boolean) {
     qc.invalidateQueries({ queryKey: intakeKeys.board(props.board.id) })
     if (active) { selected.value = e.key; justActivated.value = e.key }
     else if (selected.value === e.key) { selected.value = null; justActivated.value = null }
+    else focusRow(e.key)
   } catch { /* `api` a déjà affiché l'erreur */ } finally { busyKey.value = null }
 }
 </script>
 
 <template>
-  <div class="exts">
+  <div ref="root" class="exts">
     <p v-if="isError" class="intro">{{ t('errors.generic') }}</p>
     <UiSpinner v-else-if="!data" />
 
     <!-- Page de réglages d'une extension -->
     <div v-else-if="current" class="detail" :data-extension="current.key">
       <div class="detail-head">
-        <UiButton size="sm" variant="ghost" :icon="ArrowLeft" class="back" @click="goBack">{{ t('extensions.back') }}</UiButton>
+        <UiButton ref="backButton" size="sm" variant="ghost" :icon="ArrowLeft" class="back" @click="goBack">{{ t('extensions.back') }}</UiButton>
         <span class="spacer" />
         <UiSwitch :model-value="current.active" :disabled="locked(current)" :label="t(`extensions.${current.key}.name`)" @update:model-value="set(current, $event)" />
       </div>
@@ -116,7 +129,10 @@ async function set(e: BoardExtension, active: boolean) {
         <div class="about">
           <h3 class="name">{{ t(`extensions.${current.key}.name`) }}</h3>
           <p class="hint">{{ t(`extensions.${current.key}.hint`) }}</p>
-          <p v-if="current.blocked" class="hint why">{{ t(`extensions.${current.blocked}`) }}</p>
+          <div v-if="current.blocked" class="blocked-row">
+            <span class="hint why">{{ t(`extensions.${current.blocked}`) }}</span>
+            <UiButton v-if="canSetUp(current)" size="sm" :to="links.settings(wsId, setup[current.key]!)">{{ t('extensions.setUp') }}</UiButton>
+          </div>
         </div>
       </div>
       <div v-if="usable(current)" class="detail-body">
@@ -139,7 +155,10 @@ async function set(e: BoardExtension, active: boolean) {
               <h3 class="name">{{ t(`extensions.${e.key}.name`) }}</h3>
               <p class="hint status-line">{{ statusParts(e) }}</p>
               <p v-if="e.error" class="hint err-line"><TriangleAlert :size="13" aria-hidden="true" /> {{ errorLabel(e) }}</p>
-              <p v-else-if="e.blocked" class="hint why">{{ t(`extensions.${e.blocked}`) }}</p>
+              <div v-if="e.blocked" class="blocked-row">
+                <span class="hint why">{{ t(`extensions.${e.blocked}`) }}</span>
+                <UiButton v-if="canSetUp(e)" size="sm" :to="links.settings(wsId, setup[e.key]!)" @click.stop>{{ t('extensions.setUp') }}</UiButton>
+              </div>
             </div>
             <div class="controls" @click.stop>
               <UiButton v-if="usable(e)" size="sm" variant="ghost" @click="openExt(e)">
@@ -161,7 +180,7 @@ async function set(e: BoardExtension, active: boolean) {
               <p class="hint">{{ t(`extensions.${e.key}.hint`) }}</p>
               <div v-if="e.blocked" class="blocked-row">
                 <span class="hint why">{{ t(`extensions.${e.blocked}`) }}</span>
-                <UiButton v-if="e.blocked === 'not_configured' && setup[e.key] && user?.is_super_admin" size="sm" :to="links.settings(wsId, setup[e.key]!)">{{ t('extensions.setUp') }}</UiButton>
+                <UiButton v-if="canSetUp(e)" size="sm" :to="links.settings(wsId, setup[e.key]!)">{{ t('extensions.setUp') }}</UiButton>
               </div>
             </div>
             <div class="controls">
@@ -196,9 +215,9 @@ async function set(e: BoardExtension, active: boolean) {
 .name { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text); }
 .hint { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; }
 .blocked-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; }
-.why { color: var(--text-3); }
+.why { color: var(--text-2); }
 .status-line { color: var(--text-2); }
-.err-line { display: flex; align-items: center; gap: 5px; color: var(--red); }
+.err-line { display: flex; align-items: center; gap: 5px; color: color-mix(in srgb, var(--red) 60%, var(--text)); }
 .controls { display: flex; align-items: center; gap: 8px; flex: none; padding-top: 4px; }
 .detail { display: flex; flex-direction: column; gap: 16px; }
 .detail-head { display: flex; align-items: center; gap: 8px; }

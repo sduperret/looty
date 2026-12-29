@@ -12,12 +12,12 @@ For the other direction, from Looty to your tools, see [API, access tokens and w
 
 You need the right to manage boards.
 
-1. In *Board settings > Extensions*, turn on **Incoming webhook**.
-2. Choose **New webhook**, give it the name of the tool, and choose the column where tasks arrive.
-3. Copy the address. It is shown only once.
-4. To see where tasks arrive, open **Messages received** and choose **Send a test**. The test starts from Looty: it does not prove that your tool can reach the address.
+1. In *Board settings > Extensions*, turn on **Incoming webhook**. Its page opens.
+2. Choose **New webhook**, then the tool: **Uptime Kuma**, or **Other** for anything else. Give the webhook a name and choose the column where tasks arrive.
+3. Copy the address. It is shown only once. Below it is what to paste in the tool: the Uptime Kuma template, or a command to try.
+4. To see where tasks arrive, choose **Send a test**, there or later in **Messages received**. The test starts from Looty: it does not prove that your tool can reach the address.
 
-Whoever has the address can create tasks in this board, but can read nothing. The webhook only acts on the tasks it created, as long as they stay in the board. If the address leaks, choose **New address**: the old one stops working at once.
+Whoever has the address can create tasks in this board, but can read nothing. The webhook only acts on the tasks it created, as long as they stay in the board. If the address leaks, choose **New address** in the webhook's **⋯** menu: the old one stops working at once.
 
 ## Send a message
 
@@ -67,4 +67,5 @@ In n8n, use an **HTTP Request** node: method `POST`, the webhook's address, and 
 ## If nothing arrives
 
 - **Messages received** is empty, or only shows your tests: the message did not reach Looty. Check the address, that the extension is on, and that no proxy asks for a sign-in on `/api/hooks/`. The person who hosts Looty can read [Addresses called by other services](/docs/host/install/#addresses-called-by-other-services).
+- The list of extensions shows a warning while the last message of a webhook was refused, for 24 hours at most.
 - The message is **Refused** or **Ignored**: the list gives the reason. A task that became a GitHub issue is no longer changed by the webhook.

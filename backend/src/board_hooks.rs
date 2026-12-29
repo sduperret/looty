@@ -782,6 +782,36 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_list_of_extensions_says_how_the_webhooks_are_doing(pool: PgPool) {
+        let w = W::new(pool).await;
+        let state = async || {
+            let (_, v) = w.api(w.ana, "GET", "/extensions", Value::Null).await;
+            v.as_array().unwrap().iter().find(|e| e["key"] == "webhook").unwrap().clone()
+        };
+        assert_eq!(state().await, json!({ "key": "webhook", "active": false }));
+
+        let (_, one) = w.hook(None).await;
+        let (_, two) = w.hook(None).await;
+        assert_eq!(state().await, json!({ "key": "webhook", "active": true, "count": 2 }), "nothing received yet");
+
+        w.send(&one, json!({})).await;
+        w.send(&two, json!({ "title": "x" })).await;
+        let v = state().await;
+        assert_eq!(v["error"], "title_required", "another webhook that works does not hide it");
+        assert!(v["last_activity_at"].is_string(), "{v}");
+        w.send(&one, json!({ "title": "x" })).await;
+        assert!(state().await.get("error").is_none(), "its next message went through");
+
+        w.send(&one, json!({})).await;
+        edit(&w, "UPDATE board_hook_messages SET received_at = NOW() - interval '25 hours'").await;
+        assert!(state().await.get("error").is_none(), "too old to matter");
+
+        w.send(&one, json!({})).await;
+        w.api(w.ana, "PUT", "/extensions/webhook", json!({ "active": false })).await;
+        assert_eq!(state().await, json!({ "key": "webhook", "active": false, "count": 2 }), "the webhooks are kept");
+    }
+
+    #[sqlx::test]
     async fn on_a_personal_board_the_task_stays_personal(pool: PgPool) {
         let w = W::new(pool).await;
         sqlx::query("UPDATE boards SET private_to = $1").bind(w.ana).execute(&w.pool).await.unwrap();

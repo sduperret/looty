@@ -18,6 +18,11 @@ const ext = (key) => p.locator(`[data-extension="${key}"]`)
 const shot = async (name) => { for (const s of ['light', 'dark']) { await p.emulateMedia({ colorScheme: s }); await p.waitForTimeout(300); await p.screenshot({ path: `${OUT}board-extensions-${name}-${s}.png` }) } }
 
 // Serveur réel : rien n'est configuré sur l'instance de test.
+await p.goto(url, { waitUntil: 'networkidle' })
+const filter = p.locator('button:has(svg.lucide-list-filter)').first()
+await filter.click()
+await p.getByText(/^(Priorité|Priority)$/).first().waitFor()
+ok('aucune extension : pas de filtre Origine', (await p.getByText(/^(Origine|Origin)$/).count()) === 0)
 await openTab()
 await ext('email').waitFor()
 ok('raison affichée quand l’instance n’est pas configurée', /Pas encore configurée|Not set up/.test(await ext('email').innerText()))
@@ -61,6 +66,12 @@ await ext('github').getByRole('switch').click()
 await dialog.getByRole('button', { name: /^\s*Désactiver|Turn off/ }).click()
 await p.waitForTimeout(300)
 ok('GitHub désactivé après confirmation', calls.at(-1) === 'github:false', calls.join())
+
+// Mails actifs alors que l'instance n'est plus configurée : le bouton de réglage reste.
+await p.route((u) => u.pathname === `/api/boards/${board.id}/extensions`, (route) => route.fulfill({ json: [{ key: 'email', active: true, blocked: 'not_configured' }] }))
+await openTab()
+await ext('email').waitFor()
+ok('active mais plus configurée : le bouton de réglage reste', (await ext('email').getByRole('link', { name: /^(Configurer|Set up)$/ }).count()) === 1)
 
 ok('aucune erreur dans la page', errors.length === 0, errors.join(' | '))
 await browser.close()

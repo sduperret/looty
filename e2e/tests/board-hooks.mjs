@@ -28,6 +28,15 @@ ok('adresse secrète affichée', /\/api\/hooks\/board\/[\w-]{43}$/.test(address)
 ok('une seule fenêtre ouverte', (await p.locator('.dialog-wrap').count()) === 1)
 ok('le focus est dans la fenêtre de l’adresse', await p.evaluate(() => !!document.activeElement?.closest('[role=dialog]')?.querySelector('[data-hook-address]')))
 await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+// Tant que l'adresse n'est pas copiée, la quitter demande confirmation.
+const unsaved = p.getByRole('dialog').filter({ hasText: /Quitter sans copier|Leave without copying/ })
+for (const [how, leave] of [['retour', () => p.getByRole('button', { name: /^Extensions$/ }).click()], ['onglet', () => p.getByRole('tab', { name: /^(Général|General)$/ }).click()], ['Échap', () => p.keyboard.press('Escape')]]) {
+  await leave()
+  await unsaved.waitFor()
+  await unsaved.getByRole('button', { name: /Annuler|Cancel/ }).click()
+  await unsaved.waitFor({ state: 'detached' })
+  ok(`adresse gardée (${how})`, (await p.locator('[data-hook-address]').innerText()).trim() === address)
+}
 await p.getByRole('button', { name: /Copier le modèle|Copy the template/ }).click()
 ok('le modèle Uptime Kuma se copie', /"done": \{% if heartbeatJSON.status == 1 %\}/.test(await p.evaluate(() => navigator.clipboard.readText())))
 await shot('address')
@@ -67,7 +76,10 @@ ok('le même modèle termine la tâche', (await send({ title: 'Site en panne', k
 ok('erreur expliquée', JSON.stringify(await send({})) === '[400,{"error":"title_required"}]')
 
 await openTab()
+await ext.getByText(/Dernier message refusé|Last message refused/).waitFor()
+ok('le dernier message refusé se voit dans la liste', true)
 await ext.getByRole('button', { name: /Configurer|Configure/ }).click()
+ok('le focus reste dans la fenêtre', await p.evaluate(() => !!document.activeElement?.closest('[role=dialog]')))
 await ext.getByRole('button', { name: /Messages reçus|Messages received/ }).click()
 const log = p.getByRole('dialog').filter({ hasText: /Les 20 derniers|The last 20/ })
 await log.getByText(/Il manque le titre|The title is missing/).waitFor()

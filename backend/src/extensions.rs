@@ -46,7 +46,7 @@ struct Extension {
     /// Dernière activité connue (synchro GitHub, mail créé, webhook reçu).
     #[serde(skip_serializing_if = "Option::is_none")]
     last_activity_at: Option<DateTime<Utc>>,
-    /// Dernière erreur récente (synchro GitHub en échec, message webhook refusé sur 24h).
+    /// Ce qui ne marche pas en ce moment : synchro GitHub en échec, ou webhook dont le dernier message (24 h) a été refusé.
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
@@ -66,7 +66,7 @@ async fn board_ctx(pool: &PgPool, user: &AuthUser, board: Uuid) -> ApiResult<Ctx
     Ok(Ctx { board, ws, name, personal, active })
 }
 
-async fn status_of(pool: &PgPool, board: Uuid, key: &str, active: bool) -> ApiResult<(Option<i64>, Option<DateTime<Utc>>, Option<String>)> {
+pub(crate) async fn status_of(pool: &PgPool, board: Uuid, key: &str, active: bool) -> ApiResult<(Option<i64>, Option<DateTime<Utc>>, Option<String>)> {
     match key {
         GITHUB if active => {
             let (count, last): (i64, Option<DateTime<Utc>>) = sqlx::query_as("SELECT count(*), MAX(last_sync_at) FROM github_boards WHERE board_id = $1").bind(board).fetch_one(pool).await?;
@@ -80,10 +80,15 @@ async fn status_of(pool: &PgPool, board: Uuid, key: &str, active: bool) -> ApiRe
         WEBHOOK => {
             let (count, last): (i64, Option<DateTime<Utc>>) = sqlx::query_as("SELECT count(*), MAX(last_received_at) FROM board_hooks WHERE board_id = $1").bind(board).fetch_one(pool).await?;
             let err: Option<String> = if active {
-                sqlx::query_scalar("SELECT COALESCE(m.reason, 'refused') FROM board_hook_messages m JOIN board_hooks h ON h.id = m.hook_id WHERE h.board_id = $1 AND m.status = 'refused' AND m.received_at > NOW() - interval '24 hours' ORDER BY m.id DESC LIMIT 1")
-                    .bind(board)
-                    .fetch_optional(pool)
-                    .await?
+                sqlx::query_scalar(
+                    "SELECT m.reason FROM board_hooks h
+                     CROSS JOIN LATERAL (SELECT id, status, reason, received_at FROM board_hook_messages WHERE hook_id = h.id ORDER BY id DESC LIMIT 1) m
+                     WHERE h.board_id = $1 AND m.status = 'refused' AND m.reason IS NOT NULL AND m.received_at > NOW() - interval '24 hours'
+                     ORDER BY m.id DESC LIMIT 1",
+                )
+                .bind(board)
+                .fetch_optional(pool)
+                .await?
             } else {
                 None
             };

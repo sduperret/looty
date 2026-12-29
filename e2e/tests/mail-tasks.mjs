@@ -63,6 +63,10 @@ await mc.locator('.mc-bulk .btn-primary').click()
 await mc.waitFor({ state: 'detached' })
 ok('un ignoré, deux créés ensemble', JSON.stringify(decisions) === JSON.stringify([{ ids: ['a'], create: false }, { ids: ['b', 'c'], create: true }]), JSON.stringify(decisions))
 
+await p.route((u) => u.pathname === `/api/boards/${board.id}`, async (route) => {
+  const r = await route.fetch()
+  return route.fulfill({ response: r, json: { ...(await r.json()), extensions: ['email'] } })
+})
 await p.route((u) => u.pathname === `/api/boards/${board.id}/mail`, (route) => route.fulfill({ json: { enabled: true, address: 'looty+mail-e2e@asso.test', column_id: null } }))
 await p.goto(`${B}/w/${WS}/board/${board.id}`, { waitUntil: 'networkidle' })
 await p.locator('button:has(svg.lucide-ellipsis)').last().click()

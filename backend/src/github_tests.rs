@@ -1664,11 +1664,18 @@ async fn the_github_extension_follows_the_linked_repositories(pool: PgPool) {
     let github = format!("{list}/github");
     let on = |v: &Value, key: &str| v.as_array().unwrap().iter().find(|e| e["key"] == key).unwrap()["active"].clone();
     let (_, v) = w.api(w.ana, "GET", &list, Value::Null).await;
-    assert_eq!(v, json!([{ "key": "github", "active": true }, { "key": "email", "active": false, "blocked": "not_configured" }, { "key": "webhook", "active": false }]), "linking turned it on");
+    assert_eq!((on(&v, "github"), &v[0]["count"], v[0].get("blocked"), v[0].get("error")), (json!(true), &json!(1), None, None), "linking turned it on: {v}");
+    assert_eq!((&v[1], &v[2]), (&json!({ "key": "email", "active": false, "blocked": "not_configured" }), &json!({ "key": "webhook", "active": false })));
+
+    // Une synchronisation en échec se voit dans la liste.
+    sqlx::query("UPDATE github_boards SET last_error = 'github_unavailable', last_sync_at = NOW() WHERE board_id = $1").bind(w.board).execute(&w.pool).await.unwrap();
+    let (_, v) = w.api(w.ana, "GET", &list, Value::Null).await;
+    assert_eq!(v[0]["error"], "github_unavailable");
+    assert!(v[0]["last_activity_at"].is_string(), "{v}");
 
     // Gérer les tableaux ne suffit pas pour GitHub.
     let (_, v) = w.api(w.ben, "GET", &list, Value::Null).await;
-    assert_eq!(v[0], json!({ "key": "github", "active": true, "blocked": "admins_only" }));
+    assert_eq!((on(&v, "github"), &v[0]["blocked"]), (json!(true), &json!("admins_only")));
     assert_eq!(w.api(w.ben, "PUT", &github, json!({ "active": false })).await.0, 403);
 
     let task = w.task(1).await;

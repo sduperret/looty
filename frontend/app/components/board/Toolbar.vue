@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Search, ListFilter, SlidersHorizontal, X, Check, UserRound, Tag, Signal, CalendarDays, ArrowUpDown, Ban, Hourglass, Github, Mail, Plug, Webhook } from 'lucide-vue-next'
-import type { Board } from '~/types'
+import type { Board, BoardExtension } from '~/types'
 import type { DueFilter, OriginFilter, BoardFilters } from '~/composables/useBoardFilters'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { useI18n } from '~/composables/useI18n'
@@ -28,16 +28,18 @@ const tabs = computed(() => [
   { key: 'label' as const, label: t('task.labels'), icon: Tag, count: f.labels.value.length },
   { key: 'priority' as const, label: t('task.priority'), icon: Signal, count: f.priorities.value.length },
   { key: 'due' as const, label: t('task.dueDate'), icon: CalendarDays, count: f.due.value.length },
-  { key: 'origin' as const, label: t('filters.origin'), icon: Plug, count: f.origins.value.length },
+  ...(originOptions.value.length ? [{ key: 'origin' as const, label: t('filters.origin'), icon: Plug, count: f.origins.value.length }] : []),
   { key: 'blocked' as const, label: t('taskLinks.blockedFilter'), icon: Hourglass, count: f.blocked.value ? 1 : 0 },
   { key: 'wontdo' as const, label: t('task.wontDo'), icon: Ban, count: f.wontDo.value ? 1 : 0 },
 ])
 const dueOptions: DueFilter[] = ['overdue', 'today', 'week', 'none']
-const originOptions: { value: OriginFilter; icon: typeof Github }[] = [
-  { value: 'github', icon: Github },
-  { value: 'mail', icon: Mail },
-  { value: 'webhook', icon: Webhook },
+const ORIGINS: { value: OriginFilter; icon: typeof Github; extension: BoardExtension['key'] }[] = [
+  { value: 'github', icon: Github, extension: 'github' },
+  { value: 'mail', icon: Mail, extension: 'email' },
+  { value: 'webhook', icon: Webhook, extension: 'webhook' },
 ]
+/** Seulement les extensions actives (ADR 0031), et ce que l'adresse de la page filtre déjà. */
+const originOptions = computed(() => ORIGINS.filter((o) => props.board.extensions?.includes(o.extension) || f.origins.value.includes(o.value)))
 
 const chips = computed<{ key: string; label: string; color?: string; remove: () => void }[]>(() => [
   ...f.assignees.value.map((a) => ({ key: `a${a}`, label: a === 'none' ? t('filters.unassigned') : member(a)?.name ?? '?', remove: () => toggle(f.assignees, a) })),

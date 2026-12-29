@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, Copy } from 'lucide-vue-next'
+import { Copy } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
 import type { Board } from '~/types'
 import { api } from '~/composables/api'
@@ -42,7 +42,7 @@ async function setColumn(id: string) {
       <div class="field">
         <span class="field-label">{{ t('mailIntake.column') }}</span>
         <UiCombobox :model-value="column" :items="columnItems" :width="280" @update:model-value="setColumn($event as string)">
-          <button type="button" class="select" :aria-label="t('mailIntake.column')"><span class="truncate">{{ columnItems.find((c) => c.value === column)?.label }}</span><ChevronDown :size="14" class="select-ic" /></button>
+          <UiSelectButton :aria-label="t('mailIntake.column')">{{ columnItems.find((c) => c.value === column)?.label }}</UiSelectButton>
         </UiCombobox>
       </div>
     </template>
@@ -54,11 +54,4 @@ async function setColumn(id: string) {
 .first-step { margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--text); font-size: var(--fs-sm); line-height: 1.45; }
 .bm-address { display: flex; align-items: center; gap: 8px; }
 .bm-address code { min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-code); color: var(--text); font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; user-select: all; }
-.select {
-  display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; min-width: 240px; border-radius: var(--r-sm);
-  border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text); text-align: left;
-}
-.select .truncate { flex: 1; }
-.select-ic { color: var(--text-2); flex: none; }
-.select:focus-visible { outline: none; border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--accent-soft); }
 </style>
