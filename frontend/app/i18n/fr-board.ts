@@ -60,7 +60,7 @@ export default {
     github: { name: 'GitHub', hint: 'Les issues d’un dépôt deviennent des tâches, et restent à jour des deux côtés.' },
     email: { name: 'Tâches par mail', hint: 'Un mail envoyé à l’adresse du tableau devient une tâche.' },
     not_configured: 'Pas encore configurée sur cette instance.', admins_only: 'Réservée aux administrateurs de l’espace.',
-    turnOff: 'Désactiver', githubOffTitle: 'Désactiver GitHub ?', githubOffMessage: 'Le tableau sera délié de : {repos}. Les tâches restent et redeviennent des tâches ordinaires. Relier à nouveau un dépôt importera une seconde fois ses issues ouvertes.',
+    setUp: 'Configurer', turnOff: 'Désactiver', githubOffTitle: 'Désactiver GitHub ?', githubOffMessage: 'Le tableau sera délié de : {repos}. Les tâches restent et redeviennent des tâches ordinaires. Relier à nouveau un dépôt importera une seconde fois ses issues ouvertes.',
   },
   taskLinks: {
     blockedBy: 'Bloquée par', blocks: 'Bloque', blocked: 'Bloquée', add: 'Ajouter une tâche…', remove: 'Retirer « {title} »', done: 'Terminée',
