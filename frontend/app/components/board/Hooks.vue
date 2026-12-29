@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, Copy, KeyRound, Pencil, Plus, ScrollText, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, Copy, KeyRound, Pencil, Plus, ScrollText, Send, Trash2 } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board } from '~/types'
 import { api, errorMessage } from '~/composables/api'
@@ -7,6 +7,7 @@ import { links, useWorkspace } from '~/composables/useWorkspace'
 import { currentLocale, useI18n } from '~/composables/useI18n'
 import { confirmDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
+import { UPTIME_KUMA_BODY } from '~/utils/hookTemplates'
 
 /** Webhooks entrants du tableau (GLOSSARY) : une adresse secrète, montrée une seule fois, par outil. */
 interface Hook { id: string; name: string; column_id: string | null; created_at: string; last_received_at: string | null }
@@ -77,6 +78,17 @@ function follow(e: MouseEvent) {
   logOf.value = null
   emit('leave')
 }
+const testing = ref(false)
+async function sendTest(h: Hook) {
+  testing.value = true
+  try {
+    const title = t('boardHooks.testTitle', { name: h.name })
+    const { reason } = await api<Pick<Received, 'reason'>>(`${base.value}/${h.id}/test`, { method: 'POST', body: { title }, silent: true })
+    if (reason) toast.error(t(`boardHooks.reason.${reason}`))
+    else toast.success(t('boardHooks.testDone'))
+    refresh()
+  } catch (e) { toast.error(errorMessage(e)) } finally { testing.value = false }
+}
 const { data: log } = useQuery({
   queryKey: computed(() => [...key.value, 'messages', logOf.value?.id]),
   queryFn: () => api<Received[]>(`${base.value}/${logOf.value!.id}/messages`),
@@ -123,6 +135,7 @@ const { data: log } = useQuery({
       <div class="bh-code"><code data-hook-address>{{ address }}</code><UiButton ref="copyButton" size="sm" :icon="Copy" @click="copy(address!)">{{ t('common.copy') }}</UiButton></div>
       <p class="field-hint">{{ t('boardHooks.tryIt') }}</p>
       <div class="bh-code"><code>{{ example }}</code><UiButton size="sm" :icon="Copy" @click="copy(example)">{{ t('common.copy') }}</UiButton></div>
+      <div class="bh-kuma"><p class="field-hint">{{ t('boardHooks.kumaHint') }}</p><UiButton size="sm" :icon="Copy" @click="copy(UPTIME_KUMA_BODY)">{{ t('boardHooks.kumaCopy') }}</UiButton></div>
       <template #footer><UiButton variant="primary" @click="address = null">{{ t('common.done') }}</UiButton></template>
     </UiDialog>
 
@@ -138,7 +151,11 @@ const { data: log } = useQuery({
           <span class="field-hint">{{ relativeTime(m.received_at) }}</span>
         </li>
       </ul>
-      <template #footer><UiButton variant="primary" @click="logOf = null">{{ t('common.close') }}</UiButton></template>
+      <p class="field-hint bh-test">{{ t('boardHooks.testHint') }}</p>
+      <template #footer>
+        <UiButton :icon="Send" :loading="testing" @click="sendTest(logOf!)">{{ t('boardHooks.test') }}</UiButton>
+        <UiButton variant="primary" @click="logOf = null">{{ t('common.close') }}</UiButton>
+      </template>
     </UiDialog>
   </div>
 </template>
@@ -156,6 +173,9 @@ const { data: log } = useQuery({
 .bh-form { display: flex; flex-direction: column; gap: 8px; }
 .bh-code { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0 16px; padding: 8px 8px 8px 12px; border-radius: var(--r-md); background: var(--bg-code); }
 .bh-code code { flex: 1; min-width: 0; color: var(--text); font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; user-select: all; }
+.bh-kuma { display: flex; align-items: center; gap: 8px; }
+.bh-kuma .field-hint { flex: 1; margin: 0; }
+.bh-test { margin: 12px 0 0; }
 .bh-log li { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); }
 .bh-log .field-hint { flex: none; margin: 0; }
 .bh-status { flex: none; min-width: 84px; font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }

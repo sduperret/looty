@@ -344,6 +344,7 @@ async fn fake_github() -> (Fake, Fake) {
         )
         .route("/app-manifests/thecode/conversions", post(|| async { Json(json!({ "id": 1, "name": "Looty x", "html_url": "https://github.com/apps/looty-x", "owner": { "login": "acme" }, "client_id": "cid", "client_secret": "csecret", "pem": format!("-----BEGIN RSA PRIVATE KEY-----\n{KEY}-----END RSA PRIVATE KEY-----\n"), "webhook_secret": "hook" })) }))
         .route("/app", get(|State(h): State<Fake>| async move { let h = h.lock().unwrap(); if h.down { code(502) } else { Json(json!({ "id": 1, "slug": "looty-x", "owner": { "login": "acme", "type": "Organization" }, "events": h.app_events })).into_response() } }))
+        .route("/app/hook/config", get(|State(h): State<Fake>| async move { if h.lock().unwrap().down { code(502) } else { Json(json!({ "url": "https://old.example.org/api/github/webhook" })).into_response() } }))
         .route("/app/installations", get(|headers: HeaderMap| async move { if who(&headers).split('.').count() == 3 { Json(json!([{ "account": { "login": "acme" } }])).into_response() } else { code(401) } }))
         .route("/search/issues", get(|Query(q): Query<HashMap<String, String>>| async move { Json(json!({ "total_count": if q["q"] == "repo:acme/site is:issue is:open label:\"good first\"" { 3 } else { 42 } })) }))
         .route("/login/oauth/access_token", post(fake_token))
@@ -1702,4 +1703,17 @@ async fn a_template_keeps_extensions_except_github(pool: PgPool) {
     assert_eq!(made["extensions"], json!(["email"]));
     let (_, full) = w.api(w.ana, "GET", &format!("/api/boards/{}", made["id"].as_str().unwrap()), Value::Null).await;
     assert_eq!(full["extensions"], json!(["email"]));
+}
+
+#[sqlx::test]
+async fn the_diagnostic_calls_the_address_github_holds(pool: PgPool) {
+    let w = W::new(pool).await;
+    let called = || crate::github::called_address(&w.pool, "https://looty.example.org");
+    assert_eq!(called().await, None, "no app");
+    w.create_app().await;
+    assert_eq!(called().await.as_deref(), Some("https://old.example.org/api/github/webhook"));
+    w.hub.lock().unwrap().down = true;
+    assert_eq!(called().await.as_deref(), Some("https://looty.example.org/api/hooks/github"), "GitHub does not answer");
+    sqlx::query("UPDATE github_app SET webhook_secret_enc = NULL").execute(&w.pool).await.unwrap();
+    assert_eq!(called().await, None, "private instance: the app has no webhook");
 }

@@ -69,6 +69,9 @@ export default {
     addressTitle: 'Webhook address', addressHint: 'Copy it now: it will never be shown again. Whoever has it can create tasks in this board.', tryIt: 'To try it:', exampleTitle: 'Test from the terminal',
     renew: 'New address', renewTitle: 'Generate a new address?', renewMessage: 'The current address of “{name}” stops working at once: update the tool that uses it.',
     deleteTitle: 'Delete “{name}”?', deleteMessage: 'Its address stops working. The tasks it created are kept.',
+    kumaHint: 'Uptime Kuma: choose a custom body and paste this template.', kumaCopy: 'Copy the template',
+    test: 'Send a test', testTitle: 'Test of the webhook “{name}”', testDone: 'Test received: the task is on the board.',
+    testHint: 'The test starts from Looty: it shows the column where tasks arrive, not that your tool can reach the address.',
     log: 'Messages received', logHint: 'The last 20 messages, without their content.', from: 'Created by the webhook “{name}”',
     status: { created: 'Created', updated: 'Updated', completed: 'Completed', ignored: 'Ignored', refused: 'Refused' },
     reason: {

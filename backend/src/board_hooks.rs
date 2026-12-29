@@ -30,6 +30,9 @@ const MAX_DESCRIPTION: usize = 10_000;
 const MAX_KEY: usize = 200;
 const MAX_HOOKS: i64 = 20;
 const PER_MINUTE: u32 = 60;
+/// Compte à part, au-dessus de `MAX_OPEN` : une avalanche d'alertes ne doit pas faire refuser leur fin.
+const DONE_PER_MINUTE: u32 = 600;
+const TOO_MANY: &str = "too_many_messages";
 /// Un outil mal réglé ne remplit pas le tableau sans fin.
 const MAX_OPEN: i64 = 500;
 const KEPT_MESSAGES: i64 = 20;
@@ -39,7 +42,7 @@ pub fn public_routes() -> Router<AppState> {
 }
 
 pub fn board_routes() -> Router<AppState> {
-    Router::new().route("/", get(list).post(create)).route("/{id}", put(update).delete(remove)).route("/{id}/secret", post(renew)).route("/{id}/messages", get(messages))
+    Router::new().route("/", get(list).post(create)).route("/{id}", put(update).delete(remove)).route("/{id}/secret", post(renew)).route("/{id}/messages", get(messages)).route("/{id}/test", post(test))
 }
 
 // ---------------------------------------------------------------------------
@@ -251,10 +254,10 @@ fn parse(body: &[u8]) -> Result<Message, &'static str> {
     Ok(Message { title, description, priority, due_date, key, done })
 }
 
-/// Rang du message dans la minute en cours.
-fn hit(hook: Uuid) -> u32 {
-    static SEEN: OnceLock<DashMap<Uuid, (Instant, u32)>> = OnceLock::new();
-    let mut e = SEEN.get_or_init(DashMap::new).entry(hook).or_insert((Instant::now(), 0));
+/// Rang du message dans la minute en cours, les `done` étant comptés à part.
+fn hit(hook: Uuid, done: bool) -> u32 {
+    static SEEN: OnceLock<DashMap<(Uuid, bool), (Instant, u32)>> = OnceLock::new();
+    let mut e = SEEN.get_or_init(DashMap::new).entry((hook, done)).or_insert((Instant::now(), 0));
     if e.0.elapsed() >= Duration::from_secs(60) {
         *e = (Instant::now(), 0);
     }
@@ -284,42 +287,70 @@ async fn record(pool: &PgPool, hook: Uuid, status: &str, reason: Option<&str>, t
     Ok(())
 }
 
-async fn receive(State(state): State<AppState>, Path(secret): Path<String>, body: Bytes) -> ApiResult<Response> {
-    let pool = &state.pool;
-    // Adresse inconnue ou extension inactive : même réponse.
-    let hook: Target = sqlx::query_as(
+/// Webhook dont l'extension est active, par son identifiant ou par son adresse.
+async fn target(pool: &PgPool, id: Option<Uuid>, secret: Option<&str>) -> ApiResult<Target> {
+    sqlx::query_as(
         "SELECT h.id, h.name, h.column_id, h.board_id, b.workspace_id, b.private_to FROM board_hooks h JOIN boards b ON b.id = h.board_id
-         WHERE h.secret_hash = $1 AND $2 = ANY(b.extensions)",
+         WHERE (h.id = $1 OR h.secret_hash = $2) AND $3 = ANY(b.extensions)",
     )
-    .bind(hash_token(&secret))
+    .bind(id)
+    .bind(secret.map(hash_token))
     .bind(crate::extensions::WEBHOOK)
     .fetch_optional(pool)
     .await?
-    .ok_or(ApiError::NotFound)?;
-    let rank = hit(hook.id);
-    if rank > PER_MINUTE {
-        if rank == PER_MINUTE + 1 {
-            record(pool, hook.id, "refused", Some("too_many_messages"), None).await?;
+    .ok_or(ApiError::NotFound)
+}
+
+async fn receive(State(state): State<AppState>, Path(secret): Path<String>, body: Bytes) -> ApiResult<Response> {
+    // Adresse inconnue ou extension inactive : même réponse.
+    let hook = target(&state.pool, None, Some(&secret)).await?;
+    match deliver(&state, &hook, &body).await? {
+        ("refused", Some(TOO_MANY)) => Ok((StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "60")], Json(json!({ "error": TOO_MANY }))).into_response()),
+        ("refused", Some(code)) => Err(ApiError::bad_request(code)),
+        (status, _) => Ok(Json(json!({ "status": status })).into_response()),
+    }
+}
+
+#[derive(Deserialize)]
+struct TestReq {
+    title: String,
+}
+
+/// Essai depuis les réglages : le même chemin qu'un message reçu, sans passer par l'adresse.
+async fn test(State(state): State<AppState>, user: AuthUser, Path((board, id)): Path<(Uuid, Uuid)>, Json(p): Json<TestReq>) -> ApiResult<Json<Value>> {
+    manage(&state.pool, &user, board).await?;
+    let hook = target(&state.pool, Some(id), None).await?;
+    if hook.board_id != board {
+        return Err(ApiError::NotFound);
+    }
+    // Clé fixe : des essais répétés gardent une seule tâche.
+    let (status, reason) = deliver(&state, &hook, json!({ "title": p.title, "key": "looty-test" }).to_string().as_bytes()).await?;
+    Ok(Json(json!({ "status": status, "reason": reason })))
+}
+
+/// Traite un message et l'inscrit au journal ; renvoie son résultat et la raison.
+async fn deliver(state: &AppState, hook: &Target, body: &[u8]) -> ApiResult<(&'static str, Option<&'static str>)> {
+    let pool = &state.pool;
+    let message = parse(body);
+    let done = message.as_ref().is_ok_and(|m| m.done);
+    let limit = if done { DONE_PER_MINUTE } else { PER_MINUTE };
+    let rank = hit(hook.id, done);
+    if rank > limit {
+        if rank == limit + 1 {
+            record(pool, hook.id, "refused", Some(TOO_MANY), None).await?;
         }
-        return Ok((StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "60")], Json(json!({ "error": "too_many_messages" }))).into_response());
+        return Ok(("refused", Some(TOO_MANY)));
     }
     // Deux messages de même clé reçus ensemble créeraient deux tâches.
     let lock = lock_of(hook.id);
     let _one = lock.lock().await;
-    let result = match parse(&body) {
-        Ok(m) => apply(&state, &hook, &m).await?,
+    let result = match message {
+        Ok(m) => apply(state, hook, &m).await?,
         Err(code) => Err(code),
     };
-    match result {
-        Ok((status, reason, task)) => {
-            record(pool, hook.id, status, reason, task).await?;
-            Ok(Json(json!({ "status": status })).into_response())
-        }
-        Err(code) => {
-            record(pool, hook.id, "refused", Some(code), None).await?;
-            Err(ApiError::bad_request(code))
-        }
-    }
+    let (status, reason, task) = result.unwrap_or_else(|code| ("refused", Some(code), None));
+    record(pool, hook.id, status, reason, task).await?;
+    Ok((status, reason))
 }
 
 type Outcome = Result<(&'static str, Option<&'static str>, Option<Uuid>), &'static str>;
@@ -700,8 +731,8 @@ mod tests {
     async fn only_board_managers_see_the_hooks(pool: PgPool) {
         let w = W::new(pool).await;
         let (id, _) = w.hook(None).await;
-        for (m, p) in [("GET", "/hooks".to_string()), ("POST", "/hooks".into()), ("PUT", format!("/hooks/{id}")), ("DELETE", format!("/hooks/{id}")), ("POST", format!("/hooks/{id}/secret")), ("GET", format!("/hooks/{id}/messages"))] {
-            assert_eq!(w.api(w.ben, m, &p, json!({ "name": "n" })).await.0, 403, "{m} {p}");
+        for (m, p) in [("GET", "/hooks".to_string()), ("POST", "/hooks".into()), ("PUT", format!("/hooks/{id}")), ("DELETE", format!("/hooks/{id}")), ("POST", format!("/hooks/{id}/secret")), ("GET", format!("/hooks/{id}/messages")), ("POST", format!("/hooks/{id}/test"))] {
+            assert_eq!(w.api(w.ben, m, &p, json!({ "name": "n", "title": "x" })).await.0, 403, "{m} {p}");
         }
         let (_, v) = w.api(w.ana, "GET", "/hooks", Value::Null).await;
         assert!(v[0].get("secret_hash").is_none() && v[0].get("url").is_none(), "{v}");
@@ -720,6 +751,34 @@ mod tests {
         let (_, log) = w.api(w.ana, "GET", &format!("/hooks/{id}/messages"), Value::Null).await;
         let reasons: Vec<_> = log.as_array().unwrap().iter().filter(|m| m["reason"] == "too_many_messages").collect();
         assert_eq!((log.as_array().unwrap().len(), reasons.len()), (KEPT_MESSAGES as usize, 1));
+
+        assert_eq!(w.send(&url, json!({ "key": "k", "done": true })).await, (200, json!({ "status": "completed" })), "the end of an alert still gets through");
+        for _ in 1..DONE_PER_MINUTE {
+            hit(id.parse().unwrap(), true);
+        }
+        assert_eq!(w.send(&url, json!({ "key": "k", "done": true })).await.0, 429);
+    }
+
+    #[sqlx::test]
+    async fn a_test_from_the_settings_follows_the_path_of_a_message(pool: PgPool) {
+        let w = W::new(pool).await;
+        let (id, _) = w.hook(Some(w.cols[1])).await;
+        let path = format!("/hooks/{id}/test");
+        assert_eq!(w.api(w.ana, "POST", &path, json!({ "title": "Test" })).await, (200, json!({ "status": "created", "reason": null })));
+        assert_eq!(w.api(w.ana, "POST", &path, json!({ "title": "Test" })).await.1["status"], "updated");
+        assert_eq!(w.tasks().await, [("Test".to_string(), false, w.cols[1])]);
+        let (_, log) = w.api(w.ana, "GET", &format!("/hooks/{id}/messages"), Value::Null).await;
+        assert_eq!((&log[0]["status"], &log[1]["status"]), (&json!("updated"), &json!("created")));
+
+        let other: Uuid = sqlx::query_scalar("INSERT INTO boards (workspace_id, name) SELECT workspace_id, 'Other' FROM boards RETURNING id").fetch_one(&w.pool).await.unwrap();
+        edit(&w, &format!("UPDATE board_hooks SET board_id = '{other}'")).await;
+        edit(&w, "UPDATE boards SET extensions = '{webhook}'").await;
+        assert_eq!(w.api(w.ana, "POST", &path, json!({ "title": "x" })).await.0, 404, "a hook of another board");
+        edit(&w, &format!("UPDATE board_hooks SET board_id = '{}'", w.board)).await;
+        edit(&w, "DELETE FROM board_columns").await;
+        assert_eq!(w.api(w.ana, "POST", &path, json!({ "title": "x" })).await, (200, json!({ "status": "refused", "reason": "board_has_no_column" })));
+        w.api(w.ana, "PUT", "/extensions/webhook", json!({ "active": false })).await;
+        assert_eq!(w.api(w.ana, "POST", &path, json!({ "title": "x" })).await.0, 404);
     }
 
     #[sqlx::test]

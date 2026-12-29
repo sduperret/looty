@@ -10,7 +10,7 @@ description: "Check a self-hosted Looty instance with the Diagnostic page and th
 
 - `BASE_URL` matches the address you use, HTTPS and the certificate are valid, the proxy forwards `Host`, `X-Forwarded-Proto` and `X-Forwarded-For`;
 - the WebSockets `/api/ws` (real time) and `/collab` (live editing) open from your browser;
-- Looty answers at the [address given to webhooks and MCP](/docs/host/install/#addresses-called-by-other-services), with no sign-in page in front of it;
+- Looty answers at each [address that other services call](/docs/host/install/#addresses-called-by-other-services) (board webhooks, MCP, and GitHub if it is set up), with no sign-in page in front of it;
 - CalDAV discovery (`/.well-known/caldav`), each OpenID Connect provider (discovery, return address to register), SMTP (connection, and a test email on request);
 - the database (version, size), the free disk space, the uploads folder, the encryption key and the latest published version (if `LOOTY_UPDATE_CHECK` is on).
 

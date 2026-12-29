@@ -15,6 +15,7 @@ You need the right to manage boards.
 1. In *Board settings > Extensions*, turn on **Incoming webhook**.
 2. Choose **New webhook**, give it the name of the tool, and choose the column where tasks arrive.
 3. Copy the address. It is shown only once.
+4. To see where tasks arrive, open **Messages received** and choose **Send a test**. The test starts from Looty: it does not prove that your tool can reach the address.
 
 Whoever has the address can create tasks in this board, but can read nothing. The webhook only acts on the tasks it created, as long as they stay in the board. If the address leaks, choose **New address**: the old one stops working at once.
 
@@ -42,11 +43,11 @@ A message never replaces what someone changed in the task: a title, description,
 
 Looty answers `{"status": "created"}`, `updated`, `completed` or `ignored`. An error gives its reason, for example `{"error": "title_required"}`. The same information is in **Messages received**, which keeps the last 20, without their content.
 
-A webhook accepts 60 messages a minute, 64 KB each, and 500 open tasks. Beyond that, it refuses messages.
+A webhook accepts 60 messages a minute, 64 KB each, and 500 open tasks. Beyond that, it refuses messages. `done` messages are counted separately, up to 600 a minute: the end of an alert still gets through after a flood of messages.
 
 ## Uptime Kuma
 
-Add a notification of type **Webhook**, paste the address, choose **Custom body**, and enter:
+Add a notification of type **Webhook**, paste the address, choose **Custom body**, and enter this template, which Looty also offers to copy under the address:
 
 ```liquid
 {
@@ -65,5 +66,5 @@ In n8n, use an **HTTP Request** node: method `POST`, the webhook's address, and 
 
 ## If nothing arrives
 
-- **Messages received** is empty: the message did not reach Looty. Check the address, that the extension is on, and that no proxy asks for a sign-in on `/api/hooks/`. The person who hosts Looty can read [Addresses called by other services](/docs/host/install/#addresses-called-by-other-services).
+- **Messages received** is empty, or only shows your tests: the message did not reach Looty. Check the address, that the extension is on, and that no proxy asks for a sign-in on `/api/hooks/`. The person who hosts Looty can read [Addresses called by other services](/docs/host/install/#addresses-called-by-other-services).
 - The message is **Refused** or **Ignored**: the list gives the reason. A task that became a GitHub issue is no longer changed by the webhook.

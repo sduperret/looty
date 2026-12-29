@@ -12,7 +12,7 @@ Context: a monitoring alert or a document that arrives should be able to become 
 - **`/api/github/webhook` keeps working**: GitHub holds it for the apps already created. **`/api/mcp` does not move**: it is in people's client configuration, and it is not a webhook.
 - **`INTEGRATIONS_BASE_URL`** gives webhooks and MCP another address than `BASE_URL`, so that a private instance can expose these paths only. A malformed value is ignored and reported by the diagnostic. Pages opened in a browser (return from GitHub, agreements of an MCP client) stay on `BASE_URL`, where the session is.
 - **The server gives these addresses**; the interface shows them and does not build them from the browser's.
-- The diagnostic calls an unknown webhook on that address and expects Looty's own 404. A sign-in page in front of it is therefore seen, but not a block that only applies outside the network.
+- The diagnostic calls each full address (an unknown webhook, MCP without a token, the GitHub webhook without a signature) and expects the refusal only Looty gives, because a proxy can let one through and not another. For GitHub it calls the address GitHub holds, which an app keeps when the domain changes. A sign-in page in front is therefore seen, but not a block that only applies outside the network.
 
 One variable and not one per service: nobody has asked for two domains, and each variable is one more thing to get wrong. Free prefixes were left out for the same reason.
 
@@ -27,7 +27,8 @@ One variable and not one per service: nobody has asked for two domains, and each
 - **The content is untrusted text**: it is escaped, never read as HTML or Markdown.
 - **The declared content type is ignored**: Uptime Kuma sends its JSON as a form.
 - **A task that became a GitHub issue is left alone**: its text and state are decided on GitHub, in someone's name (ADR 0026).
-- **Limits**: 64 KB per message, 60 messages a minute, 500 open tasks per webhook, 20 webhooks per board. The last 20 outcomes are kept, without the content.
+- **Limits**: 64 KB per message, 60 messages a minute, 500 open tasks per webhook, 20 webhooks per board. `done` messages have their own count, 600 a minute: more than the open tasks, so that a flood of alerts does not get their end refused, since most tools send it only once. The last 20 outcomes are kept, without the content.
+- **A test sent from the settings** follows the same path as a message received, except the address, which the server no longer knows. It does not prove that the address can be reached, and the interface says so.
 
 ## Left out
 

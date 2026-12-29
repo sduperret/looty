@@ -47,7 +47,7 @@ async function runBrowser(baseUrl: string) {
 watch(() => data.value?.base_url, (b) => { if (b) runBrowser(b) }, { immediate: true })
 async function again() { browser.value = []; await refetch() ; if (data.value) runBrowser(data.value.base_url) }
 
-const ORDER = ['origin', 'https', 'reachable', 'base_url', 'proxy', 'integrations', 'ws', 'collab', 'caldav', 'oidc', 'signups', 'smtp', 'database', 'files', 'secret_key', 'version']
+const ORDER = ['origin', 'https', 'reachable', 'base_url', 'proxy', 'integrations', 'integrations_mcp', 'integrations_github', 'ws', 'collab', 'caldav', 'oidc', 'signups', 'smtp', 'database', 'files', 'secret_key', 'version']
 const checks = computed(() => [...(data.value?.checks ?? []), ...browser.value].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)))
 const counts = computed(() => ({
   error: checks.value.filter((c) => c.status === 'error').length,

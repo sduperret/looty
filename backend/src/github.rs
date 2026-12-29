@@ -321,12 +321,23 @@ async fn get_as_app(pool: &PgPool, path: &str) -> ApiResult<Value> {
     Ok(get_json(path, &jwt).await?)
 }
 
+async fn hook_url(pool: &PgPool) -> Option<String> {
+    get_as_app(pool, "/app/hook/config").await.ok()?["url"].as_str().map(str::to_string)
+}
+
+/// Adresse que GitHub appelle, si l'application a un webhook. GitHub injoignable : celle qu'on lui donnerait.
+pub(crate) async fn called_address(pool: &PgPool, base_url: &str) -> Option<String> {
+    crate::crypto::decrypt(&app(pool).await.ok()??.webhook_secret_enc?)?;
+    let given = || format!("{}{}", crate::integrations::resolve(crate::integrations::configured().as_deref(), base_url), crate::integrations::GITHUB);
+    Some(hook_url(pool).await.unwrap_or_else(given))
+}
+
 async fn installations(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     require_super_admin(&user)?;
     let list = get_as_app(&state.pool, "/app/installations?per_page=100").await?;
     let app = get_as_app(&state.pool, "/app").await?;
     // Celle que GitHub appelle vraiment : une application déjà créée garde la sienne.
-    let hook_url = get_as_app(&state.pool, "/app/hook/config").await.ok().and_then(|v| v["url"].as_str().map(str::to_string));
+    let hook_url = hook_url(&state.pool).await;
     let missing = if require_app(&state.pool).await?.webhook_secret_enc.is_some() { missing_events(&app) } else { Vec::new() };
     let settings = app["slug"].as_str().map(|slug| {
         let of = app["owner"]["login"].as_str().filter(|_| app["owner"]["type"] == "Organization").map(|o| format!("/organizations/{o}")).unwrap_or_default();

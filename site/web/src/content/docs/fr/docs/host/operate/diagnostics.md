@@ -10,7 +10,7 @@ description: "Diagnostiquer une instance Looty : page Diagnostic de l’administ
 
 - `BASE_URL` correspond à l’adresse que vous utilisez, HTTPS et le certificat sont valides, le proxy transmet `Host`, `X-Forwarded-Proto` et `X-Forwarded-For` ;
 - les WebSocket `/api/ws` (temps réel) et `/collab` (édition en direct) s’ouvrent depuis votre navigateur ;
-- Looty répond à l’[adresse donnée aux webhooks et à MCP](/fr/docs/host/install/#adresses-appelées-par-dautres-services), sans page de connexion devant ;
+- Looty répond à chaque [adresse que d’autres services appellent](/fr/docs/host/install/#adresses-appelées-par-dautres-services) (webhooks des tableaux, MCP, et GitHub s’il est configuré), sans page de connexion devant ;
 - la découverte CalDAV (`/.well-known/caldav`), chaque fournisseur OpenID Connect (découverte, adresse de retour à déclarer), le SMTP (connexion, et e-mail de test sur demande) ;
 - la base de données (version, taille), l’espace disque libre, le dossier des fichiers, la clé de chiffrement et la dernière version publiée (si `LOOTY_UPDATE_CHECK` est activée).
 

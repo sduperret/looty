@@ -69,6 +69,9 @@ export default {
     addressTitle: 'Adresse du webhook', addressHint: 'Copiez-la maintenant : elle ne sera plus jamais affichée. Qui la connaît peut créer des tâches dans ce tableau.', tryIt: 'Pour essayer :', exampleTitle: 'Essai depuis le terminal',
     renew: 'Nouvelle adresse', renewTitle: 'Générer une nouvelle adresse ?', renewMessage: 'L’adresse actuelle de « {name} » cesse de fonctionner tout de suite : mettez à jour l’outil qui l’utilise.',
     deleteTitle: 'Supprimer « {name} » ?', deleteMessage: 'Son adresse cesse de fonctionner. Les tâches qu’il a créées restent.',
+    kumaHint: 'Uptime Kuma : choisissez un corps personnalisé (Custom body) et collez-y ce modèle.', kumaCopy: 'Copier le modèle',
+    test: 'Envoyer un essai', testTitle: 'Essai du webhook « {name} »', testDone: 'Essai reçu : la tâche est dans le tableau.',
+    testHint: 'L’essai part de Looty : il montre la colonne d’arrivée, pas que votre outil peut joindre l’adresse.',
     log: 'Messages reçus', logHint: 'Les 20 derniers messages, sans leur contenu.', from: 'Créée par le webhook « {name} »',
     status: { created: 'Créée', updated: 'Mise à jour', completed: 'Terminée', ignored: 'Ignoré', refused: 'Refusé' },
     reason: {

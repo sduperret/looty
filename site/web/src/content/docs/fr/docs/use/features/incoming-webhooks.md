@@ -15,6 +15,7 @@ Il faut le droit de gérer les tableaux.
 1. Dans *Paramètres du tableau > Extensions*, activez **Webhook entrant**.
 2. Choisissez **Nouveau webhook**, donnez-lui le nom de l’outil et choisissez la colonne d’arrivée des tâches.
 3. Copiez l’adresse. Elle n’est affichée qu’une fois.
+4. Pour voir où arrivent les tâches, ouvrez **Messages reçus** et choisissez **Envoyer un essai**. L’essai part de Looty : il ne prouve pas que votre outil peut joindre l’adresse.
 
 Qui connaît l’adresse peut créer des tâches dans ce tableau, mais ne peut rien lire. Le webhook n’agit que sur les tâches qu’il a créées, tant qu’elles restent dans le tableau. Si l’adresse fuite, choisissez **Nouvelle adresse** : l’ancienne cesse de fonctionner tout de suite.
 
@@ -42,11 +43,11 @@ Un message ne remplace jamais ce que quelqu’un a modifié dans la tâche : le 
 
 Looty répond `{"status": "created"}`, `updated`, `completed` ou `ignored`. Une erreur donne sa raison, par exemple `{"error": "title_required"}`. Les mêmes informations sont dans **Messages reçus**, qui garde les 20 derniers, sans leur contenu.
 
-Un webhook accepte 60 messages par minute, de 64 Ko chacun, et 500 tâches ouvertes. Au-delà, il refuse les messages.
+Un webhook accepte 60 messages par minute, de 64 Ko chacun, et 500 tâches ouvertes. Au-delà, il refuse les messages. Les messages `done` sont comptés à part, jusqu’à 600 par minute : la fin d’une alerte passe encore après une avalanche de messages.
 
 ## Uptime Kuma
 
-Ajoutez une notification de type **Webhook**, collez l’adresse, choisissez un **corps personnalisé** (*Custom body*) et saisissez :
+Ajoutez une notification de type **Webhook**, collez l’adresse, choisissez un **corps personnalisé** (*Custom body*) et saisissez ce modèle, que Looty propose aussi de copier sous l’adresse :
 
 ```liquid
 {
@@ -65,5 +66,5 @@ Dans n8n, utilisez un nœud **HTTP Request** : méthode `POST`, adresse du webho
 
 ## Si rien n’arrive
 
-- **Messages reçus** est vide : le message n’a pas atteint Looty. Vérifiez l’adresse, que l’extension est active, et qu’aucun proxy ne demande de connexion sur `/api/hooks/`. La personne qui héberge Looty peut lire [Adresses appelées par d’autres services](/fr/docs/host/install/#adresses-appelées-par-dautres-services).
+- **Messages reçus** est vide, ou ne montre que vos essais : le message n’a pas atteint Looty. Vérifiez l’adresse, que l’extension est active, et qu’aucun proxy ne demande de connexion sur `/api/hooks/`. La personne qui héberge Looty peut lire [Adresses appelées par d’autres services](/fr/docs/host/install/#adresses-appelées-par-dautres-services).
 - Le message est **Refusé** ou **Ignoré** : la liste donne la raison. Une tâche devenue une issue GitHub n’est plus modifiée par le webhook.
