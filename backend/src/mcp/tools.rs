@@ -189,7 +189,7 @@ pub static TOOLS: &[Tool] = &[
     Tool {
         name: "read_page",
         title: "Read a page",
-        description: "Read a page as Markdown. `not_shown` lists what the page holds and Markdown cannot carry (images, embeds…); `images` numbers its images with their description and `type` (image/png, image/svg+xml…), see read_page_image; one marked `outside_looty` is hosted on another site and cannot be fetched. `attachments` numbers the PDF and drawings placed in the page, see read_page_attachment. `latex_macros` gives the workspace's own LaTeX commands when the page uses them. A long page comes in parts: call again with `start` set to the returned `next_start`.",
+        description: "Read a page as Markdown. `not_shown` lists what the page holds and Markdown cannot carry (images, embeds…); `images` numbers its images with their description and `type` (image/png, image/svg+xml…), see read_page_image; one marked `outside_looty` is hosted on another site and cannot be fetched. `attachments` numbers the PDF and drawings placed in the page, and the images and PDF its text links to, see read_page_attachment. `latex_macros` gives the workspace's own LaTeX commands when the page uses them. A long page comes in parts: call again with `start` set to the returned `next_start`.",
         level: Level::Read,
         writes_page: false,
         schema: || object(json!({ "page_id": id("Page"), "start": { "type": "integer", "minimum": 0, "description": "Character to start from (default 0)" } }), &["page_id"]),
@@ -213,10 +213,10 @@ pub static TOOLS: &[Tool] = &[
     Tool {
         name: "read_page_image",
         title: "See an image of a page",
-        description: "Get an image of a page (PNG, JPEG, GIF or WebP, 4 MB at most; an SVG drawing comes as its source, in `svg`, in parts of 60,000 characters: call again with `start` set to the returned `next_start`), by its number in the `images` of read_page. In the text, images appear in the same order as `[bloc non textuel : image]`.",
+        description: "Get an image of a page (PNG, JPEG, GIF or WebP, 4 MB at most; an SVG drawing comes as its source, in `svg`, in parts of 60,000 characters: call again with `start` set to the returned `next_start`; or give `as_png` to get it drawn as one image, quicker for a large drawing), by its number in the `images` of read_page. In the text, images appear in the same order as `[bloc non textuel : image]`.",
         level: Level::Read,
         writes_page: false,
-        schema: || object(json!({ "page_id": id("Page"), "number": { "type": "integer", "minimum": 1, "description": "Which image (default 1)" }, "start": { "type": "integer", "minimum": 0, "description": "SVG only: character to start from (default 0)" } }), &["page_id"]),
+        schema: || object(json!({ "page_id": id("Page"), "number": { "type": "integer", "minimum": 1, "description": "Which image (default 1)" }, "start": { "type": "integer", "minimum": 0, "description": "SVG only: character to start from (default 0)" }, "as_png": { "type": "boolean", "description": "SVG only: get it drawn as a PNG image instead of its source" } }), &["page_id"]),
         refs: &[need("page_id", Kind::Page)],
         allowed: None,
         publishes: None,
@@ -225,10 +225,10 @@ pub static TOOLS: &[Tool] = &[
     Tool {
         name: "read_page_attachment",
         title: "Read a PDF or drawing of a page",
-        description: "Read a PDF or a drawing placed in a page, by its number in the `attachments` of read_page. A PDF gives its text page by page (a scan without a text layer cannot be read); a drawing gives the texts of its shapes and the arrows between them. A long text comes in parts: call again with `start` set to the returned `next_start`.",
+        description: "Read a PDF or a drawing placed in a page, by its number in the `attachments` of read_page. A PDF gives its text page by page (a scan without a text layer cannot be read); a drawing gives the texts of its shapes and the arrows between them; an image linked from the text (an SVG drawing, a photo) comes as with read_page_image. A long text comes in parts: call again with `start` set to the returned `next_start`.",
         level: Level::Read,
         writes_page: false,
-        schema: || object(json!({ "page_id": id("Page"), "number": { "type": "integer", "minimum": 1, "description": "Which attachment (default 1)" }, "start": { "type": "integer", "minimum": 0, "description": "Character to start from (default 0)" } }), &["page_id"]),
+        schema: || object(json!({ "page_id": id("Page"), "number": { "type": "integer", "minimum": 1, "description": "Which attachment (default 1)" }, "start": { "type": "integer", "minimum": 0, "description": "Character to start from (default 0)" }, "as_png": { "type": "boolean", "description": "A linked SVG drawing: get it drawn as a PNG image" } }), &["page_id"]),
         refs: &[need("page_id", Kind::Page)],
         allowed: None,
         publishes: None,
@@ -348,7 +348,7 @@ pub static TOOLS: &[Tool] = &[
         description: "Read a text file of a project, by its path (see read_project). An image of the project comes as with read_page_image. A notebook (.ipynb) comes as a list of cells without their outputs. A long file comes in parts of 60,000 characters, or `length`: call again with `start` set to the returned `next_start`; `total_chars` gives the whole size.",
         level: Level::Read,
         writes_page: false,
-        schema: || object(json!({ "project_id": id("Project"), "path": text("Path of the file, like main.tex or data/results.csv"), "start": { "type": "integer", "minimum": 0, "description": "Character to start from (default 0)" }, "length": { "type": "integer", "minimum": 1000, "maximum": 60000, "description": "Characters to return at most (default 60000)" } }), &["project_id", "path"]),
+        schema: || object(json!({ "project_id": id("Project"), "path": text("Path of the file, like main.tex or data/results.csv"), "start": { "type": "integer", "minimum": 0, "description": "Character to start from (default 0)" }, "length": { "type": "integer", "minimum": 1000, "maximum": 60000, "description": "Characters to return at most (default 60000)" }, "as_png": { "type": "boolean", "description": "An SVG image of the project: get it drawn as a PNG image" } }), &["project_id", "path"]),
         refs: &[need("project_id", Kind::Project)],
         allowed: None,
         publishes: None,
@@ -635,7 +635,7 @@ pub static TOOLS: &[Tool] = &[
         description: "Read how a portal is arranged: its sections, its own pages and the pages linked from the workspace, in order, with whether it is online. For a large portal, give `item_id` to read one branch, or `compact` for a short line per item. Visitors only see the last published version, never this draft.",
         level: Level::Read,
         writes_page: false,
-        schema: || object(json!({ "portal_id": id("Portal (its page id, see list_pages)"), "item_id": id("Only this item and what is inside it"), "compact": { "type": "boolean", "description": "Only item_id, kind, title and inside_item_id of each item, for a large portal" } }), &["portal_id"]),
+        schema: || object(json!({ "portal_id": id("Portal (its page id, see list_pages)"), "item_id": id("Only this item and what is inside it"), "compact": { "type": "boolean", "description": "Only item_id, kind, title and inside_item_id of each item (and hidden or on_home when false), for a large portal" } }), &["portal_id"]),
         refs: &[need("portal_id", Kind::Portal), maybe("item_id", Kind::PortalItem)],
         allowed: None,
         publishes: None,
@@ -690,7 +690,7 @@ pub static TOOLS: &[Tool] = &[
     Tool {
         name: "arrange_portal_item",
         title: "Arrange a portal item",
-        description: "Move, rename or hide an item of a portal (item ids come from read_portal). Give at most one of inside_item_id, before_item_id and after_item_id. To arrange more items in the same call, add them in `moves`, applied in order after item_id; the answer then lists each item touched. Nothing changes online.",
+        description: "Move, rename or hide an item of a portal, or keep it off the tiles home (item ids come from read_portal). Give at most one of inside_item_id, before_item_id and after_item_id. To arrange more items in the same call, add them in `moves`, applied in order after item_id; the answer then lists each item touched. Nothing changes online.",
         level: Level::Write,
         writes_page: false,
         schema: || {
@@ -700,13 +700,14 @@ pub static TOOLS: &[Tool] = &[
                     "title": text("Title in the portal; empty: the page's own title"),
                     "hidden": { "type": "boolean", "description": "true: left out of the next publication, with everything inside it" },
                     "with_subpages": { "type": "boolean", "description": "Also show the pages under a linked page" },
+                    "on_home": { "type": "boolean", "description": "false: not shown on the tiles home, with everything inside it; still in the menu (default true)" },
                     "inside_item_id": id("Put it at the end of this item"),
                     "before_item_id": id("Put it just before this item"),
                     "after_item_id": id("Put it just after this item"),
                     "moves": {
                         "type": "array", "maxItems": MAX_MOVES, "description": "More items to arrange after item_id, in this order",
                         "items": object(json!({
-                            "item_id": id("Item to change"), "title": text("Title in the portal; empty: the page's own title"), "hidden": { "type": "boolean" }, "with_subpages": { "type": "boolean" },
+                            "item_id": id("Item to change"), "title": text("Title in the portal; empty: the page's own title"), "hidden": { "type": "boolean" }, "with_subpages": { "type": "boolean" }, "on_home": { "type": "boolean" },
                             "inside_item_id": id("Put it at the end of this item"), "before_item_id": id("Put it just before this item"), "after_item_id": id("Put it just after this item")
                         }), &["item_id"])
                     }
@@ -746,10 +747,10 @@ pub static TOOLS: &[Tool] = &[
     Tool {
         name: "set_portal_look",
         title: "Set the look of a portal",
-        description: "Choose the home page, the menu, the theme, the colour and the footer of a portal. Only what is given changes. Nothing changes online.",
+        description: "Choose the home page (and what its tiles show), the menu, the theme, the colour and the footer of a portal. Only what is given changes. Nothing changes online.",
         level: Level::Write,
         writes_page: false,
-        schema: || object(json!({ "portal_id": id("Portal"), "theme": { "type": "string", "enum": crate::theme::THEMES }, "accent": { "type": "string", "enum": crate::theme::ACCENTS, "description": "theme: the theme's own colour" }, "menu": { "type": "string", "enum": ["left", "top"], "description": "left: a tree; top: the sections in a bar" }, "home": { "type": "string", "enum": ["first", "tiles"], "description": "first: the first document; tiles: one tile per section" }, "home_page_id": id("Or this page of the portal as home"), "footer": text("Text at the bottom of every page, 500 characters at most") }), &["portal_id"]),
+        schema: || object(json!({ "portal_id": id("Portal"), "theme": { "type": "string", "enum": crate::theme::THEMES }, "accent": { "type": "string", "enum": crate::theme::ACCENTS, "description": "theme: the theme's own colour" }, "menu": { "type": "string", "enum": ["left", "top"], "description": "left: a tree; top: the sections in a bar" }, "home": { "type": "string", "enum": ["first", "tiles"], "description": "first: the first document; tiles: one tile per section" }, "tiles": { "type": "string", "enum": ["flat", "tree"], "description": "What a tile shows: flat: the top documents of its section, sub-sections as headings; tree: the same, and sub-sections and documents holding others unfold" }, "home_page_id": id("Or this page of the portal as home"), "footer": text("Text at the bottom of every page, 500 characters at most") }), &["portal_id"]),
         refs: &[need("portal_id", Kind::Portal), maybe("home_page_id", Kind::Page)],
         allowed: Some(f!(can_compose_portal)),
         publishes: None,
@@ -884,8 +885,14 @@ pub async fn call(state: &AppState, client: &Client, name: &str, args: Value) ->
     match run(state, client, tool, &args).await {
         Ok(Outcome::Done(v)) => Ok(v.into()),
         Ok(Outcome::NeedsAgreement(a)) => Err(format!(
-            "Nothing was written. The person has to agree before this client can write in the workspace \"{}\". Give them this link: {}\nThey sign in to Looty, choose how long the agreement lasts and accept. Wait until they tell you it is done, then call this tool again with the same arguments.",
-            a.workspace, a.url
+            "Nothing was written. {}The person has to agree before this client can write in the workspace \"{}\". Give them this link: {}\nThey sign in to Looty, choose how long the agreement lasts (24 hours at most) and accept. Wait until they tell you it is done, then call this tool again with the same arguments.",
+            match a.ended {
+                Some((at, true)) => format!("The person stopped the previous agreement at {} UTC. ", at.format("%Y-%m-%d %H:%M")),
+                Some((at, false)) => format!("The previous agreement ended at {} UTC, the end of the time the person chose. ", at.format("%Y-%m-%d %H:%M")),
+                None => String::new(),
+            },
+            a.workspace,
+            a.url
         )),
         Ok(Outcome::Proposed(answer)) => Ok(Value::String(answer).into()),
         Err(e) => Err(explain(e)),
@@ -1744,7 +1751,7 @@ async fn read_portal(c: &Call<'_>) -> ApiResult<Value> {
     if c.bool("compact")? == Some(true) {
         for i in &mut items {
             if let Some(o) = i.as_object_mut() {
-                o.retain(|k, _| matches!(k.as_str(), "item_id" | "kind" | "title" | "inside_item_id" | "hidden" | "not_readable"));
+                o.retain(|k, _| matches!(k.as_str(), "item_id" | "kind" | "title" | "inside_item_id" | "hidden" | "on_home" | "not_readable"));
                 if o.get("hidden") == Some(&json!(false)) {
                     o.remove("hidden");
                 }
@@ -1803,7 +1810,7 @@ fn move_of(m: &Map<String, Value>, item: Uuid) -> ApiResult<(Uuid, portals::Chan
         Some(Value::String(s)) => Some(s.clone()),
         Some(_) => return Err(ApiError::bad_request("title must be a string")),
     };
-    Ok((item, portals::Change { title, hidden: flag("hidden")?, with_subpages: flag("with_subpages")?, spot }))
+    Ok((item, portals::Change { title, hidden: flag("hidden")?, with_subpages: flag("with_subpages")?, on_home: flag("on_home")?, spot }))
 }
 
 async fn arrange_portal_item(c: &Call<'_>) -> ApiResult<Value> {
@@ -1817,7 +1824,7 @@ async fn arrange_portal_item(c: &Call<'_>) -> ApiResult<Value> {
     };
     for (i, m) in moves.into_iter().flatten().enumerate() {
         let m = m.as_object().ok_or_else(|| ApiError::bad_request("each move is an object"))?;
-        if let Some(k) = m.keys().find(|k| !matches!(k.as_str(), "item_id" | "title" | "hidden" | "with_subpages" | "inside_item_id" | "before_item_id" | "after_item_id")) {
+        if let Some(k) = m.keys().find(|k| !matches!(k.as_str(), "item_id" | "title" | "hidden" | "with_subpages" | "on_home" | "inside_item_id" | "before_item_id" | "after_item_id")) {
             return Err(ApiError::bad_request(format!("moves[{i}]: unknown argument {k}")));
         }
         let item = m.get("item_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s.trim()).ok()).ok_or_else(|| ApiError::bad_request(format!("moves[{i}]: item_id must be a UUID")))?;
