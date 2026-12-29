@@ -1,0 +1,51 @@
+import type { Task } from '../types/index.ts'
+import { matchesIssue } from './githubIssue.ts'
+import { isMyWontDo } from './taskSort.ts'
+
+export type DueFilter = 'overdue' | 'today' | 'week' | 'none'
+
+export interface BoardFilterCriteria {
+  q: string
+  doneMode: 'show' | 'hide' | 'mine'
+  wontDo: boolean
+  assignees: string[]
+  labels: string[]
+  priorities: string[]
+  due: DueFilter[]
+}
+
+export interface BoardFilterContext {
+  userId?: string
+  now?: Date
+}
+
+/** Indique si une tâche correspond aux filtres actifs d'un tableau. */
+export function matchesTask(t: Task, c: BoardFilterCriteria, ctx: BoardFilterContext = {}): boolean {
+  if (c.doneMode === 'hide' && t.is_completed) return false
+  if (c.doneMode === 'mine' && ctx.userId && t.validations.includes(ctx.userId)) return false
+  if (c.wontDo && !isMyWontDo(t, ctx.userId)) return false
+  if (c.q && !t.title.toLowerCase().includes(c.q.toLowerCase()) && !matchesIssue(t, c.q)) return false
+  if (c.assignees.length) {
+    const wantNone = c.assignees.includes('none')
+    const hit = t.assignees.some((a) => c.assignees.includes(a)) || (wantNone && !t.assignees.length)
+    if (!hit) return false
+  }
+  if (c.labels.length && !t.labels.some((l) => c.labels.includes(l.id))) return false
+  if (c.priorities.length && !c.priorities.includes(String(t.priority))) return false
+  if (c.due.length) {
+    const now = ctx.now ?? new Date()
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    const d = t.due_date ? new Date(t.due_date) : null
+    const day = d ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : null
+    const ok = c.due.some((f) => {
+      if (f === 'none') return day === null
+      if (day === null) return false
+      if (f === 'overdue') return day < today && !t.is_completed
+      if (f === 'today') return day === today
+      if (f === 'week') return day >= today && day <= today + 7 * 86400000
+      return false
+    })
+    if (!ok) return false
+  }
+  return true
+}

@@ -4,10 +4,8 @@ import { useAuth } from './useAuth'
 import { useWorkspace } from './useWorkspace'
 import { useGroups } from './useGroups'
 import { hasOwnCard } from '~/utils/taskTree'
-import { matchesIssue } from '~/utils/githubIssue'
-import { TASK_SORT_KEYS, isMyWontDo, defaultSortDir, sortTasks, type SortDir, type TaskSortKey } from '~/utils/taskSort'
-
-export type DueFilter = 'overdue' | 'today' | 'week' | 'none'
+import { matchesTask, type DueFilter } from '~/utils/boardFilters'
+import { TASK_SORT_KEYS, defaultSortDir, sortTasks, type SortDir, type TaskSortKey } from '~/utils/taskSort'
 
 /**
  * Filtres et tri du tableau, stockés dans l'URL (?q=&assignee=&label=&priority=&due=&done=&sort=&dir=)
@@ -69,33 +67,19 @@ export function useBoardFilters(board: Ref<Board | null | undefined>) {
   }
 
   function matches(t: Task): boolean {
-    if (!showDone.value && t.is_completed) return false
-    if (doneMode.value === 'mine' && user.value && t.validations.includes(user.value.id)) return false
-    if (wontDo.value && !isMyWontDo(t, user.value?.id)) return false
-    if (q.value && !t.title.toLowerCase().includes(q.value.toLowerCase()) && !matchesIssue(t, q.value)) return false
-    if (assignees.value.length) {
-      const wantNone = assignees.value.includes('none')
-      const hit = t.assignees.some((a) => assignees.value.includes(a)) || (wantNone && !t.assignees.length)
-      if (!hit) return false
-    }
-    if (labels.value.length && !t.labels.some((l) => labels.value.includes(l.id))) return false
-    if (priorities.value.length && !priorities.value.includes(String(t.priority))) return false
-    if (due.value.length) {
-      const now = new Date()
-      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-      const d = t.due_date ? new Date(t.due_date) : null
-      const day = d ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : null
-      const ok = due.value.some((f) => {
-        if (f === 'none') return day === null
-        if (day === null) return false
-        if (f === 'overdue') return day < today && !t.is_completed
-        if (f === 'today') return day === today
-        if (f === 'week') return day >= today && day <= today + 7 * 86400000
-        return false
-      })
-      if (!ok) return false
-    }
-    return true
+    return matchesTask(
+      t,
+      {
+        q: q.value,
+        doneMode: doneMode.value,
+        wontDo: wontDo.value,
+        assignees: assignees.value,
+        labels: labels.value,
+        priorities: priorities.value,
+        due: due.value,
+      },
+      { userId: user.value?.id },
+    )
   }
 
   /** Tableau filtré : sous-tâches masquées par défaut (affichées sous leur parente). */
