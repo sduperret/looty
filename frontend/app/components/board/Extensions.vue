@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronRight, Github, Mail, Webhook } from 'lucide-vue-next'
+import { ArrowLeft, ChevronRight, Github, Mail, TriangleAlert, Webhook } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board, BoardExtension } from '~/types'
-import { api } from '~/composables/api'
+import { api, errorMessage } from '~/composables/api'
 import { boardKey } from '~/composables/useRealtime'
 import { intakeKeys } from '~/composables/useMailIntake'
 import { links, useWorkspace } from '~/composables/useWorkspace'
@@ -13,7 +13,7 @@ import { confirmDialog } from '~/composables/useConfirm'
 /** Modules du tableau : liste courte (actives / disponibles) puis page de réglages par extension (GLOSSARY : extension, ADR 0031). */
 const props = defineProps<{ board: Board; initialExtension?: BoardExtension['key'] | null }>()
 const emit = defineEmits<{ (e: 'leave'): void }>()
-const { t } = useI18n()
+const { t, relativeTime } = useI18n()
 const { wsId } = useWorkspace()
 const { user } = useAuth()
 const qc = useQueryClient()
@@ -25,8 +25,28 @@ const setup: Partial<Record<BoardExtension['key'], string>> = { github: 'admin-g
 const ICON = { github: Github, email: Mail, webhook: Webhook }
 const busyKey = ref<BoardExtension['key'] | null>(null)
 const selected = ref<BoardExtension['key'] | null>(props.initialExtension ?? null)
+const justActivated = ref<BoardExtension['key'] | null>(null)
 
-watch(() => props.initialExtension, (v) => { selected.value = v ?? null })
+watch(() => props.initialExtension, (v) => { selected.value = v ?? null; justActivated.value = null })
+
+function goBack() {
+  selected.value = null
+  justActivated.value = null
+}
+
+function statusParts(e: BoardExtension): string {
+  const parts: string[] = []
+  if (e.key === 'github' && typeof e.count === 'number') parts.push(t(e.count === 1 ? 'extensions.reposCount.one' : 'extensions.reposCount.other', { count: e.count }))
+  if (e.key === 'webhook' && typeof e.count === 'number') parts.push(t(e.count === 1 ? 'extensions.hooksCount.one' : 'extensions.hooksCount.other', { count: e.count }))
+  parts.push(e.last_activity_at ? t('extensions.lastActivity', { time: relativeTime(e.last_activity_at) }) : t('extensions.noActivity'))
+  return parts.join(' · ')
+}
+
+function errorLabel(e: BoardExtension): string {
+  if (!e.error) return ''
+  if (e.key === 'github') return errorMessage({ code: e.error })
+  return t('extensions.webhookRefused', { reason: t(`boardHooks.reason.${e.error}`, undefined) || e.error })
+}
 
 /** Les réglages d'un module ne se montrent qu'à qui peut s'en servir ; un dépôt déjà relié se délie toujours. */
 const usable = (e: BoardExtension) => e.active && (!e.blocked || (e.blocked === 'not_configured' && e.key === 'github' && !!props.board.github?.length))
@@ -73,8 +93,8 @@ async function set(e: BoardExtension, active: boolean) {
     qc.invalidateQueries({ queryKey: boardKey(props.board.id) })
     qc.invalidateQueries({ queryKey: ['board-github', props.board.id] })
     qc.invalidateQueries({ queryKey: intakeKeys.board(props.board.id) })
-    if (active) selected.value = e.key
-    else if (selected.value === e.key) selected.value = null
+    if (active) { selected.value = e.key; justActivated.value = e.key }
+    else if (selected.value === e.key) { selected.value = null; justActivated.value = null }
   } catch { /* `api` a déjà affiché l'erreur */ } finally { busyKey.value = null }
 }
 </script>
@@ -87,7 +107,7 @@ async function set(e: BoardExtension, active: boolean) {
     <!-- Page de réglages d'une extension -->
     <div v-else-if="current" class="detail" :data-extension="current.key">
       <div class="detail-head">
-        <UiButton size="sm" variant="ghost" :icon="ArrowLeft" class="back" @click="selected = null">{{ t('extensions.back') }}</UiButton>
+        <UiButton size="sm" variant="ghost" :icon="ArrowLeft" class="back" @click="goBack">{{ t('extensions.back') }}</UiButton>
         <span class="spacer" />
         <UiSwitch :model-value="current.active" :disabled="locked(current)" :label="t(`extensions.${current.key}.name`)" @update:model-value="set(current, $event)" />
       </div>
@@ -100,9 +120,9 @@ async function set(e: BoardExtension, active: boolean) {
         </div>
       </div>
       <div v-if="usable(current)" class="detail-body">
-        <BoardGithubLink v-if="current.key === 'github'" :board="board" />
-        <BoardMailAddress v-else-if="current.key === 'email'" :board="board" />
-        <BoardHooks v-else :board="board" @leave="emit('leave')" />
+        <BoardGithubLink v-if="current.key === 'github'" :board="board" :first-step="justActivated === 'github'" />
+        <BoardMailAddress v-else-if="current.key === 'email'" :board="board" :first-step="justActivated === 'email'" />
+        <BoardHooks v-else :board="board" :first-step="justActivated === 'webhook'" @leave="emit('leave')" />
       </div>
     </div>
 
@@ -117,8 +137,9 @@ async function set(e: BoardExtension, active: boolean) {
             <span class="ic-badge on" aria-hidden="true"><component :is="ICON[e.key]" :size="16" /></span>
             <div class="about">
               <h3 class="name">{{ t(`extensions.${e.key}.name`) }}</h3>
-              <p class="hint">{{ t(`extensions.${e.key}.hint`) }}</p>
-              <p v-if="e.blocked" class="hint why">{{ t(`extensions.${e.blocked}`) }}</p>
+              <p class="hint status-line">{{ statusParts(e) }}</p>
+              <p v-if="e.error" class="hint err-line"><TriangleAlert :size="13" aria-hidden="true" /> {{ errorLabel(e) }}</p>
+              <p v-else-if="e.blocked" class="hint why">{{ t(`extensions.${e.blocked}`) }}</p>
             </div>
             <div class="controls" @click.stop>
               <UiButton v-if="usable(e)" size="sm" variant="ghost" @click="openExt(e)">
@@ -176,6 +197,8 @@ async function set(e: BoardExtension, active: boolean) {
 .hint { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; }
 .blocked-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; }
 .why { color: var(--text-3); }
+.status-line { color: var(--text-2); }
+.err-line { display: flex; align-items: center; gap: 5px; color: var(--red); }
 .controls { display: flex; align-items: center; gap: 8px; flex: none; padding-top: 4px; }
 .detail { display: flex; flex-direction: column; gap: 16px; }
 .detail-head { display: flex; align-items: center; gap: 8px; }

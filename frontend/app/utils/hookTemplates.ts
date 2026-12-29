@@ -5,3 +5,11 @@ export const UPTIME_KUMA_BODY = `{
   "key": {{ monitorJSON.id | default: msg | truncate: 200 | json }},
   "done": {% if heartbeatJSON.status == 1 %}true{% else %}false{% endif %}
 }`
+
+/** Corps JSON prêt à copier dans un nœud HTTP Request (POST) de n8n. */
+export const N8N_BODY = `{
+  "title": "{{ $json.title }}",
+  "description": "{{ $json.description }}",
+  "key": "{{ $json.id }}",
+  "done": false
+}`

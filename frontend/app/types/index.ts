@@ -61,7 +61,14 @@ export interface BoardAutomation {
 }
 
 /** Module d'un tableau ; `blocked` : pourquoi il ne peut pas être activé. */
-export interface BoardExtension { key: 'github' | 'email' | 'webhook'; active: boolean; blocked?: 'not_configured' | 'admins_only' }
+export interface BoardExtension {
+  key: 'github' | 'email' | 'webhook'
+  active: boolean
+  blocked?: 'not_configured' | 'admins_only'
+  count?: number
+  last_activity_at?: string | null
+  error?: string | null
+}
 
 export interface BoardSummary {
   id: string

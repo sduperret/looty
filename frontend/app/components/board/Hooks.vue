@@ -7,13 +7,14 @@ import { links, useWorkspace } from '~/composables/useWorkspace'
 import { currentLocale, useI18n } from '~/composables/useI18n'
 import { confirmDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
-import { UPTIME_KUMA_BODY } from '~/utils/hookTemplates'
+import { N8N_BODY, UPTIME_KUMA_BODY } from '~/utils/hookTemplates'
 
 /** Webhooks entrants du tableau (GLOSSARY) : création, adresse et journal intégrés dans la page de l'extension. */
 interface Hook { id: string; name: string; column_id: string | null; created_at: string; last_received_at: string | null }
 interface Received { status: 'created' | 'updated' | 'completed' | 'ignored' | 'refused'; reason: string | null; task_id: string | null; task_title: string | null; received_at: string }
+type Tool = 'kuma' | 'n8n' | 'other'
 
-const props = defineProps<{ board: Board }>()
+const props = defineProps<{ board: Board; firstStep?: boolean }>()
 const emit = defineEmits<{ (e: 'leave'): void }>()
 const { t, relativeTime } = useI18n()
 const { wsId } = useWorkspace()
@@ -21,24 +22,35 @@ const qc = useQueryClient()
 const base = computed(() => `/api/boards/${props.board.id}/hooks`)
 const key = computed(() => ['board-hooks', props.board.id])
 const { data, isLoading } = useQuery({ queryKey: key, queryFn: () => api<Hook[]>(base.value) })
-const refresh = () => qc.invalidateQueries({ queryKey: key.value })
+const refresh = () => {
+  qc.invalidateQueries({ queryKey: key.value })
+  qc.invalidateQueries({ queryKey: ['board-extensions', props.board.id] })
+}
 const docs = computed(() => `https://looty.untypequicode.fr${currentLocale() === 'fr' ? '/fr' : ''}/docs/use/features/incoming-webhooks/`)
 
 const columnItems = computed(() => [{ value: '', label: t('mailIntake.firstColumn') }, ...props.board.columns.map((c) => ({ value: c.id, label: c.name }))])
 const columnName = (id: string | null) => columnItems.value.find((c) => c.value === (id ?? ''))?.label ?? columnItems.value[0]!.label
 const hint = (h: Hook) => `${columnName(h.column_id)} · ${h.last_received_at ? t('boardHooks.last', { time: relativeTime(h.last_received_at) }) : t('boardHooks.never')}`
 
+const toolOptions = computed(() => [
+  { value: 'kuma' as Tool, label: 'Uptime Kuma' },
+  { value: 'n8n' as Tool, label: 'n8n' },
+  { value: 'other' as Tool, label: t('boardHooks.toolOther') },
+])
+const toolPlaceholder = computed(() => (form.tool === 'kuma' ? 'Uptime Kuma' : form.tool === 'n8n' ? 'n8n' : t('boardHooks.namePlaceholder')))
+
 const view = ref<'list' | 'form' | 'address' | 'log'>('list')
 const editing = ref<Hook | null>(null)
-const form = reactive({ name: '', column: '' })
+const form = reactive({ name: '', column: '', tool: 'kuma' as Tool })
 const saving = ref(false)
-const address = ref<string | null>(null)
-const example = computed(() => `curl -X POST '${address.value}' -d '{"title": "${t('boardHooks.exampleTitle')}"}'`)
+const created = ref<{ id: string; name: string; url: string; tool: Tool } | null>(null)
+const example = computed(() => `curl -X POST '${created.value?.url}' -d '{"title": "${t('boardHooks.exampleTitle')}"}'`)
 
 function edit(h: Hook | null) {
   editing.value = h
   form.name = h?.name ?? ''
   form.column = h?.column_id ?? ''
+  form.tool = 'kuma'
   view.value = 'form'
 }
 async function save() {
@@ -50,7 +62,8 @@ async function save() {
       await api(`${base.value}/${editing.value.id}`, { method: 'PUT', body, silent: true })
       view.value = 'list'
     } else {
-      address.value = (await api<{ url: string }>(base.value, { method: 'POST', body, silent: true })).url
+      const res = await api<{ id: string; url: string }>(base.value, { method: 'POST', body, silent: true })
+      created.value = { id: res.id, name: body.name, url: res.url, tool: form.tool }
       view.value = 'address'
     }
     refresh()
@@ -58,7 +71,8 @@ async function save() {
 }
 async function renew(h: Hook) {
   if (!(await confirmDialog({ title: t('boardHooks.renewTitle'), message: t('boardHooks.renewMessage', { name: h.name }), confirmLabel: t('boardHooks.renew'), danger: true }))) return
-  address.value = (await api<{ url: string }>(`${base.value}/${h.id}/secret`, { method: 'POST' })).url
+  const res = await api<{ url: string }>(`${base.value}/${h.id}/secret`, { method: 'POST' })
+  created.value = { id: h.id, name: h.name, url: res.url, tool: 'other' }
   view.value = 'address'
 }
 async function remove(h: Hook) {
@@ -67,8 +81,16 @@ async function remove(h: Hook) {
   refresh()
 }
 function closeAddress() {
-  address.value = null
+  created.value = null
   view.value = 'list'
+}
+function openCreatedLog() {
+  if (!created.value) return
+  const id = created.value.id
+  const name = created.value.name
+  const hook = data.value?.find((h) => h.id === id) ?? { id, name, column_id: null, created_at: new Date().toISOString(), last_received_at: null }
+  created.value = null
+  openLog(hook)
 }
 function copy(text: string) {
   navigator.clipboard.writeText(text)
@@ -99,7 +121,7 @@ function follow(e: MouseEvent) {
   emit('leave')
 }
 const testing = ref(false)
-async function sendTest(h: Hook) {
+async function sendTest(h: { id: string; name: string }) {
   testing.value = true
   try {
     const title = t('boardHooks.testTitle', { name: h.name })
@@ -121,6 +143,7 @@ const { data: log, isLoading: logLoading } = useQuery({
   <div class="bh">
     <!-- Vue liste -->
     <template v-if="view === 'list'">
+      <p v-if="firstStep && !data?.length && !isLoading" class="first-step">{{ t('extensions.firstStep.webhook') }}</p>
       <div class="bh-top">
         <p class="field-hint">{{ t('boardHooks.intro') }} <a :href="docs" target="_blank" rel="noopener">{{ t('boardHooks.docs') }}</a></p>
         <UiButton ref="newButton" size="sm" variant="primary" :icon="Plus" @click="edit(null)">{{ t('boardHooks.new') }}</UiButton>
@@ -146,8 +169,12 @@ const { data: log, isLoading: logLoading } = useQuery({
         <h4 class="bh-subtitle">{{ editing ? t('boardHooks.edit') : t('boardHooks.new') }}</h4>
       </div>
       <div class="bh-form">
+        <template v-if="!editing">
+          <span class="field-label">{{ t('boardHooks.tool') }}</span>
+          <UiSegmented v-model="form.tool" size="md" :options="toolOptions" class="bh-tools" />
+        </template>
         <label class="field-label" for="bh-name">{{ t('boardHooks.name') }}</label>
-        <UiInput id="bh-name" v-model="form.name" :placeholder="t('boardHooks.namePlaceholder')" maxlength="100" autofocus @keydown.enter.prevent="save" />
+        <UiInput id="bh-name" v-model="form.name" :placeholder="toolPlaceholder" maxlength="100" autofocus @keydown.enter.prevent="save" />
         <span class="field-label">{{ t('mailIntake.column') }}</span>
         <UiCombobox v-model="form.column" :items="columnItems" :width="280">
           <button type="button" class="select" :aria-label="t('mailIntake.column')"><span class="truncate">{{ columnName(form.column) }}</span><ChevronDown :size="14" class="select-ic" /></button>
@@ -160,16 +187,32 @@ const { data: log, isLoading: logLoading } = useQuery({
     </template>
 
     <!-- Vue adresse secrète (montrée une seule fois) -->
-    <template v-else-if="view === 'address' && address">
+    <template v-else-if="view === 'address' && created">
       <div class="bh-subhead">
         <h4 class="bh-subtitle">{{ t('boardHooks.addressTitle') }}</h4>
       </div>
       <p class="field-hint">{{ t('boardHooks.addressHint') }}</p>
-      <div class="bh-code"><code data-hook-address>{{ address }}</code><UiButton ref="copyButton" size="sm" :icon="Copy" @click="copy(address!)">{{ t('common.copy') }}</UiButton></div>
-      <p class="field-hint">{{ t('boardHooks.tryIt') }}</p>
-      <div class="bh-code"><code>{{ example }}</code><UiButton size="sm" :icon="Copy" @click="copy(example)">{{ t('common.copy') }}</UiButton></div>
-      <div class="bh-kuma"><p class="field-hint">{{ t('boardHooks.kumaHint') }}</p><UiButton size="sm" :icon="Copy" @click="copy(UPTIME_KUMA_BODY)">{{ t('boardHooks.kumaCopy') }}</UiButton></div>
-      <div class="bh-footer"><UiButton variant="primary" @click="closeAddress">{{ t('common.done') }}</UiButton></div>
+      <div class="bh-code"><code data-hook-address>{{ created.url }}</code><UiButton ref="copyButton" size="sm" :icon="Copy" @click="copy(created.url)">{{ t('common.copy') }}</UiButton></div>
+
+      <template v-if="created.tool === 'kuma'">
+        <div class="bh-kuma"><p class="field-hint">{{ t('boardHooks.kumaHint') }}</p><UiButton size="sm" :icon="Copy" @click="copy(UPTIME_KUMA_BODY)">{{ t('boardHooks.kumaCopy') }}</UiButton></div>
+        <div class="bh-code"><pre class="bh-pre"><code>{{ UPTIME_KUMA_BODY }}</code></pre></div>
+      </template>
+      <template v-else-if="created.tool === 'n8n'">
+        <div class="bh-kuma"><p class="field-hint">{{ t('boardHooks.n8nHint') }}</p><UiButton size="sm" :icon="Copy" @click="copy(N8N_BODY)">{{ t('boardHooks.n8nCopy') }}</UiButton></div>
+        <div class="bh-code"><pre class="bh-pre"><code>{{ N8N_BODY }}</code></pre></div>
+      </template>
+      <template v-else>
+        <p class="field-hint">{{ t('boardHooks.tryIt') }}</p>
+        <div class="bh-code"><code>{{ example }}</code><UiButton size="sm" :icon="Copy" @click="copy(example)">{{ t('common.copy') }}</UiButton></div>
+      </template>
+
+      <p class="field-hint bh-test">{{ t('boardHooks.testHint') }}</p>
+      <div class="bh-footer">
+        <UiButton variant="ghost" :icon="ScrollText" @click="openCreatedLog">{{ t('boardHooks.seeLog') }}</UiButton>
+        <UiButton :icon="Send" :loading="testing" @click="sendTest(created)">{{ t('boardHooks.test') }}</UiButton>
+        <UiButton variant="primary" @click="closeAddress">{{ t('common.done') }}</UiButton>
+      </div>
     </template>
 
     <!-- Vue journal -->
@@ -203,6 +246,7 @@ const { data: log, isLoading: logLoading } = useQuery({
 
 <style scoped>
 .bh { display: flex; flex-direction: column; gap: 12px; }
+.first-step { margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--text); font-size: var(--fs-sm); line-height: 1.45; }
 .bh-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .bh-top .field-hint { margin: 0; }
 .bh-top a { color: var(--accent-text, var(--accent)); text-decoration: underline; }
@@ -215,9 +259,11 @@ const { data: log, isLoading: logLoading } = useQuery({
 .bh-name { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
 .bh-actions { display: flex; flex: none; }
 .bh-form { display: flex; flex-direction: column; gap: 8px; }
-.bh-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.bh-tools { align-self: flex-start; margin-bottom: 4px; }
+.bh-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .bh-code { display: flex; align-items: flex-start; gap: 8px; padding: 8px 8px 8px 12px; border-radius: var(--r-md); background: var(--bg-code); }
 .bh-code code { flex: 1; min-width: 0; color: var(--text); font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; user-select: all; }
+.bh-pre { margin: 0; flex: 1; min-width: 0; overflow-x: auto; }
 .bh-kuma { display: flex; align-items: center; gap: 8px; }
 .bh-kuma .field-hint { flex: 1; margin: 0; }
 .bh-test { margin: 4px 0 0; }

@@ -7,7 +7,7 @@ import { intakeKeys, useBoardMail, type BoardMail } from '~/composables/useMailI
 import { useI18n } from '~/composables/useI18n'
 import { toast } from '~/composables/useToast'
 
-const props = defineProps<{ board: Board }>()
+const props = defineProps<{ board: Board; firstStep?: boolean }>()
 const { t } = useI18n()
 const qc = useQueryClient()
 const boardId = computed(() => props.board.id)
@@ -32,6 +32,7 @@ async function setColumn(id: string) {
   <div class="bm">
     <UiSpinner v-if="isLoading" />
     <template v-else-if="data?.enabled">
+      <p v-if="firstStep" class="first-step">{{ t('extensions.firstStep.email') }}</p>
       <MailAddressWarning />
       <div class="field">
         <span class="field-label">{{ t('mailIntake.boardAddress') }}</span>
@@ -50,6 +51,7 @@ async function setColumn(id: string) {
 
 <style scoped>
 .bm { display: flex; flex-direction: column; gap: 16px; }
+.first-step { margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--text); font-size: var(--fs-sm); line-height: 1.45; }
 .bm-address { display: flex; align-items: center; gap: 8px; }
 .bm-address code { min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-code); color: var(--text); font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; user-select: all; }
 .select {

@@ -11,7 +11,7 @@ import { useI18n } from '~/composables/useI18n'
 import { confirmDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
 
-const props = defineProps<{ board: Board }>()
+const props = defineProps<{ board: Board; firstStep?: boolean }>()
 interface Status { available: boolean; install_url: string | null; account: GithubAccount | null; links: BoardGithub[] }
 const { t, relativeTime } = useI18n()
 const { wsId } = useWorkspace()
@@ -65,6 +65,7 @@ async function connect() {
 
 <template>
   <div class="gh">
+    <p v-if="firstStep && !linked.length" class="first-step">{{ t('extensions.firstStep.github') }}</p>
     <p v-if="isError" class="text">{{ t('errors.generic') }}</p>
     <UiSpinner v-else-if="!data" />
 
@@ -132,6 +133,7 @@ async function connect() {
 
 <style scoped>
 .gh { display: flex; flex-direction: column; gap: 16px; }
+.first-step { margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--text); font-size: var(--fs-sm); line-height: 1.45; }
 .text { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); line-height: 1.5; }
 .after { margin-top: 8px; }
 .repos { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-card); }
