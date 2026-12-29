@@ -142,7 +142,7 @@ pub async fn compile(bundle: Bundle) -> Value {
     let _ = tokio::fs::remove_dir_all(&dir).await;
     match result {
         Ok((pdf, log)) => {
-            let log = if log.len() > 200_000 { log[log.len() - 200_000..].to_string() } else { log };
+            let log = tail(&log, 200_000).to_string();
             json!({ "ok": pdf.is_some(), "pdf": pdf.map(|b| base64::engine::general_purpose::STANDARD.encode(b)), "log": log })
         }
         Err(e) if e.starts_with("latex_") => json!({ "error": e }),
@@ -150,9 +150,25 @@ pub async fn compile(bundle: Bundle) -> Value {
     }
 }
 
+/// Fin de `s`, `limit` octets au plus, sans couper un caractère.
+fn tail(s: &str, limit: usize) -> &str {
+    let mut cut = s.len().saturating_sub(limit);
+    while !s.is_char_boundary(cut) {
+        cut += 1;
+    }
+    &s[cut..]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_log_is_cut_between_characters() {
+        assert_eq!(tail("éàü", 3), "ü");
+        assert_eq!(tail("éàü", 4), "àü");
+        assert_eq!(tail("court", 200), "court");
+    }
 
     #[test]
     fn rejects_unsafe_paths() {

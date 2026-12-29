@@ -66,7 +66,7 @@ fn referenced_ids(text: &str) -> Vec<(&'static str, Uuid)> {
             if let Some(id) = tail.get(..36).and_then(|s| Uuid::parse_str(s).ok()) {
                 out.push((kind, id));
             }
-            rest = &tail[tail.len().min(1)..];
+            rest = tail;
         }
     }
     out
@@ -366,6 +366,15 @@ mod tests {
         let html = format!(r#"<a href="/w/x/doc/{p}">Doc</a> and <a href="https://looty.x/w/y/board/z?task={t}">T</a> /doc/not-a-uuid"#);
         let ids = referenced_ids(&html);
         assert_eq!(ids, vec![("page", Uuid::parse_str(p).unwrap()), ("task", Uuid::parse_str(t).unwrap())]);
+    }
+
+    #[test]
+    fn text_after_a_marker_may_be_anything() {
+        let p = "8c3f6a0e-1b2c-4d5e-8f90-123456789abc";
+        for text in ["/w/…/doc/…", "/doc/", "task=é", "/doc//doc/", "/doc/8c3f6a0e-1b2c-4d5e-8f90-123456789ab…"] {
+            assert!(referenced_ids(text).is_empty(), "{text}");
+        }
+        assert_eq!(referenced_ids(&format!("/doc/…/doc/{p}…")), vec![("page", Uuid::parse_str(p).unwrap())]);
     }
 
     fn edge_pairs(b: &Built) -> HashSet<(Uuid, Uuid)> {

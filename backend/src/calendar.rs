@@ -199,7 +199,7 @@ impl When {
 fn parse_when(p: &Prop) -> Option<When> {
     let v = p.value.trim();
     if p.param("VALUE").is_some_and(|x| x.eq_ignore_ascii_case("DATE")) || (v.len() == 8 && !v.contains('T')) {
-        return NaiveDate::parse_from_str(&v[..8.min(v.len())], "%Y%m%d").ok().map(When::Date);
+        return NaiveDate::parse_from_str(v.get(..8.min(v.len()))?, "%Y%m%d").ok().map(When::Date);
     }
     if let Some(z) = v.strip_suffix('Z') {
         let n = NaiveDateTime::parse_from_str(z, "%Y%m%dT%H%M%S").ok()?;
@@ -227,7 +227,7 @@ fn parse_duration(s: &str) -> Option<Duration> {
             unit => {
                 let n: i64 = num.parse().ok()?;
                 num.clear();
-                total += n * match (unit, in_time) {
+                let unit: i64 = match (unit, in_time) {
                     ('W', _) => 604800,
                     ('D', _) => 86400,
                     ('H', true) => 3600,
@@ -235,8 +235,13 @@ fn parse_duration(s: &str) -> Option<Duration> {
                     ('S', true) => 1,
                     _ => return None,
                 };
+                total = n.checked_mul(unit)?.checked_add(total)?;
             }
         }
+    }
+    // Au-delà d'un siècle, une valeur absurde : l'ajouter à une date la ferait sortir du calendrier.
+    if total > 100 * 366 * 86400 {
+        return None;
     }
     Some(Duration::seconds(if neg { -total } else { total }))
 }
@@ -910,6 +915,13 @@ mod tests {
 
     #[test]
     fn durations_and_webcal() {
+        for absurd in ["P99999999999999W", "P9223372036854775807D", "P9223372036854775807DT1S", "PT9223372036854775807S"] {
+            assert_eq!(parse_duration(absurd), None, "{absurd}");
+        }
+        for date in ["2026122é", "2026122…", "é"] {
+            let ics = format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nDTSTART;VALUE=DATE:{date}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+            assert!(master_event(&ics).is_none(), "{date}");
+        }
         assert_eq!(parse_duration("PT1H30M"), Some(Duration::minutes(90)));
         assert_eq!(parse_duration("P1D"), Some(Duration::days(1)));
         assert_eq!(parse_duration("-PT15M"), Some(Duration::minutes(-15)));

@@ -344,7 +344,11 @@ fn parse_blocks(lines: &[&str], depth: usize) -> Vec<Block> {
                         if ind <= base && items.is_empty() {
                             break;
                         }
-                        let strip = ind.min(base + 2).min(cur.len());
+                        // Une espace insécable occupe plusieurs octets.
+                        let mut strip = ind.min(base + 2);
+                        while !cur.is_char_boundary(strip) {
+                            strip -= 1;
+                        }
                         if let Some(item) = items.last_mut() {
                             item.push(cur[strip..].to_string());
                         }
@@ -1228,6 +1232,14 @@ pub(crate) mod tests {
     fn roundtrip(md: &str) -> String {
         let state = apply_markdown(&[], Op::Replace, md).unwrap();
         state_to_markdown(&state).unwrap()
+    }
+
+    #[test]
+    fn a_list_continued_after_a_wide_space_is_kept() {
+        for space in ["\u{a0}", " \u{a0}", "\u{3000}", " \u{2009}\u{3000}"] {
+            let out = roundtrip(&format!("- premier\n{space}suite\n- second"));
+            assert!(out.contains("premier") && out.contains("suite") && out.contains("second"), "{space:?}: {out}");
+        }
     }
 
     #[test]
