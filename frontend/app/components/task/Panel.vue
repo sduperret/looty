@@ -224,8 +224,8 @@ const canCreateIssue = computed(() => {
 const creatingIssue = ref(false)
 async function createIssue(repoId: number) {
   const id = props.taskId
-  const { repo, private: hidden } = issueRepos.value.find((g) => g.repo_id === repoId)!
-  if (!(await confirmDialog({ title: t('github.createIssueTitle', { repo }), message: `${t('github.createIssueMessage')}${hidden ? '' : ` ${t('github.publicRepo')}`}`, confirmLabel: t('github.createIssue') }))) return
+  const { repo, private: hidden, followed } = issueRepos.value.find((g) => g.repo_id === repoId)!
+  if (!(await confirmDialog({ title: t('github.createIssueTitle', { repo }), message: `${t(followed ? 'github.createIssueFollowed' : 'github.createIssueMessage')}${hidden ? '' : ` ${t(followed ? 'github.publicFollowed' : 'github.publicRepo')}`}`, confirmLabel: t('github.createIssue') }))) return
   creatingIssue.value = true
   try {
     // Le texte ne se modifie plus dans Looty ensuite : la frappe en cours doit partir avec l'issue.

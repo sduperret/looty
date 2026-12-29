@@ -13,7 +13,9 @@ const parentUrl = computed(() => `https://github.com/${props.issue.parent?.repla
     <div class="row">
       <CircleDot :size="14" class="ic" aria-hidden="true" />
       <a class="ref" :href="issue.url" target="_blank" rel="noopener" :title="$t('github.openOnGithub')"><span class="truncate">{{ issue.repo }}#{{ issue.number }}</span> <ExternalLink :size="12" class="ic" aria-hidden="true" /></a>
-      <span v-if="issue.state_by" class="by">{{ $t(closed ? 'github.closedBy' : 'github.reopenedBy', { login: issue.state_by }) }}</span>
+      <span v-if="issue.followed && issue.state === 'open'" class="by">{{ $t('github.openThere') }}</span>
+      <span v-else-if="issue.followed && !issue.state_by" class="by">{{ $t('github.closedThere') }}</span>
+      <span v-else-if="issue.state_by" class="by">{{ $t((issue.followed ? issue.state === 'closed' : closed) ? 'github.closedBy' : 'github.reopenedBy', { login: issue.state_by }) }}</span>
       <span class="spacer" />
       <UiTooltip :text="$t('github.copyBranchHint')" shortcut="b"><UiButton size="xs" variant="ghost" :icon="GitBranch" @click="emit('copyBranch')">{{ $t('github.copyBranch') }}</UiButton></UiTooltip>
     </div>

@@ -10,6 +10,7 @@ defineProps<{ options: { value: T; label?: string; icon?: Component; title?: str
     <button
       v-for="o in options"
       :key="o.value"
+      type="button"
       role="tab"
       class="seg-btn"
       :class="{ active: model === o.value }"

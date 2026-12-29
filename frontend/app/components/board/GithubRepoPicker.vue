@@ -5,11 +5,14 @@ import { useDebounce } from '@vueuse/core'
 import { api, errorMessage } from '~/composables/api'
 import { installLink, type GithubReturn } from '~/composables/useGithub'
 import { useI18n } from '~/composables/useI18n'
+import { repoFrom } from '~/utils/githubIssue'
 
 const props = defineProps<{ installUrl: string; reopen: GithubReturn; exclude?: string[] }>()
 const repo = defineModel<string>('repo', { default: '' })
 const label = defineModel<string>('label', { default: '' })
 const valid = defineModel<boolean>('valid', { default: false })
+/** Dépôt public suivi sans y installer l'application. */
+const follow = defineModel<boolean>('follow', { default: false })
 const { t } = useI18n()
 
 const repos = useQuery({
@@ -20,7 +23,20 @@ const repos = useQuery({
   retry: false,
 })
 const items = computed(() => (repos.data.value ?? []).filter((r) => !props.exclude?.includes(r.repo)).map((r) => ({ value: r.repo, label: r.repo, hint: !r.issues ? t('github.issuesOff') : r.private ? t('github.private') : undefined })))
-const chosen = computed(() => repos.data.value?.find((r) => r.repo === repo.value))
+const modes = computed(() => [{ value: 'mine' as const, label: t('github.myRepos') }, { value: 'public' as const, label: t('github.publicOne') }])
+const mode = computed<'mine' | 'public'>({ get: () => (follow.value ? 'public' : 'mine'), set: (m) => { follow.value = m === 'public' } })
+const address = ref('')
+const wanted = useDebounce(computed(() => repoFrom(address.value)), 400)
+const found = useQuery({
+  queryKey: computed(() => ['me', 'github', 'public-repo', wanted.value]),
+  queryFn: () => api<{ repo: string; private: boolean; issues: boolean }>('/api/user/github/public-repo', { query: { repo: wanted.value }, silent: true }),
+  enabled: () => follow.value && !!wanted.value,
+  retry: false,
+})
+const already = computed(() => !!found.data.value && !!props.exclude?.includes(found.data.value.repo))
+const publicRepo = computed(() => (wanted.value && wanted.value === repoFrom(address.value) && !already.value ? found.data.value : undefined))
+watch([follow, publicRepo], ([on, r], [was]) => { if (on) repo.value = r?.repo ?? ''; else if (was) repo.value = '' })
+const chosen = computed(() => (follow.value ? publicRepo.value : repos.data.value?.find((r) => r.repo === repo.value)))
 watch(() => !!chosen.value?.issues, (v) => { valid.value = v }, { immediate: true })
 
 const typed = useDebounce(label, 500)
@@ -33,7 +49,17 @@ const count = useQuery({
 </script>
 
 <template>
-  <div class="field">
+  <UiSegmented v-model="mode" class="modes" :options="modes" :aria-label="t('github.repo')" />
+  <div v-if="follow" class="field">
+    <label class="field-label" for="gh-address">{{ t('github.address') }}</label>
+    <UiInput id="gh-address" v-model="address" placeholder="https://github.com/owner/repository" />
+    <p v-if="address.trim() && !repoFrom(address)" class="field-hint">{{ t('github.addressHint') }}</p>
+    <p v-else-if="found.error.value" class="field-hint bad" role="status">{{ errorMessage(found.error.value) }}</p>
+    <p v-else-if="already" class="field-hint bad" role="status">{{ t('errors.github_already_linked') }}</p>
+    <p v-if="chosen && !chosen.issues" class="field-hint warn" role="status"><TriangleAlert :size="13" aria-hidden="true" /> {{ t('github.issuesOff') }}</p>
+    <p class="field-hint">{{ t('github.followHint') }}</p>
+  </div>
+  <div v-else class="field">
     <label class="field-label">{{ t('github.repo') }}</label>
     <UiCombobox v-model="repo" :items="items" :width="360" :placeholder="t('common.search')">
       <UiSelectButton block :aria-label="t('github.repo')" :empty="!repo">{{ repo || (repos.isLoading.value ? t('common.loading') : t('github.chooseRepo')) }}</UiSelectButton>
@@ -51,6 +77,7 @@ const count = useQuery({
 </template>
 
 <style scoped>
+.modes { align-self: flex-start; }
 .link { color: var(--text); font-weight: 500; text-decoration: underline; }
 .bad { color: color-mix(in srgb, var(--red) 60%, var(--text)); }
 .warn { display: flex; align-items: flex-start; gap: 6px; color: var(--text); }

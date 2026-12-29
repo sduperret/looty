@@ -22,9 +22,9 @@ export function useBoards() {
     return b
   }
 
-  async function createFromRepo(repo: string, label: string) {
+  async function createFromRepo(repo: string, label: string, follow: boolean) {
     const ws = wsId.value
-    const b = await api<BoardSummary>(`/api/workspaces/${ws}/github-boards`, { method: 'POST', body: { repo, label: label || null } })
+    const b = await api<BoardSummary>(`/api/workspaces/${ws}/github-boards`, { method: 'POST', body: { repo, label: label || null, follow } })
     qc.setQueryData<BoardSummary[]>(wsKeys.boards(ws), (old) => (old && !old.some((x) => x.id === b.id) ? [...old, b] : old))
     await navigateTo(links.board(ws, b.id))
   }

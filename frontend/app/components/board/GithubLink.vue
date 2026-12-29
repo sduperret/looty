@@ -26,7 +26,7 @@ const columnItems = computed(() => props.board.columns.map((c) => ({ value: c.id
 const columnName = (id: string) => props.board.columns.find((c) => c.id === id)?.name ?? t('github.chooseColumn')
 
 const doneDefault = props.board.columns.some((c) => c.id === props.board.automations?.on_complete_move_to) ? props.board.automations!.on_complete_move_to! : ''
-const form = reactive({ repo: '', label: '', open: props.board.columns.find((c) => c.id !== doneDefault)?.id ?? '', done: doneDefault })
+const form = reactive({ repo: '', label: '', follow: false, open: props.board.columns.find((c) => c.id !== doneDefault)?.id ?? '', done: doneDefault })
 const adding = ref(false)
 const linked = computed(() => data.value?.links ?? [])
 /** Choisie avec le premier dépôt, commune à tous. */
@@ -44,9 +44,9 @@ async function run(fn: () => Promise<unknown>) {
   }
 }
 const save = () => run(async () => {
-  await api(base.value, { method: 'PUT', body: { repo: form.repo, label: form.label.trim() || null, open_column_id: form.open, done_column_id: fixedDone.value ? null : form.done } })
+  await api(base.value, { method: 'PUT', body: { repo: form.repo, label: form.label.trim() || null, open_column_id: form.open, done_column_id: fixedDone.value ? null : form.done, follow: form.follow } })
   adding.value = false
-  Object.assign(form, { repo: '', label: '' })
+  Object.assign(form, { repo: '', label: '', follow: false })
 })
 const sync = () => run(async () => { await api(`${base.value}/sync`, { method: 'POST' }); toast.success(t('github.synced')) })
 const newTasks = computed(() => linked.value.find((l) => l.new_tasks))
@@ -74,6 +74,7 @@ async function connect() {
         <li v-for="l in linked" :key="l.repo_id" class="linked">
           <div class="info">
             <a class="repo" :href="`https://github.com/${l.repo}`" target="_blank" rel="noopener"><span class="truncate">{{ l.repo }}</span> <ExternalLink :size="13" aria-hidden="true" /></a>
+            <p v-if="l.followed" class="text">{{ t('github.followed') }}</p>
             <p v-if="l.label" class="text">{{ t('github.onlyLabel', { label: l.label }) }}</p>
             <p v-if="l.last_error" class="text bad" role="status"><TriangleAlert :size="14" aria-hidden="true" /> {{ errorMessage({ code: l.last_error }) }}</p>
             <p v-else class="text" role="status">{{ l.imported && l.last_sync_at ? t('github.syncedAt', { time: relativeTime(l.last_sync_at) }) : t('github.importing') }}</p>
@@ -88,7 +89,8 @@ async function connect() {
         </UiCombobox>
         <p class="text after">{{ t('github.newTasksHint') }}</p>
       </div>
-      <p class="text">{{ t('github.rules') }}</p>
+      <p v-if="linked.some((l) => !l.followed)" class="text">{{ t('github.rules') }}</p>
+      <p v-if="linked.some((l) => l.followed)" class="text">{{ t('github.followRules') }}</p>
       <div class="actions">
         <UiButton variant="ghost" :icon="Plus" :disabled="busy" @click="adding = true">{{ t('github.addRepo') }}</UiButton>
         <UiButton :icon="RefreshCw" :loading="busy" @click="sync">{{ t('github.sync') }}</UiButton>
@@ -107,7 +109,7 @@ async function connect() {
 
     <template v-else>
       <p class="text">{{ t('github.intro') }}</p>
-      <BoardGithubRepoPicker v-model:repo="form.repo" v-model:label="form.label" v-model:valid="repoOk" :exclude="linked.map((l) => l.repo)" :install-url="data.install_url!" reopen="settings" />
+      <BoardGithubRepoPicker v-model:repo="form.repo" v-model:label="form.label" v-model:valid="repoOk" v-model:follow="form.follow" :exclude="linked.map((l) => l.repo)" :install-url="data.install_url!" reopen="settings" />
       <div class="cols">
         <div class="field">
           <label class="field-label">{{ t('github.openColumn') }}</label>
@@ -122,7 +124,7 @@ async function connect() {
           </UiCombobox>
         </div>
       </div>
-      <p class="text">{{ t('github.rules') }}</p>
+      <p class="text">{{ t(form.follow ? 'github.followRules' : 'github.rules') }}</p>
       <div class="actions">
         <UiButton v-if="linked.length" variant="ghost" :disabled="busy" @click="adding = false">{{ t('common.cancel') }}</UiButton>
         <UiButton variant="primary" :loading="busy" :disabled="!valid" @click="save">{{ t(linked.length ? 'github.addRepo' : 'github.linkBoard') }}</UiButton>

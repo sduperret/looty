@@ -36,6 +36,16 @@ Il faut pouvoir écrire dans le dépôt sur GitHub. Une étiquette facultative l
 
 Un dépôt manque dans la liste ? L’application n’y est pas installée. Un fork a ses issues désactivées par défaut : activez-les dans ses réglages sur GitHub.
 
+### Suivre un dépôt public qui n’est pas à vous
+
+Dans le choix du dépôt, prenez *Dépôt public* et collez son adresse. Il n’est pas nécessaire d’y avoir des droits ni d’y installer l’application ; elle doit seulement être installée sur au moins un dépôt, à vous par exemple. Un dépôt privé ne peut pas être suivi.
+
+- Looty relève les changements toutes les cinq minutes environ.
+- Terminer, renommer, étiqueter ou assigner une tâche **reste dans Looty** : vous pouvez la passer en revue ou la terminer sans attendre. Quand l’issue est fermée ou rouverte sur GitHub, la tâche suit. L’encart de la tâche indique l’état de l’issue.
+- Pour **créer une issue ou répondre**, ajoutez un *jeton personnel* dans *Paramètres > Sécurité*. Créez sur GitHub un jeton classique avec le seul droit `public_repo`, depuis le compte connecté à Looty. Ce droit permet aussi de modifier le code de vos dépôts publics : GitHub n’en propose pas de plus étroit. Looty garde le jeton chiffré et ne s’en sert que pour ces deux actions.
+
+Certaines organisations refusent les jetons classiques : Looty l’indique alors au moment de publier.
+
 ### Plusieurs dépôts sur un tableau
 
 Dans *Paramètres du tableau > Extensions*, sous GitHub, choisissez *Ajouter un dépôt*. Chaque dépôt a son propre filtre par étiquette et sa propre colonne d’issues ouvertes ; la colonne des issues fermées est commune. Les cartes affichent alors le nom du dépôt devant le numéro de l’issue, et Looty demande quel dépôt utiliser quand vous créez une issue. Une étiquette de même nom dans deux dépôts n’apparaît qu’une fois.

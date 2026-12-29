@@ -402,7 +402,7 @@ Mail envoyé à l'*adresse de l'instance* depuis une *adresse reconnue*, mais do
 _Avoid_: brouillon, tâche en attente
 
 **Tableau relié**:
-Tableau partagé rattaché à un ou plusieurs dépôts GitHub par un administrateur de l'espace : leurs issues ouvertes y deviennent des tâches. Délier un dépôt garde ses tâches, sans lien.
+Tableau partagé rattaché à un ou plusieurs dépôts GitHub par un administrateur de l'espace : leurs issues ouvertes y deviennent des tâches. Délier un dépôt garde ses tâches, sans lien. Un *dépôt suivi* est un dépôt public où l'application n'est pas installée : terminer ou modifier la tâche n'y change rien, et on n'y publie qu'avec un jeton personnel.
 _Avoid_: tableau synchronisé, miroir
 
 **Tâche liée à une issue**:

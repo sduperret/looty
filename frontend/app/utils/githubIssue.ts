@@ -1,8 +1,17 @@
 import type { BoardGithub, Task } from '~/types'
 
+/** « propriétaire/dépôt » tapé ou collé, y compris depuis l'adresse d'une page du dépôt ; vide si ce n'en est pas un. */
+export function repoFrom(text: string): string {
+  const s = text.trim().replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').split(/[?#]/)[0]!
+  const [owner, name] = s.split('/')
+  const repo = `${owner}/${name?.replace(/\.git$/, '')}`
+  return /^[\w-]+\/[\w.-]+$/.test(repo) && name ? repo : ''
+}
+
 /** Dépôt où le tableau propose l'issue d'une nouvelle tâche ; aucun pour qui ne pourrait pas la créer. */
-export function proposedRepo(repos: Pick<BoardGithub, 'repo_id' | 'imported' | 'new_tasks'>[], account?: { broken: boolean } | null): number | null {
-  return (account && !account.broken && repos.find((g) => g.new_tasks && g.imported)?.repo_id) || null
+export function proposedRepo(repos: Pick<BoardGithub, 'repo_id' | 'imported' | 'new_tasks' | 'followed'>[], account?: { broken: boolean; public_token?: boolean } | null): number | null {
+  const can = (g: { followed: boolean }) => (g.followed ? account?.public_token : account && !account.broken)
+  return repos.find((g) => g.new_tasks && g.imported && can(g))?.repo_id ?? null
 }
 
 /** « #142 », « 142 » ou « site#142 » : retrouve l'issue pendant la frappe. */

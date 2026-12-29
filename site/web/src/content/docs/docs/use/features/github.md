@@ -42,6 +42,16 @@ In *Board settings > Extensions*, under GitHub, choose *Add a repository*. Each 
 
 Unlinking a repository keeps its tasks, as ordinary ones, and does not affect the others. Turning the GitHub extension off unlinks them all.
 
+### Follow a public repository that is not yours
+
+When choosing the repository, pick *Public repository* and paste its address. You need no rights on it and the app does not have to be installed there; it only has to be installed on at least one repository, one of yours for example. A private repository cannot be followed.
+
+- Looty checks for changes about every five minutes.
+- Completing, renaming, labelling or assigning a task **stays in Looty**: you can move it to review or complete it without waiting. When the issue is closed or reopened on GitHub, the task follows. The banner of the task shows the state of the issue.
+- To **create an issue or reply**, add a *personal token* in *Settings > Security*. On GitHub, create a classic token with the `public_repo` scope only, from the account connected to Looty. This scope also allows changing the code of your public repositories: GitHub has no narrower one. Looty stores the token encrypted and only uses it for these two actions.
+
+Some organizations refuse classic tokens: Looty then says so when you publish.
+
 ## Create an issue from a task
 
 Adding a task to a linked board sends nothing to GitHub. To publish one, open it and choose *Create the issue*, or turn on *Issue in …* when you create the task, also when adding it from a column. You need the right to edit boards and a connected GitHub account.

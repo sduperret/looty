@@ -100,6 +100,8 @@ export interface BoardGithub {
   labels: string[]
   /** Une issue y est proposée pour chaque nouvelle tâche (un dépôt au plus par tableau). */
   new_tasks: boolean
+  /** Dépôt public suivi sans l'application : seules les issues et réponses qu'on y publie quittent Looty. */
+  followed: boolean
 }
 
 export interface Column {
@@ -148,7 +150,7 @@ export interface Task {
   repeat?: TaskRepeat | null
   /** Rappels avant l'échéance : absent = rappel par défaut de chaque personne, [] = aucun. */
   reminders?: TaskReminder[] | null
-  github?: { number: number; url: string; repo: string; state_by: string | null; parent?: string | null }
+  github?: { number: number; url: string; repo: string; state_by: string | null; parent?: string | null; followed: boolean; state: 'open' | 'closed' }
   /** Nom du webhook entrant qui a créé la tâche. */
   webhook?: string
   /** Tâche créée depuis un mail. */

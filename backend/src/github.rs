@@ -190,11 +190,36 @@ pub(crate) async fn new_repo_token(pool: &PgPool, repo_id: i64, repo: &str) -> A
     let install = get_json(&format!("/repos/{repo}/installation"), &jwt).await.map_err(missing)?;
     let id = install["id"].as_i64().ok_or(GhError::Other(200))?;
     let body = json!({ "repository_ids": [repo_id], "permissions": { "issues": "read", "metadata": "read" } });
-    let (v, _) = send(http().post(format!("{}/app/installations/{id}/access_tokens", api_base())).bearer_auth(&jwt).json(&body)).await.map_err(missing)?;
+    installation_token(&jwt, id, repo_id, &body).await.map_err(missing)
+}
+
+async fn installation_token(jwt: &str, id: i64, key: i64, body: &Value) -> Result<String, GhError> {
+    let (v, _) = send(http().post(format!("{}/app/installations/{id}/access_tokens", api_base())).bearer_auth(jwt).json(body)).await?;
     let token = v["token"].as_str().ok_or(GhError::Other(200))?.to_string();
     let until = v["expires_at"].as_str().and_then(|s| s.parse().ok()).unwrap_or_else(|| Utc::now() + chrono::Duration::minutes(50));
-    repo_tokens().insert(repo_id, (token.clone(), until));
+    repo_tokens().insert(key, (token.clone(), until));
     Ok(token)
+}
+
+/// Clé du jeton de lecture publique dans le cache : aucun dépôt n'a ce numéro.
+pub(crate) const PUBLIC: i64 = 0;
+
+/// Jeton pour lire les dépôts publics où l'application n'est pas installée. Sans la permission « issues », il ne lit
+/// aucune issue privée, même des dépôts de l'installation qui le fournit.
+pub(crate) async fn public_token(pool: &PgPool) -> ApiResult<String> {
+    if let Some(t) = repo_tokens().get(&PUBLIC) {
+        if t.1 > Utc::now() + chrono::Duration::minutes(5) {
+            return Ok(t.0.clone());
+        }
+    }
+    let app = require_app(pool).await?;
+    let jwt = app_jwt(app.app_id, &secret(&app.private_key_enc)?, Utc::now().timestamp())?;
+    let list = get_json("/app/installations?per_page=100", &jwt).await?;
+    let mut usable: Vec<&Value> = list.as_array().into_iter().flatten().filter(|i| i["suspended_at"].is_null()).collect();
+    // L'application est publique : la limite de requêtes d'un inconnu ne sert qu'en dernier recours.
+    usable.sort_by_key(|i| app.owner_login.as_deref().is_none_or(|o| i["account"]["login"].as_str().is_none_or(|l| !l.eq_ignore_ascii_case(o))));
+    let id = usable.first().and_then(|i| i["id"].as_i64()).ok_or_else(|| ApiError::bad_request("github_install_somewhere"))?;
+    Ok(installation_token(&jwt, id, PUBLIC, &json!({ "permissions": { "metadata": "read" } })).await?)
 }
 
 fn reachable(base: &str) -> bool {
@@ -438,7 +463,60 @@ async fn forget_app(State(state): State<AppState>, user: AuthUser) -> ApiResult<
 }
 
 pub fn user_routes() -> Router<AppState> {
-    Router::new().route("/", get(my_account).delete(disconnect)).route("/connect", post(connect))
+    Router::new().route("/", get(my_account).delete(disconnect)).route("/connect", post(connect)).route("/public-token", axum::routing::put(save_public_token).delete(forget_public_token))
+}
+
+#[derive(Deserialize)]
+struct PublicTokenReq {
+    token: String,
+}
+
+async fn save_public_token(State(state): State<AppState>, user: AuthUser, Json(p): Json<PublicTokenReq>) -> ApiResult<StatusCode> {
+    let invalid = || ApiError::bad_request("github_token_invalid");
+    let token = p.token.trim();
+    if token.is_empty() || token.len() > 255 || !token.chars().all(|c| c.is_ascii_graphic()) {
+        return Err(invalid());
+    }
+    let mine: Option<i64> = sqlx::query_scalar("SELECT github_id FROM github_accounts WHERE user_id = $1").bind(user.id).fetch_optional(&state.pool).await?;
+    let mine = mine.ok_or_else(|| ApiError::bad_request("github_not_connected"))?;
+    let (me, headers) = match send(http().get(format!("{}/user", api_base())).bearer_auth(token)).await {
+        Err(GhError::Unauthorized) => return Err(invalid()),
+        r => r?,
+    };
+    // Sinon, les issues partiraient au nom de quelqu'un d'autre.
+    if me["id"].as_i64() != Some(mine) {
+        return Err(ApiError::bad_request("github_token_other_account"));
+    }
+    // GitHub n'annonce les droits que des jetons classiques ; « repo » ouvrirait aussi les dépôts privés.
+    let scopes = headers.get("x-oauth-scopes").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    if scopes.trim() != "public_repo" {
+        return Err(ApiError::bad_request("github_token_scope"));
+    }
+    let n = sqlx::query("UPDATE github_accounts SET public_token_enc = $2 WHERE user_id = $1 AND github_id = $3").bind(user.id).bind(crate::crypto::encrypt(token)).bind(mine).execute(&state.pool).await?.rows_affected();
+    if n == 0 {
+        return Err(ApiError::bad_request("github_not_connected"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn forget_public_token(State(state): State<AppState>, user: AuthUser) -> ApiResult<StatusCode> {
+    sqlx::query("UPDATE github_accounts SET public_token_enc = NULL WHERE user_id = $1").bind(user.id).execute(&state.pool).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Jeton personnel de `user`, pour publier dans un dépôt où l'application n'est pas installée.
+pub(crate) async fn personal_token(pool: &PgPool, user: Uuid) -> ApiResult<String> {
+    let enc: Option<Option<String>> = sqlx::query_scalar("SELECT public_token_enc FROM github_accounts WHERE user_id = $1").bind(user).fetch_optional(pool).await?;
+    let enc = enc.ok_or_else(|| ApiError::bad_request("github_not_connected"))?;
+    enc.as_deref().and_then(crate::crypto::decrypt).ok_or_else(|| ApiError::bad_request("github_token_missing"))
+}
+
+/// Jeton refusé par GitHub : expiré ou révoqué. Un jeton remplacé entre-temps reste.
+pub(crate) async fn drop_personal_token(pool: &PgPool, user: Uuid, used: &str) {
+    let enc: Option<String> = sqlx::query_scalar("SELECT public_token_enc FROM github_accounts WHERE user_id = $1").bind(user).fetch_optional(pool).await.ok().flatten().flatten();
+    if let Some(enc) = enc.filter(|e| crate::crypto::decrypt(e).as_deref() == Some(used)) {
+        let _ = sqlx::query("UPDATE github_accounts SET public_token_enc = NULL WHERE user_id = $1 AND public_token_enc = $2").bind(user).bind(enc).execute(pool).await;
+    }
 }
 
 pub(crate) async fn login_of(pool: &PgPool, user: Uuid) -> ApiResult<Option<(String, bool)>> {
@@ -447,11 +525,12 @@ pub(crate) async fn login_of(pool: &PgPool, user: Uuid) -> ApiResult<Option<(Str
 
 async fn my_account(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     let account = login_of(&state.pool, user.id).await?;
+    let publishes: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM github_accounts WHERE user_id = $1 AND public_token_enc IS NOT NULL)").bind(user.id).fetch_one(&state.pool).await?;
     let app = app(&state.pool).await?;
     Ok(Json(json!({
         "available": app.is_some(),
         "install_url": app.map(|a| a.install_url()),
-        "account": account.map(|(login, broken)| json!({ "login": login, "broken": broken })),
+        "account": account.map(|(login, broken)| json!({ "login": login, "broken": broken, "public_token": publishes })),
     })))
 }
 
@@ -520,7 +599,8 @@ async fn save_account(state: &AppState, user: Uuid, code: &str, verifier: &str) 
     }
     sqlx::query(
         "INSERT INTO github_accounts (user_id, github_id, login, token_enc, refresh_enc, expires_at) VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (user_id) DO UPDATE SET github_id = $2, login = $3, token_enc = $4, refresh_enc = $5, expires_at = $6, broken = FALSE",
+         ON CONFLICT (user_id) DO UPDATE SET github_id = $2, login = $3, token_enc = $4, refresh_enc = $5, expires_at = $6, broken = FALSE,
+             public_token_enc = CASE WHEN github_accounts.github_id = $2 THEN github_accounts.public_token_enc END",
     )
     .bind(user)
     .bind(id)

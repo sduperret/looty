@@ -8,9 +8,11 @@ const open = defineModel<boolean>('open', { default: false })
 const props = defineProps<{ labels: Label[]; canCreate?: boolean; github?: BoardGithub | null; virtualRect?: { x: number; y: number } | null }>()
 const emit = defineEmits<{ (e: 'create', name: string, color: string): void }>()
 const { t } = useI18n()
+/** Rien n'est envoyé à un dépôt suivi : ses étiquettes n'ont pas à être distinguées. */
+const sending = computed(() => (props.github?.followed ? null : props.github))
 const items = computed(() => {
   const all = props.labels.map((l) => ({ value: l.id, label: l.name, color: l.color }))
-  const gh = props.github
+  const gh = sending.value
   if (!gh?.labels.length) return all
   const known = new Set(gh.labels.map((n) => n.toLowerCase()))
   const sent = (i: { label: string }) => known.has(i.label.toLowerCase())
@@ -34,9 +36,9 @@ function onCreate(name: string) {
     :items="items"
     multiple
     :creatable="canCreate"
-    :create-label="github?.labels.length ? t('github.createLootyLabel') : t('task.createLabel')"
+    :create-label="sending?.labels.length ? t('github.createLootyLabel') : t('task.createLabel')"
     :placeholder="t('task.addLabels')"
-    :width="github ? 280 : 240"
+    :width="sending ? 280 : 240"
     @create="onCreate"
   >
     <template v-if="$slots.default" #default><slot /></template>
