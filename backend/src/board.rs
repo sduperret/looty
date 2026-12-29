@@ -737,49 +737,96 @@ pub(crate) async fn get_board(
         return Err(ApiError::NotFound);
     }
 
-    let columns: Vec<BoardColumn> = sqlx::query_as(
-        "SELECT id, board_id, name, position, created_at, updated_at FROM board_columns
-         WHERE board_id = $1 ORDER BY position ASC",
-    )
-    .bind(board_id)
-    .fetch_all(&pool)
-    .await?;
-    let labels: Vec<Label> =
-        sqlx::query_as("SELECT id, board_id, name, color, created_at FROM labels WHERE board_id = $1 ORDER BY name")
-            .bind(board_id)
-            .fetch_all(&pool)
-            .await?;
-    let tasks: Vec<Task> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    // Vague 1 (4 connexions max sur les 16 du pool).
+    let tasks_sql = sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM tasks t WHERE t.column_id IN (SELECT id FROM board_columns WHERE board_id = $1)
            AND (t.private_to IS NULL OR t.private_to = $2)
          ORDER BY t.position ASC",
         TASK_COLUMNS.split(", ").map(|c| format!("t.{c}")).collect::<Vec<_>>().join(", ")
-    )))
-    .bind(board_id)
-    .bind(user.id)
-    .fetch_all(&pool)
-    .await?;
+    ));
+    let (columns, labels, tasks, github) = tokio::try_join!(
+        async {
+            let rows: Vec<BoardColumn> = sqlx::query_as(
+                "SELECT id, board_id, name, position, created_at, updated_at FROM board_columns
+                 WHERE board_id = $1 ORDER BY position ASC",
+            )
+            .bind(board_id)
+            .fetch_all(&pool)
+            .await?;
+            Ok::<_, ApiError>(rows)
+        },
+        async {
+            let rows: Vec<Label> = sqlx::query_as("SELECT id, board_id, name, color, created_at FROM labels WHERE board_id = $1 ORDER BY name")
+                .bind(board_id)
+                .fetch_all(&pool)
+                .await?;
+            Ok::<_, ApiError>(rows)
+        },
+        async {
+            let rows: Vec<Task> = sqlx::query_as(tasks_sql).bind(board_id).bind(user.id).fetch_all(&pool).await?;
+            Ok::<_, ApiError>(rows)
+        },
+        crate::github_sync::board_links(&pool, board_id),
+    )?;
 
-    let task_labels: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT tl.task_id, tl.label_id FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE l.board_id = $1",
-    )
-    .bind(board_id)
-    .fetch_all(&pool)
-    .await?;
-    let assignees: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT ta.task_id, ta.user_id FROM task_assignees ta JOIN tasks t ON ta.task_id = t.id
-         JOIN board_columns c ON t.column_id = c.id WHERE c.board_id = $1",
-    )
-    .bind(board_id)
-    .fetch_all(&pool)
-    .await?;
-    let validations: Vec<(Uuid, String, bool)> = sqlx::query_as(
-        "SELECT v.task_id, v.user_id, v.wont_do FROM task_validations v JOIN tasks t ON v.task_id = t.id
-         JOIN board_columns c ON t.column_id = c.id WHERE c.board_id = $1",
-    )
-    .bind(board_id)
-    .fetch_all(&pool)
-    .await?;
+    if tasks.is_empty() {
+        let columns = columns.into_iter().map(|column| ColumnWithTasks { column, tasks: Vec::new() }).collect();
+        return Ok(Json(BoardFull {
+            id: board.id,
+            workspace_id: board.workspace_id,
+            name: board.name,
+            automations: board.automations,
+            columns,
+            labels,
+            github,
+        }));
+    }
+
+    // Vague 2 : 3 branches parallèles (3 connexions max sur les 16 du pool).
+    let has_github = !github.is_empty();
+    let ((task_labels, task_groups), (assignees, validations), issues_list) = tokio::try_join!(
+        async {
+            let tl: Vec<(Uuid, Uuid)> = sqlx::query_as(
+                "SELECT tl.task_id, tl.label_id FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE l.board_id = $1",
+            )
+            .bind(board_id)
+            .fetch_all(&pool)
+            .await?;
+            let tg: Vec<(Uuid, Uuid)> = sqlx::query_as(
+                "SELECT tg.task_id, tg.group_id FROM task_groups tg JOIN tasks t ON tg.task_id = t.id
+                 JOIN board_columns c ON t.column_id = c.id WHERE c.board_id = $1",
+            )
+            .bind(board_id)
+            .fetch_all(&pool)
+            .await?;
+            Ok::<_, ApiError>((tl, tg))
+        },
+        async {
+            let ta: Vec<(Uuid, String)> = sqlx::query_as(
+                "SELECT ta.task_id, ta.user_id FROM task_assignees ta JOIN tasks t ON ta.task_id = t.id
+                 JOIN board_columns c ON t.column_id = c.id WHERE c.board_id = $1",
+            )
+            .bind(board_id)
+            .fetch_all(&pool)
+            .await?;
+            let tv: Vec<(Uuid, String, bool)> = sqlx::query_as(
+                "SELECT v.task_id, v.user_id, v.wont_do FROM task_validations v JOIN tasks t ON v.task_id = t.id
+                 JOIN board_columns c ON t.column_id = c.id WHERE c.board_id = $1",
+            )
+            .bind(board_id)
+            .fetch_all(&pool)
+            .await?;
+            Ok::<_, ApiError>((ta, tv))
+        },
+        async {
+            let gi: Vec<crate::github_sync::IssueRef> = if has_github {
+                crate::github_sync::issues_of_board(&pool, board_id).await?
+            } else {
+                Vec::new()
+            };
+            Ok::<_, ApiError>(gi)
+        },
+    )?;
 
     let label_by_id: HashMap<Uuid, &Label> = labels.iter().map(|l| (l.id, l)).collect();
     let mut labels_of: HashMap<Uuid, Vec<Label>> = HashMap::new();
@@ -792,13 +839,6 @@ pub(crate) async fn get_board(
     for (t, u) in assignees {
         assignees_of.entry(t).or_default().push(u);
     }
-    let task_groups: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT tg.task_id, tg.group_id FROM task_groups tg JOIN tasks t ON tg.task_id = t.id
-         JOIN board_columns c ON t.column_id = c.id WHERE c.board_id = $1",
-    )
-    .bind(board_id)
-    .fetch_all(&pool)
-    .await?;
     let mut groups_of: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     for (t, g) in task_groups {
         groups_of.entry(t).or_default().push(g);
@@ -811,12 +851,7 @@ pub(crate) async fn get_board(
         }
         validations_of.entry(t).or_default().push(u);
     }
-
-    let github = crate::github_sync::board_links(&pool, board_id).await?;
-    let mut issues: HashMap<Uuid, crate::github_sync::IssueRef> = match github.is_empty() {
-        true => HashMap::new(),
-        false => crate::github_sync::issues_of_board(&pool, board_id).await?.into_iter().map(|i| (i.task_id, i)).collect(),
-    };
+    let mut issues: HashMap<Uuid, crate::github_sync::IssueRef> = issues_list.into_iter().map(|i| (i.task_id, i)).collect();
     let mut tasks_of: HashMap<Uuid, Vec<TaskWithEnrichment>> = HashMap::new();
     for task in tasks {
         let id = task.id;
