@@ -18,8 +18,10 @@ use yrs::{Any, Doc, Options, OffsetKind, ReadTxn, StateVector, Text, Transact, U
 
 mod html;
 mod legacy;
+mod math_check;
 mod rich_md;
 pub use legacy::readable;
+pub use math_check::problems;
 pub use html::{blocks_to_state, html_to_blocks, state_to_html};
 pub use rich_md::{html_to_markdown, markdown_for_github, mentioned_logins};
 
@@ -254,8 +256,24 @@ fn parse_blocks(lines: &[&str], depth: usize) -> Vec<Block> {
                     out.push(Block::Toggle(word == "details-open", parse_inline(title.trim()), parse_blocks(body, depth + 1)));
                     continue;
                 }
-                let kind = if ["info", "success", "warning", "tip"].contains(&kind) { kind } else { "info" };
-                out.push(Block::Notice(kind.to_string(), parse_blocks(body, depth + 1)));
+                // L'éditeur n'a pas de titre d'encadré : il devient sa première ligne, en gras. Un type inconnu est
+                // un encadré d'information, et son nom en est le titre (`structure` le signale).
+                let known = ["info", "success", "warning", "tip"].contains(&word);
+                let title = if known { title.trim() } else { kind };
+                let mut inner = parse_blocks(body, depth + 1);
+                if !title.is_empty() {
+                    let bold = parse_inline(title).into_iter().map(|i| match i {
+                        Inline::Text(t, mut m) => {
+                            if !m.iter().any(|x| x.name == "bold") {
+                                m.push(Mark { name: "bold", href: None });
+                            }
+                            Inline::Text(t, m)
+                        }
+                        math => math,
+                    });
+                    inner.insert(0, Block::Para(bold.collect()));
+                }
+                out.push(Block::Notice(if known { word } else { "info" }.to_string(), inner));
                 continue;
             }
         }
@@ -665,75 +683,113 @@ fn attr_str<T: ReadTxn>(txn: &T, el: &yrs::XmlElementRef, name: &str) -> Option<
     el.get_attribute(txn, name).map(|o| o.to_string(txn))
 }
 
-fn render_text<T: ReadTxn>(txn: &T, t: &yrs::XmlTextRef) -> String {
-    let mut out = String::new();
+/// Morceau de texte en ligne, avant d'écrire ses marques : une marque reste ouverte par-dessus une formule quand le
+/// texte de part et d'autre la porte. Dans l'éditeur, une formule ne porte aucune marque (y-tiptap ne garde que celles
+/// du texte) ; relire `**Cas $n=0$.**` doit pourtant redonner ce qui a été écrit.
+enum Piece {
+    Text(String, HashMap<&'static str, Option<String>>),
+    Math(String),
+    /// Fin de ligne, mention… : ferme les marques.
+    Raw(String),
+}
+
+/// Marques, de la plus extérieure à la plus intérieure.
+const ORDER: [&str; 5] = ["link", "strike", "italic", "bold", "code"];
+
+fn text_pieces<T: ReadTxn>(txn: &T, t: &yrs::XmlTextRef, out: &mut Vec<Piece>) {
     for d in t.diff(txn, |_| ()) as Vec<Diff<()>> {
         let text = d.insert.to_string(txn);
-        let names: Vec<String> = d.attributes.as_ref().map(|a| a.keys().map(|k| k.split("--").next().unwrap_or(k).to_string()).collect()).unwrap_or_default();
         if text.is_empty() {
             continue;
         }
-        let (lead, core, trail) = {
-            let core = text.trim();
-            if core.is_empty() {
-                (text.as_str(), "", "")
-            } else {
-                let start = text.len() - text.trim_start().len();
-                let end = text.trim_end().len();
-                (&text[..start], core, &text[end..])
-            }
-        };
-        let mut s = core.to_string();
-        if !s.is_empty() {
-            if names.iter().any(|n| n == "code") {
-                s = format!("`{s}`");
-            }
-            if names.iter().any(|n| n == "bold") {
-                s = format!("**{s}**");
-            }
-            if names.iter().any(|n| n == "italic") {
-                s = format!("*{s}*");
-            }
-            if names.iter().any(|n| n == "strike") {
-                s = format!("~~{s}~~");
-            }
-            if let Some(a) = d.attributes.as_ref() {
-                if let Some((_, v)) = a.iter().find(|(k, _)| k.starts_with("link")) {
-                    if let Any::Map(m) = v {
-                        if let Some(Any::String(h)) = m.get("href") {
-                            s = format!("[{s}]({h})");
-                        }
-                    }
-                }
+        let mut marks = HashMap::new();
+        for (k, v) in d.attributes.iter().flat_map(|a| a.iter()) {
+            let Some(name) = ORDER.iter().find(|n| k.split("--").next() == Some(**n)) else { continue };
+            let href = match v {
+                Any::Map(m) => match m.get("href") {
+                    Some(Any::String(h)) => Some(h.to_string()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if *name != "link" || href.is_some() {
+                marks.insert(*name, href);
             }
         }
-        out.push_str(lead);
-        out.push_str(&s);
-        out.push_str(trail);
+        out.push(Piece::Text(text, marks));
+    }
+}
+
+fn render_pieces(ps: &[Piece], k: usize) -> String {
+    if k == ORDER.len() {
+        return ps.iter().map(|p| match p { Piece::Text(t, _) => t.clone(), Piece::Math(m) => format!("${m}$"), Piece::Raw(r) => r.clone() }).collect();
+    }
+    let own = |p: &Piece| match p {
+        Piece::Text(_, m) => m.get(ORDER[k]).cloned(),
+        _ => None,
+    };
+    // Une formule prend la marque de ses voisins quand les deux la portent.
+    let keys: Vec<Option<Option<String>>> = (0..ps.len())
+        .map(|i| match ps[i] {
+            Piece::Math(_) => {
+                let before = ps[..i].iter().rev().find(|p| !matches!(p, Piece::Math(_))).map(own).unwrap_or(None);
+                let after = ps[i + 1..].iter().find(|p| !matches!(p, Piece::Math(_))).map(own).unwrap_or(None);
+                if before.is_some() && before == after { before } else { None }
+            }
+            ref p => own(p),
+        })
+        .collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < ps.len() {
+        let mut j = i + 1;
+        while j < ps.len() && keys[j] == keys[i] {
+            j += 1;
+        }
+        let inner = render_pieces(&ps[i..j], k + 1);
+        match &keys[i] {
+            Some(href) if !inner.trim().is_empty() => {
+                let start = inner.len() - inner.trim_start().len();
+                let end = inner.trim_end().len();
+                let core = &inner[start..end];
+                let wrapped = match ORDER[k] {
+                    "link" => format!("[{core}]({})", href.clone().unwrap_or_default()),
+                    "strike" => format!("~~{core}~~"),
+                    "italic" => format!("*{core}*"),
+                    "bold" => format!("**{core}**"),
+                    _ => format!("`{core}`"),
+                };
+                out.push_str(&inner[..start]);
+                out.push_str(&wrapped);
+                out.push_str(&inner[end..]);
+            }
+            _ => out.push_str(&inner),
+        }
+        i = j;
     }
     out
 }
 
 fn render_inline<T: ReadTxn>(txn: &T, node: &impl XmlFragment) -> String {
-    let mut out = String::new();
+    let mut ps = Vec::new();
     for child in node.children(txn) {
         match child {
-            XmlOut::Text(t) => out.push_str(&render_text(txn, &t)),
-            XmlOut::Element(e) => match e.tag().as_ref() {
-                "mathInline" => out.push_str(&format!("${}$", plain(txn, &e))),
-                "hardBreak" => out.push_str("  \n"),
+            XmlOut::Text(t) => text_pieces(txn, &t, &mut ps),
+            XmlOut::Element(e) => ps.push(match e.tag().as_ref() {
+                "mathInline" => Piece::Math(plain(txn, &e)),
+                "hardBreak" => Piece::Raw("  \n".into()),
                 // Lien vers une page, affiché avec son titre actuel : lu comme un lien ordinaire.
-                "pageMention" => out.push_str(&format!("[{}]({})", attr_str(txn, &e, "label").unwrap_or_default(), attr_str(txn, &e, "href").unwrap_or_default())),
-                "mention" => out.push_str(&format!("@{}", attr_str(txn, &e, "label").unwrap_or_default())),
+                "pageMention" => Piece::Raw(format!("[{}]({})", attr_str(txn, &e, "label").unwrap_or_default(), attr_str(txn, &e, "href").unwrap_or_default())),
+                "mention" => Piece::Raw(format!("@{}", attr_str(txn, &e, "label").unwrap_or_default())),
                 other => {
                     let inner = plain(txn, &e);
-                    out.push_str(&format!("[{other}{}]", if inner.is_empty() { String::new() } else { format!(": {inner}") }));
+                    Piece::Raw(format!("[{other}{}]", if inner.is_empty() { String::new() } else { format!(": {inner}") }))
                 }
-            },
+            }),
             XmlOut::Fragment(_) => {}
         }
     }
-    out
+    render_pieces(&ps, 0)
 }
 
 /// Texte brut d'un nœud (sans les balises de `get_string`) : sources de formules, code, diagrammes.
@@ -794,7 +850,20 @@ fn render_block<T: ReadTxn>(txn: &T, e: &yrs::XmlElementRef) -> String {
             out.join("\n")
         }
         "blockquote" => indent(&render_children(txn, e), "> "),
-        "notice" => format!(":::{}\n{}\n:::", attr_str(txn, e, "type").unwrap_or_else(|| "info".into()), render_children(txn, e)),
+        "notice" => {
+            let kind = attr_str(txn, e, "type").unwrap_or_else(|| "info".into());
+            // Première ligne toute en gras : relue comme titre, la forme sous laquelle elle a pu être écrite.
+            let blocks: Vec<yrs::XmlElementRef> = e.children(txn).filter_map(|c| if let XmlOut::Element(c) = c { Some(c) } else { None }).collect();
+            let title = blocks.first().filter(|b| b.tag().as_ref() == "paragraph").map(|b| render_inline(txn, b)).and_then(|t| {
+                let inner = t.strip_prefix("**")?.strip_suffix("**")?;
+                (!inner.is_empty() && !inner.contains("**") && !inner.contains('\n')).then(|| inner.to_string())
+            });
+            let rest = |skip: usize| blocks.iter().skip(skip).map(|b| render_block(txn, b)).filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join("\n\n");
+            match title {
+                Some(t) => format!(":::{kind} {t}\n{}\n:::", rest(1)),
+                None => format!(":::{kind}\n{}\n:::", rest(0)),
+            }
+        }
         "toggle" => {
             let (mut title, mut inner) = (String::new(), String::new());
             for c in e.children(txn) {
@@ -939,6 +1008,54 @@ pub enum EditError {
     Yjs(String),
 }
 
+/// Blocs du document que touche un passage, présent une seule fois : (premier, dernier, leur Markdown, place du
+/// passage dedans).
+fn locate<T: ReadTxn>(txn: &T, frag: &yrs::XmlFragmentRef, old: &str) -> Result<(u32, u32, String, usize), EditError> {
+    let mut md = String::new();
+    // Rang et étendue de chaque bloc dans le Markdown rendu (mêmes règles que `render_children`).
+    let mut spans: Vec<(u32, usize, usize)> = Vec::new();
+    for (i, child) in (0u32..).zip(frag.children(txn)) {
+        let XmlOut::Element(e) = child else { continue };
+        let text = render_block(txn, &e);
+        if text.trim().is_empty() {
+            continue;
+        }
+        if !md.is_empty() {
+            md.push_str("\n\n");
+        }
+        let start = md.len();
+        md.push_str(&text);
+        spans.push((i, start, md.len()));
+    }
+    let found: Vec<usize> = if old.trim().is_empty() { vec![] } else { md.match_indices(old).map(|(i, _)| i).collect() };
+    let start = match found.as_slice() {
+        [] => return Err(EditError::NotFound),
+        [one] => *one,
+        more => return Err(EditError::Several(more.len())),
+    };
+    let touched: Vec<&(u32, usize, usize)> = spans.iter().filter(|(_, a, b)| *a < start + old.len() && start < *b).collect();
+    let (Some(first), Some(last)) = (touched.first(), touched.last()) else { return Err(EditError::NotFound) };
+    Ok((first.0, last.0, md[first.1..last.2].to_string(), start - first.1))
+}
+
+/// Ajoute une image, après le bloc qui contient `after` ou à la fin. Aucun autre bloc n'est récrit.
+pub fn insert_image(state: &[u8], src: &str, alt: &str, after: Option<&str>) -> Result<Vec<u8>, EditError> {
+    let doc = load(state).map_err(EditError::Yjs)?;
+    let frag = doc.get_or_insert_xml_fragment(FRAGMENT);
+    let at = {
+        let txn = doc.transact();
+        match after {
+            Some(t) => locate(&txn, &frag, t.trim_matches('\n'))?.1 + 1,
+            None => frag.len(&txn),
+        }
+    };
+    let mut txn = doc.transact_mut();
+    let el = frag.insert(&mut txn, at, XmlElementPrelim::empty("image"));
+    el.insert_attribute(&mut txn, "src", src);
+    el.insert_attribute(&mut txn, "alt", alt);
+    Ok(txn.encode_state_as_update_v1(&StateVector::default()))
+}
+
 /// Remplace un passage du Markdown d'une page (celui de `state_to_markdown`), une seule fois. Seuls les blocs que le passage
 /// touche sont réécrits : images, tableaux de tâches ou commentaires du reste de la page ne bougent pas.
 pub fn edit_passage(state: &[u8], old: &str, new: &str) -> Result<Vec<u8>, EditError> {
@@ -947,35 +1064,12 @@ pub fn edit_passage(state: &[u8], old: &str, new: &str) -> Result<Vec<u8>, EditE
     let old = old.trim_matches('\n');
     let (first, last, segment, at) = {
         let txn = doc.transact();
-        let mut md = String::new();
-        // Rang et étendue de chaque bloc dans le Markdown rendu (mêmes règles que `render_children`).
-        let mut spans: Vec<(u32, usize, usize)> = Vec::new();
-        for (i, child) in (0u32..).zip(frag.children(&txn)) {
-            let XmlOut::Element(e) = child else { continue };
-            let text = render_block(&txn, &e);
-            if text.trim().is_empty() {
-                continue;
-            }
-            if !md.is_empty() {
-                md.push_str("\n\n");
-            }
-            let start = md.len();
-            md.push_str(&text);
-            spans.push((i, start, md.len()));
-        }
-        let found: Vec<usize> = if old.trim().is_empty() { vec![] } else { md.match_indices(old).map(|(i, _)| i).collect() };
-        let start = match found.as_slice() {
-            [] => return Err(EditError::NotFound),
-            [one] => *one,
-            more => return Err(EditError::Several(more.len())),
-        };
-        let touched: Vec<&(u32, usize, usize)> = spans.iter().filter(|(_, a, b)| *a < start + old.len() && start < *b).collect();
-        let (Some(first), Some(last)) = (touched.first(), touched.last()) else { return Err(EditError::NotFound) };
-        let faithful = (first.0..=last.0).filter_map(|i| frag.get(&txn, i)).all(|n| matches!(n, XmlOut::Element(e) if html::writable(&txn, &e)));
+        let (first, last, segment, at) = locate(&txn, &frag, old)?;
+        let faithful = (first..=last).filter_map(|i| frag.get(&txn, i)).all(|n| matches!(n, XmlOut::Element(e) if html::writable(&txn, &e)));
         if !faithful {
             return Err(EditError::NotText);
         }
-        (first.0, last.0, md[first.1..last.2].to_string(), start - first.1)
+        (first, last, segment, at)
     };
     let text = format!("{}{new}{}", &segment[..at], &segment[at + old.len()..]);
     let blocks = parse_markdown(&text);
@@ -1046,6 +1140,66 @@ pub fn images(state: &[u8]) -> Result<Vec<(String, String)>, String> {
     Ok(out)
 }
 
+/// PDF et dessins d'une page, dans l'ordre : (genre, adresse du PDF ou scène du dessin, nom). Les liens du texte vers
+/// un fichier envoyé sont en `link` (adresse, texte du lien) : à l'appelant de dire lesquels il lit.
+pub fn attachments(state: &[u8]) -> Result<Vec<(&'static str, String, String)>, String> {
+    fn walk<T: ReadTxn>(txn: &T, node: &impl XmlFragment, out: &mut Vec<(&'static str, String, String)>, depth: usize) {
+        for c in node.children(txn) {
+            let e = match c {
+                XmlOut::Element(e) => e,
+                XmlOut::Text(t) => {
+                    for d in t.diff(txn, |_| ()) as Vec<Diff<()>> {
+                        let href = d.attributes.iter().flat_map(|a| a.iter()).find(|(k, _)| k.starts_with("link")).and_then(|(_, v)| match v {
+                            Any::Map(m) => match m.get("href") {
+                                Some(Any::String(h)) => Some(h.to_string()),
+                                _ => None,
+                            },
+                            _ => None,
+                        });
+                        if let Some(h) = href.filter(|h| h.contains("uploads/")) {
+                            out.push(("link", h, d.insert.to_string(txn)));
+                        }
+                    }
+                    continue;
+                }
+                XmlOut::Fragment(_) => continue,
+            };
+            match e.tag().as_ref() {
+                "pdfEmbed" => out.push(("pdf", attr_str(txn, &e, "src").unwrap_or_default(), attr_str(txn, &e, "name").unwrap_or_default())),
+                "excalidraw" => out.push(("drawing", attr_str(txn, &e, "scene").unwrap_or_default(), String::new())),
+                _ if depth < 100 => walk(txn, &e, out, depth + 1),
+                _ => {}
+            }
+        }
+    }
+    let doc = load(state)?;
+    let frag = doc.get_or_insert_xml_fragment(FRAGMENT);
+    let mut out = vec![];
+    walk(&doc.transact(), &frag, &mut out, 0);
+    Ok(out)
+}
+
+/// Les mêmes, dans un ancien HTML.
+pub fn html_attachments(html: &str) -> Vec<(&'static str, String, String)> {
+    let toks = html::tokenize(html);
+    toks.iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            let html::Tok::Open(name, a) = t else { return None };
+            match html::attr(a, "data-type") {
+                Some("pdf") => Some(("pdf", html::attr(a, "data-src").unwrap_or("").to_string(), html::attr(a, "data-name").unwrap_or("").to_string())),
+                Some("excalidraw") => Some(("drawing", html::attr(a, "data-scene").unwrap_or("").to_string(), String::new())),
+                _ if name == "a" => {
+                    let href = html::attr(a, "href").filter(|h| h.contains("uploads/"))?;
+                    let text = toks.get(i + 1).and_then(|t| if let html::Tok::Text(s) = t { Some(s.clone()) } else { None }).unwrap_or_default();
+                    Some(("link", href.to_string(), text))
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 /// Les mêmes, dans un ancien HTML.
 pub fn html_images(html: &str) -> Vec<(String, String)> {
     html::tokenize(html).into_iter().filter_map(|t| if let html::Tok::Open(n, a) = t { (n == "img").then(|| (html::attr(&a, "src").unwrap_or("").to_string(), html::attr(&a, "alt").unwrap_or("").to_string())) } else { None }).collect()
@@ -1059,12 +1213,13 @@ Page content is Markdown. Supported syntax (anything else is plain text):
 - Lists: `- item`, `1. item`, task lists `- [ ] todo` / `- [x] done`; nest with 2-space indentation.
 - `> quote`, `---` rule, fenced code blocks with a language (```python).
 - Tables in GitHub style (`| a | b |` then `| --- | --- |`), one line per row, no block content in cells.
-- Callouts: `:::info`, `:::success`, `:::warning` or `:::tip` on its own line, content, then `:::`.
+- Callouts: `:::info`, `:::success`, `:::warning` or `:::tip` on its own line, content, then `:::`. A title may follow the type (`:::tip Theorem`): it is shown in bold at the top of the callout.
 - Folded blocks, to hide the answer of an exercise for example: `:::details Title`, content, then `:::` (`:::details-open Title` starts unfolded). Callouts and folded blocks can be nested, each with its own closing `:::`.
 - Links to another page: `[title](/w/<workspace id>/doc/<page id>)`. In a published portal such a link leads to the page if it is in the portal too, otherwise only its text stays.
+- A formula cannot be part of a link's text (only the text around it is clickable): put it after the link.
 - Maths in LaTeX: inline `$x^2$` (no space after the opening or before the closing `$`), block `$$` on its own lines, or a ```math fence. Never put maths in code spans.
 - Diagrams: a ```mermaid fence (flowcharts, sequence, Gantt...) or a ```looty-graph fence for weighted/undirected graphs, one line per node or edge: `s : Source`, `s -> t : 3/5`, `a -- b : 2`, a trailing `*` highlights; positions are optional (`s : Source @ 0 100`).
-- Not supported from here: images, embeds, boards, comments. Existing ones appear as `[bloc non textuel : ...]` when reading: never rewrite them, prefer `append`.";
+- Not supported in the text: images (an MCP client has add_image_to_page), embeds, boards, comments. Existing ones appear as `[bloc non textuel : ...]` when reading: never rewrite them, prefer `append`.";
 
 #[cfg(test)]
 pub(crate) mod tests {

@@ -43,6 +43,9 @@ pub(crate) async fn read(state: &AppState, user: &AuthUser, ws: Uuid, id: Uuid, 
         .into_iter()
         .map(|n| {
             let mut v = json!({ "item_id": n["id"], "kind": n["type"], "hidden": n["hidden"] });
+            if n["on_home"] == false {
+                v["on_home"] = json!(false);
+            }
             if !n["parent_id"].is_null() {
                 v["inside_item_id"] = n["parent_id"].clone();
             }
@@ -87,10 +90,27 @@ pub(crate) async fn link_page(state: &AppState, user: &AuthUser, ws: Uuid, id: U
     Ok(add_node(State(state.clone()), *user, Path((ws, id)), Json(b)).await?.1 .0)
 }
 
-pub(crate) async fn link_training(state: &AppState, user: &AuthUser, ws: Uuid, id: Uuid, set: Uuid, title: Option<&str>, inside: Option<Uuid>) -> ApiResult<()> {
+pub(crate) async fn link_training(state: &AppState, user: &AuthUser, ws: Uuid, id: Uuid, set: Uuid, title: Option<&str>, inside: Option<Uuid>) -> ApiResult<Value> {
     place_own_pages(state, user, ws, id).await?;
     let b = AddNode { kind: "study".into(), target_id: Some(set), title: title.map(str::to_string), parent_id: inside, with_subpages: false };
-    add_node(State(state.clone()), *user, Path((ws, id)), Json(b)).await.map(|_| ())
+    Ok(add_node(State(state.clone()), *user, Path((ws, id)), Json(b)).await?.1 .0)
+}
+
+/// Portail d'un élément de sa structure.
+pub(crate) async fn portal_of(pool: &PgPool, item: Uuid) -> ApiResult<Uuid> {
+    sqlx::query_scalar("SELECT portal_id FROM portal_nodes WHERE id = $1").bind(item).fetch_optional(pool).await?.ok_or(ApiError::NotFound)
+}
+
+/// Range des pages propres du portail, tout juste créées, à la fin d'un élément. Rend leurs éléments.
+pub(crate) async fn place(state: &AppState, user: &AuthUser, ws: Uuid, id: Uuid, pages: &[Uuid], inside: Uuid) -> ApiResult<Vec<Uuid>> {
+    place_own_pages(state, user, ws, id).await?;
+    let mut out = Vec::new();
+    for p in pages {
+        let item = build::nodes_of(&state.pool, id).await?.into_iter().find(|n| n.kind == "page" && n.target_id == Some(*p)).ok_or(ApiError::NotFound)?.id;
+        arrange(state, user, ws, id, item, Change { spot: Some(Spot::Inside(inside)), ..Change::default() }).await?;
+        out.push(item);
+    }
+    Ok(out)
 }
 
 /// Sort une section ou un document relié du portail ; ce qu'il portait remonte d'un cran. Un fichier déposé
@@ -162,6 +182,7 @@ pub(crate) struct Change {
     pub title: Option<String>,
     pub hidden: Option<bool>,
     pub with_subpages: Option<bool>,
+    pub on_home: Option<bool>,
     pub spot: Option<Spot>,
 }
 
@@ -192,7 +213,7 @@ pub(crate) async fn arrange(state: &AppState, user: &AuthUser, ws: Uuid, id: Uui
         };
         (parent_id, position) = (Some(parent), Some(at));
     }
-    let b = UpdateNode { title: c.title, parent_id, position, with_subpages: c.with_subpages, offer_sources: None, runnable: None, hidden: c.hidden };
+    let b = UpdateNode { title: c.title, parent_id, position, with_subpages: c.with_subpages, offer_sources: None, runnable: None, hidden: c.hidden, on_home: c.on_home };
     update_node(State(state.clone()), *user, Path((ws, id, item)), Json(b)).await.map(|_| ())
 }
 

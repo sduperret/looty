@@ -100,18 +100,24 @@ async fn forget_old(pool: &PgPool, token: Uuid) -> ApiResult<()> {
 pub struct Asked {
     pub workspace: String,
     pub url: String,
+    /// Le dernier accord de ce jeton dans cet espace : sa fin, et s'il a été arrêté par la personne.
+    pub ended: Option<(DateTime<Utc>, bool)>,
+}
+
+/// Ce client peut-il écrire dans cet espace en ce moment ?
+pub async fn active(pool: &PgPool, client: &Client, workspace: Uuid) -> ApiResult<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM mcp_agreements WHERE token_id = $1 AND workspace_id = $2 AND status = 'active' AND expires_at > NOW())")
+        .bind(client.token)
+        .bind(workspace)
+        .fetch_one(pool)
+        .await?)
 }
 
 /// `None` : un accord est en cours pour ce jeton et cet espace. Sinon la demande en attente, créée au besoin :
 /// une demande répétée garde le même lien.
 pub async fn require(state: &AppState, client: &Client, workspace: Uuid) -> ApiResult<Option<Asked>> {
     let pool = &state.pool;
-    let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM mcp_agreements WHERE token_id = $1 AND workspace_id = $2 AND status = 'active' AND expires_at > NOW())")
-        .bind(client.token)
-        .bind(workspace)
-        .fetch_one(pool)
-        .await?;
-    if active {
+    if active(pool, client, workspace).await? {
         return Ok(None);
     }
     forget_old(pool, client.token).await?;
@@ -125,7 +131,15 @@ pub async fn require(state: &AppState, client: &Client, workspace: Uuid) -> ApiR
     .fetch_one(pool)
     .await?;
     let name: String = sqlx::query_scalar("SELECT name FROM workspaces WHERE id = $1").bind(workspace).fetch_one(pool).await?;
-    Ok(Some(Asked { workspace: name, url: agreement_url(state, id) }))
+    let ended: Option<(DateTime<Utc>, bool)> = sqlx::query_as(
+        "SELECT CASE WHEN status = 'stopped' THEN decided_at ELSE expires_at END, status = 'stopped' FROM mcp_agreements
+         WHERE token_id = $1 AND workspace_id = $2 AND status IN ('active', 'stopped') AND expires_at IS NOT NULL ORDER BY decided_at DESC LIMIT 1",
+    )
+    .bind(client.token)
+    .bind(workspace)
+    .fetch_optional(pool)
+    .await?;
+    Ok(Some(Asked { workspace: name, url: agreement_url(state, id), ended }))
 }
 
 /// Garde un contenu à publier. Le même contenu proposé deux fois garde le même lien.
@@ -302,6 +316,8 @@ async fn get_publication(State(state): State<AppState>, user: AuthUser, Path(id)
     let (removed, payload) = match change_of(&x.kind, &payload, &mut passage)? {
         Change::Text(_, md) => (None, md.to_string()),
         Change::Passage { old, new } => (Some(old.to_string()), new.to_string()),
+        // Une image n'est jamais proposée : l'outil refuse une page publique.
+        Change::Image { .. } => return Err(ApiError::Internal("an image is never a publication".into())),
     };
     let (_, html) = crate::ai_tools::markdown_to_state(payload.clone()).await?;
     let mut v = serde_json::to_value(&x).map_err(|e| ApiError::Internal(e.to_string()))?;
