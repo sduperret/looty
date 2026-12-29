@@ -53,6 +53,7 @@ const [, made] = await send({ title: 'Site en panne', description: '<img src=x o
 ok('tâche créée', made.status === 'created', JSON.stringify(made))
 await p.getByText('Site en panne', { exact: true }).first().waitFor()
 ok('elle apparaît sans recharger', true)
+ok('pastille webhook sur la carte', (await p.locator('[data-origin="webhook"]').filter({ hasText: 'Uptime Kuma' }).count()) === 1)
 await p.getByText('Site en panne', { exact: true }).first().click()
 await p.getByText(/webhook «\s?Uptime Kuma\s?»|webhook “Uptime Kuma”/).waitFor()
 ok('le panneau dit d’où elle vient', true)

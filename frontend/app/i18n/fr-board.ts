@@ -19,6 +19,7 @@ export default {
   filters: {
     clear: 'Tout effacer', searchTasks: 'Rechercher une tâche…', searchIssues: 'Titre ou #numéro…', completed: 'Tâches terminées', doneShow: 'Afficher', doneHide: 'Masquer', doneMine: 'Masquer les miennes',
     showSubtasks: 'Afficher les sous-tâches comme cartes', showing: '{shown} sur {total}', wontDoHint: 'Seulement les tâches que vous avez marquées « Je ne ferai pas ».', unassigned: 'Non assignée',
+    origin: 'Origine', originValues: { github: 'GitHub', mail: 'Mail', webhook: 'Webhook' },
     due: { overdue: 'En retard', today: 'Aujourd’hui', week: 'Cette semaine', none: 'Sans échéance' },
   },
   boardSort: {

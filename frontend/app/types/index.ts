@@ -151,6 +151,8 @@ export interface Task {
   github?: { number: number; url: string; repo: string; state_by: string | null; parent?: string | null }
   /** Nom du webhook entrant qui a créé la tâche. */
   webhook?: string
+  /** Tâche créée depuis un mail. */
+  from_mail?: boolean
   created_at?: string
   updated_at?: string
 }

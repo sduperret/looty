@@ -19,6 +19,7 @@ export default {
   filters: {
     clear: 'Clear all', searchTasks: 'Search tasks…', searchIssues: 'Title or #number…', completed: 'Completed tasks', doneShow: 'Show', doneHide: 'Hide', doneMine: 'Hide mine',
     showSubtasks: 'Show sub-tasks as cards', showing: '{shown} of {total}', wontDoHint: 'Only the tasks you marked "I won\'t do this".', unassigned: 'Unassigned',
+    origin: 'Origin', originValues: { github: 'GitHub', mail: 'Mail', webhook: 'Webhook' },
     due: { overdue: 'Overdue', today: 'Today', week: 'This week', none: 'No due date' },
   },
   boardSort: {

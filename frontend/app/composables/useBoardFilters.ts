@@ -10,6 +10,7 @@ import { matchesIssue } from '~/utils/githubIssue'
 import { TASK_SORT_KEYS, isMyWontDo, defaultSortDir, sortTasks, type SortDir, type TaskSortKey } from '~/utils/taskSort'
 
 export type DueFilter = 'overdue' | 'today' | 'week' | 'none'
+export type OriginFilter = 'github' | 'mail' | 'webhook'
 
 /**
  * Filtres et tri du tableau, stockés dans l'URL (?q=&assignee=&label=&priority=&due=&done=&sort=&dir=)
@@ -36,6 +37,7 @@ export function useBoardFilters(board: Ref<Board | null | undefined>) {
   const labels = list('label')
   const priorities = list('priority')
   const due = list('due') as unknown as Ref<DueFilter[]>
+  const origins = list('origin') as unknown as Ref<OriginFilter[]>
   /** Tâches terminées : affichées, masquées, ou masquées dès que ma part est faite. */
   const doneMode = computed<'show' | 'hide' | 'mine'>({
     get: () => (route.query.done === '0' ? 'hide' : route.query.done === 'me' ? 'mine' : 'show'),
@@ -67,10 +69,10 @@ export function useBoardFilters(board: Ref<Board | null | undefined>) {
     get me() { return user.value?.id },
   }
 
-  const activeCount = computed(() => assignees.value.length + labels.value.length + priorities.value.length + due.value.length + (q.value ? 1 : 0) + (wontDo.value ? 1 : 0) + (blocked.value ? 1 : 0) + (showDone.value ? 0 : 1))
+  const activeCount = computed(() => assignees.value.length + labels.value.length + priorities.value.length + due.value.length + origins.value.length + (q.value ? 1 : 0) + (wontDo.value ? 1 : 0) + (blocked.value ? 1 : 0) + (showDone.value ? 0 : 1))
 
   function clear() {
-    setQuery({ q: undefined, assignee: undefined, label: undefined, priority: undefined, due: undefined, wont: undefined, blocked: undefined, done: undefined })
+    setQuery({ q: undefined, assignee: undefined, label: undefined, priority: undefined, due: undefined, origin: undefined, wont: undefined, blocked: undefined, done: undefined })
   }
 
   function matches(t: Task): boolean {
@@ -86,6 +88,12 @@ export function useBoardFilters(board: Ref<Board | null | undefined>) {
     }
     if (labels.value.length && !t.labels.some((l) => labels.value.includes(l.id))) return false
     if (priorities.value.length && !priorities.value.includes(String(t.priority))) return false
+    if (origins.value.length) {
+      const hit = (origins.value.includes('github') && !!t.github)
+        || (origins.value.includes('mail') && !!t.from_mail)
+        || (origins.value.includes('webhook') && !!t.webhook)
+      if (!hit) return false
+    }
     if (due.value.length) {
       const now = new Date()
       const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
@@ -117,7 +125,7 @@ export function useBoardFilters(board: Ref<Board | null | undefined>) {
     }
   })
 
-  return { q, wontDo, blocked, assignees, labels, priorities, due, showDone, doneMode, showSubtasks, activeCount, clear, filtered, matches, sort, sortDir }
+  return { q, wontDo, blocked, assignees, labels, priorities, due, origins, showDone, doneMode, showSubtasks, activeCount, clear, filtered, matches, sort, sortDir }
 }
 
 export type BoardFilters = ReturnType<typeof useBoardFilters>

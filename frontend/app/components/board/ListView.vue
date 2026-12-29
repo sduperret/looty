@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, CircleDot, Hourglass, Plus, ListTree, Repeat } from 'lucide-vue-next'
+import { ChevronRight, CircleDot, Hourglass, Plus, ListTree, Repeat, Mail, Webhook } from 'lucide-vue-next'
 import type { Board, Task } from '~/types'
 import { columnProgress, allTasks } from '~/composables/useBoard'
 import { useWorkspace } from '~/composables/useWorkspace'
@@ -74,6 +74,8 @@ function dueTone(tk: Task) {
           <span class="lv-title truncate">{{ tk.title }}<span v-if="tk.parent_id && parents.get(tk.parent_id)" class="lv-parent"> · {{ parents.get(tk.parent_id) }}</span></span>
           <button v-if="children.get(tk.id)" type="button" class="lv-sub" :aria-expanded="!!unfolded[tk.id]" :aria-label="$t('task.showSubtasksOf', { count: subCount(tk.id) })" @click.stop="unfolded[tk.id] = !unfolded[tk.id]"><ListTree :size="12" aria-hidden="true" />{{ subCount(tk.id) }}<ChevronRight :size="12" class="lv-sub-chev" aria-hidden="true" /></button>
           <span v-if="tk.github" class="lv-issue" :title="`${tk.github.repo}#${tk.github.number}`"><CircleDot :size="12" aria-hidden="true" /><span v-if="manyRepos" class="truncate">{{ tk.github.repo.split('/').pop() }}</span>#{{ tk.github.number }}</span>
+          <span v-if="tk.webhook && !tk.github" class="lv-origin" data-origin="webhook" :title="$t('boardHooks.from', { name: tk.webhook })"><Webhook :size="12" aria-hidden="true" /><span class="truncate">{{ tk.webhook }}</span></span>
+          <span v-if="tk.from_mail && !tk.github && !tk.webhook" class="lv-origin" data-origin="mail" :title="$t('filters.originValues.mail')"><Mail :size="12" aria-hidden="true" /><span class="truncate">{{ $t('filters.originValues.mail') }}</span></span>
           <span v-if="waits(tk)" class="lv-blocked" :title="$t('taskLinks.waitsFor', { titles: waits(tk) })"><Hourglass :size="12" aria-hidden="true" />{{ $t('taskLinks.blocked') }}</span>
           <span class="lv-labels">
             <span v-for="l in tk.labels.slice(0, 3)" :key="l.id" class="lv-label" :style="{ '--label': l.color }"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>
@@ -142,6 +144,8 @@ function dueTone(tk: Task) {
 .lv-subs { padding: 4px 8px 4px 58px; border-bottom: 1px solid var(--border); }
 .lv-issue { display: inline-flex; align-items: center; flex: none; max-width: 150px; color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .lv-issue svg { flex: none; margin-right: 4px; }
+.lv-origin { display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 140px; color: var(--text-2); font-size: var(--fs-sm); }
+.lv-origin svg { flex: none; }
 .lv-labels { display: flex; gap: 4px; flex: none; width: 120px; overflow: hidden; }
 .lv-label {
   display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: var(--r-full);
