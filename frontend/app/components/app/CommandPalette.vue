@@ -38,7 +38,7 @@ interface Cmd {
   run: () => void
 }
 
-const { commandOpen, commandQuery, createBoardOpen, openCreateTask, shortcutsOpen } = useUi()
+const { commandOpen, commandQuery, createBoardOpen, openCreateTask, shortcutsOpen, pageCommands } = useUi()
 const { wsId, boards, pages, canWriteRole } = useWorkspace()
 const { can } = useAccess(wsId)
 const tabsApi = useTabs(wsId)
@@ -77,6 +77,7 @@ const staticCommands = computed<Cmd[]>(() => {
   const act = t('command.groups.actions')
   const pref = t('command.groups.preferences')
   return [
+    ...pageCommands.value.map((c) => ({ ...c, run: () => { commandOpen.value = false; c.run() } })),
     { id: 'home', group: nav, label: t('nav.home'), icon: Home, shortcut: ['G', 'H'], run: () => go(links.home(wsId.value)) },
     { id: 'inbox', group: nav, label: t('nav.inbox'), icon: Inbox, shortcut: ['G', 'I'], run: () => go(links.inbox(wsId.value)) },
     { id: 'my', group: nav, label: t('nav.myTasks'), icon: CircleUserRound, shortcut: ['G', 'M'], run: () => go(links.myTasks(wsId.value)) },
