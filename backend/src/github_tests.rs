@@ -35,6 +35,9 @@ struct Hub {
     installed: bool,
     /// Lisible par tous.
     public: bool,
+    /// La prochaine lecture des issues refuse son jeton.
+    expired: bool,
+    open_count: i64,
     down: bool,
     no_issues: bool,
     stale: bool,
@@ -98,8 +101,8 @@ async fn fake_repo(State(h): State<Fake>, headers: HeaderMap) -> Response {
         None if h.lock().unwrap().reads(&headers) => String::new(),
         None => return code(401),
     };
-    let (writes, issues, id, name, public) = { let h = h.lock().unwrap(); (h.writers.contains(&p), !h.no_issues, h.id, h.name, h.public) };
-    Json(json!({ "id": id, "full_name": name, "private": !public, "has_issues": issues, "permissions": { "pull": true, "push": writes } })).into_response()
+    let (writes, issues, id, name, public, open) = { let h = h.lock().unwrap(); (h.writers.contains(&p), !h.no_issues, h.id, h.name, h.public, h.open_count) };
+    Json(json!({ "id": id, "open_issues_count": open, "full_name": name, "private": !public, "has_issues": issues, "permissions": { "pull": true, "push": writes } })).into_response()
 }
 
 async fn fake_list(State(h): State<Fake>, headers: HeaderMap, uri: Uri, Query(q): Query<HashMap<String, String>>) -> Response {
@@ -107,7 +110,7 @@ async fn fake_list(State(h): State<Fake>, headers: HeaderMap, uri: Uri, Query(q)
     if h.down {
         return code(502);
     }
-    if !h.reads(&headers) {
+    if !h.reads(&headers) || std::mem::take(&mut h.expired) {
         return code(401);
     }
     h.queries.push(uri.query().unwrap_or_default().to_string());
@@ -601,6 +604,50 @@ async fn another_repository_under_the_same_name_is_not_read(pool: PgPool) {
     w.hub.lock().unwrap().issues.insert(2, issue(2, "Other", "open"));
     assert!(sync_board(&w.state, w.board).await.is_err());
     assert_eq!(w.count().await, 1);
+}
+
+#[sqlx::test]
+async fn a_withdrawn_token_does_not_prevent_following(pool: PgPool) {
+    let w = W::following(pool, vec![issue(1, "First", "open")]).await;
+    w.api(w.ana, "DELETE", &format!("/api/boards/{}/github/77", w.board), Value::Null).await;
+    w.hub.lock().unwrap().expired = true;
+    assert_eq!(w.follow().await.0, 200);
+}
+
+#[sqlx::test]
+async fn a_huge_repository_is_followed_by_label_only(pool: PgPool) {
+    let w = W::following(pool, vec![issue(1, "First", "open")]).await;
+    w.api(w.ana, "DELETE", &format!("/api/boards/{}/github/77", w.board), Value::Null).await;
+    w.hub.lock().unwrap().open_count = 20_000;
+    assert_eq!(w.follow().await.1["error"], "github_too_many_issues");
+    w.hub.lock().unwrap().queries.clear();
+    let body = json!({ "repo": REPO, "label": "good first & bug", "open_column_id": w.todo, "done_column_id": w.done, "follow": true });
+    assert_eq!(w.api(w.ana, "PUT", &format!("/api/boards/{}/github", w.board), body).await.0, 200);
+    sync_board(&w.state, w.board).await.unwrap();
+    let queries = w.hub.lock().unwrap().queries.clone();
+    assert!(queries.iter().any(|q| q.contains("sort=created") && q.contains("&labels=good+first+%26+bug&")), "{queries:?}");
+}
+
+#[sqlx::test]
+async fn an_issue_filed_under_a_followed_one_stays_in_place_on_github(pool: PgPool) {
+    let w = W::linked(pool, vec![issue(1, "Mine", "open")]).await;
+    {
+        let mut h = w.api_hub.lock().unwrap();
+        (h.public, h.installed) = (true, false);
+        h.issues.insert(5, issue(5, "Theirs", "open"));
+    }
+    let body = json!({ "repo": "acme/api", "label": null, "open_column_id": w.todo, "follow": true });
+    assert_eq!(w.api(w.ana, "PUT", &format!("/api/boards/{}/github", w.board), body).await.0, 200);
+    sync_board(&w.state, w.board).await.unwrap();
+    let (mine, theirs) = (w.task(1).await, w.task(5).await);
+    let (s, v) = w.api(w.ana, "PUT", &format!("/api/boards/tasks/{mine}/parent"), json!({ "parent_id": theirs })).await;
+    assert!(s < 300 && v["github_error"].is_null(), "{s} {v}");
+    let parent: Option<Uuid> = sqlx::query_scalar("SELECT parent_id FROM tasks WHERE id = $1").bind(mine).fetch_one(&w.pool).await.unwrap();
+    assert_eq!(parent, Some(theirs));
+    assert!(w.hub.lock().unwrap().changes.is_empty() && w.api_hub.lock().unwrap().changes.is_empty());
+    sync_board(&w.state, w.board).await.unwrap();
+    let parent: Option<Uuid> = sqlx::query_scalar("SELECT parent_id FROM tasks WHERE id = $1").bind(mine).fetch_one(&w.pool).await.unwrap();
+    assert_eq!(parent, Some(theirs), "a later read keeps it there");
 }
 
 #[sqlx::test]

@@ -27,6 +27,8 @@ const MAX_LABEL_PAGES: usize = 5;
 const MAX_EVENT_PAGES: usize = 5;
 const SYNC_WAIT: Duration = Duration::from_secs(20);
 const MAX_COMMENTED_ISSUES: i64 = 1000;
+/// Relevé toutes les cinq minutes, et avec la limite de requêtes d'une installation qui sert aussi à d'autres tableaux.
+const MAX_COMMENTED_ISSUES_FOLLOWED: i64 = 100;
 const MAX_FAILED_ISSUES: usize = 20;
 const MAX_ASSIGNEES: i64 = 10;
 const MAX_TITLE: usize = 255;
@@ -222,7 +224,8 @@ async fn change_issue(state: &AppState, user: Uuid, task: Uuid, change: Change) 
         Change::Parent => {
             let above: Option<Uuid> = sqlx::query_scalar("SELECT parent_id FROM tasks WHERE id = $1").bind(task).fetch_one(pool).await?;
             let want = match above {
-                Some(p) => issue_of(pool, p).await?.map(|i| format!("{}#{}", i.repo, i.number)),
+                // Une issue d'un dépôt suivi ne peut pas en recevoir d'autres : la tâche n'y est rangée que dans Looty.
+                Some(p) => issue_of(pool, p).await?.filter(|i| !i.followed).map(|i| format!("{}#{}", i.repo, i.number)),
                 None => None,
             };
             // Une issue parente absente du tableau ne s'est jamais vue dans Looty : on n'y touche pas.
@@ -652,10 +655,21 @@ async fn check_repo(state: &AppState, user: Uuid, repo: &str, label: Option<&str
     if v["has_issues"] == false {
         return Err(ApiError::bad_request("github_issues_disabled"));
     }
+    // Au-delà, l'import s'arrêterait sans le dire.
+    if follow && label.is_none() && v["open_issues_count"].as_u64().is_some_and(|n| n > (MAX_PAGES * PER_PAGE) as u64) {
+        return Err(ApiError::bad_request("github_too_many_issues"));
+    }
     let (Some(id), Some(name)) = (v["id"].as_i64(), v["full_name"].as_str()) else { return Err(GhError::Other(200).into()) };
     if follow {
-        let token = github::public_token(&state.pool).await?;
-        github::get_json(&format!("/repos/{name}/issues?state=open&per_page=1&page=1"), &token).await?;
+        let path = format!("/repos/{name}/issues?state=open&per_page=1&page=1");
+        let read = github::get_json(&path, &github::public_token(&state.pool).await?).await;
+        // Le jeton gardé en mémoire a pu être retiré avec l'installation qui l'a fourni.
+        if matches!(read, Err(GhError::Unauthorized | GhError::Forbidden)) {
+            github::forget_repo_token(github::PUBLIC);
+            github::get_json(&path, &github::public_token(&state.pool).await?).await?;
+        } else {
+            read?;
+        }
     } else {
         github::new_repo_token(&state.pool, id, name).await?;
     }
@@ -902,7 +916,7 @@ async fn sync_repo(state: &AppState, board: Uuid, repo: i64) -> ApiResult<()> {
             Some("github_error".to_string())
         }
     };
-    if error.as_deref() == Some("github_unauthorized") {
+    if error.as_deref() == Some("github_unauthorized") || (link.followed && error.as_deref() == Some("github_no_permission")) {
         github::forget_repo_token(if link.followed { github::PUBLIC } else { link.repo_id });
     }
     let before: Option<Option<String>> =
@@ -942,6 +956,13 @@ async fn check_followed(state: &AppState, link: &mut Link) -> ApiResult<()> {
     Ok(())
 }
 
+/// Filtre du premier import seulement : ensuite, une issue connue se suit même sans son étiquette.
+fn label_filter(label: Option<&str>) -> String {
+    // GitHub lit une virgule comme deux étiquettes.
+    let Some(label) = label.filter(|l| !l.contains(',')) else { return String::new() };
+    reqwest::Url::parse_with_params("http://x", [("labels", label)]).ok().and_then(|u| u.query().map(|q| format!("&{q}"))).unwrap_or_default()
+}
+
 async fn rename_repo(pool: &PgPool, repo_id: i64, repo: &str, private: Option<bool>) -> ApiResult<()> {
     // Ses issues parentes sont retenues sous son ancien nom.
     sqlx::query(
@@ -962,7 +983,7 @@ async fn pull(state: &AppState, link: &Link) -> ApiResult<()> {
     let first = link.synced_until.is_none();
     read_repo_labels(state, link, &token, first).await?;
     let query = match link.synced_until {
-        None => "state=open&sort=created&direction=asc".to_string(),
+        None => format!("state=open&sort=created&direction=asc{}", label_filter(link.label.as_deref())),
         Some(t) => format!("state=all&sort=updated&direction=asc&since={}", t.format("%Y-%m-%dT%H:%M:%SZ")),
     };
     let mut until = started - chrono::Duration::minutes(1);
@@ -1029,7 +1050,7 @@ async fn read_waiting_comments(state: &AppState, link: &Link) -> ApiResult<()> {
     )
     .bind(link.board_id)
     .bind(link.repo_id)
-    .bind(MAX_COMMENTED_ISSUES)
+    .bind(if link.followed { MAX_COMMENTED_ISSUES_FOLLOWED } else { MAX_COMMENTED_ISSUES })
     .fetch_all(&state.pool)
     .await?;
     let mut failed = 0;

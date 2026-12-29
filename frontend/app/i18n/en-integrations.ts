@@ -35,6 +35,7 @@ export default {
     github_secret_unreadable: 'The keys of the GitHub app cannot be read: an administrator must create it again',
     github_already_linked: 'This board is already linked to this repository',
     github_follow_private: 'Only a public repository can be followed without installing the app on it',
+    github_too_many_issues: 'This repository has more than 5,000 open issues and pull requests: choose a label to import only some of them',
     github_install_somewhere: 'First install the GitHub app on at least one repository, such as one of yours: Looty needs it to read public repositories',
     github_token_missing: 'To publish in this repository, add a personal token in Settings > Security',
     github_token_refused: 'GitHub no longer accepts your personal token: add another one in Settings > Security',

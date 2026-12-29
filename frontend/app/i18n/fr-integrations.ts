@@ -35,6 +35,7 @@ export default {
     github_secret_unreadable: 'Les clés de l’application GitHub sont illisibles : un administrateur doit la recréer',
     github_already_linked: 'Ce tableau est déjà relié à ce dépôt',
     github_follow_private: 'Seul un dépôt public peut être suivi sans y installer l’application',
+    github_too_many_issues: 'Ce dépôt a plus de 5 000 issues et pull requests ouvertes : choisissez une étiquette pour n’en importer qu’une partie',
     github_install_somewhere: 'Installez d’abord l’application GitHub sur au moins un dépôt, même à vous : Looty s’en sert pour lire les dépôts publics',
     github_token_missing: 'Pour publier dans ce dépôt, ajoutez un jeton personnel dans Paramètres > Sécurité',
     github_token_refused: 'GitHub n’accepte plus votre jeton personnel : ajoutez-en un autre dans Paramètres > Sécurité',
