@@ -57,7 +57,7 @@ function reconcileColumns(b: Board) {
       nextBaseLimits[c.id] = prevBase.limits[c.id] ?? ''
     } else {
       const val = c.wip_limit != null ? String(c.wip_limit) : ''
-      next[c.id] = ''
+      next[c.id] = val
       nextBaseLimits[c.id] = val
     }
   }

@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::access::AuthUser;
 use crate::error::{ApiError, ApiResult};
 
-#[derive(sqlx::FromRow)]
+#[derive(sqlx::FromRow, Clone)]
 struct Row {
     title: String,
     column_name: String,
