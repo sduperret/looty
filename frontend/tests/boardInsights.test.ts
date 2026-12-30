@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { byColumn, byDue, byPerson, byWeek, figures, longestInColumn, medianDays, openByDay, weekStart } from '../app/utils/boardInsights.ts'
+import { byColumn, byDue, byPerson, byWeek, figures, insightWidget, longestInColumn, medianDays, openByDay, parseInsightWidget, weekStart } from '../app/utils/boardInsights.ts'
 import { indexTasks } from '../app/utils/taskLinks.ts'
 import type { Board, Task } from '../app/types/index.ts'
 
@@ -109,4 +109,9 @@ test('medianDays: tasks completed in the period only', () => {
   assert.deepEqual(medianDays([done(-3, -1), done(-10, -1), done(-4, 0), done(-300, -200)], NOW), { days: 4, count: 3 })
   assert.deepEqual(medianDays([done(-3, -1), done(-5, -1)], NOW), { days: 3, count: 2 })
   assert.equal(medianDays([mk({ created_at: at(-1) })], NOW), null)
+})
+
+test('pinned widgets: the id round-trips, anything else is refused', () => {
+  assert.deepEqual(parseInsightWidget(insightWidget('b1', 'weekly')), { board: 'b1', kind: 'weekly' })
+  for (const id of ['boards', 'insight:', 'insight:b1', 'insight:b1:nope', 'insight::due', 'insight:b1:due:x']) assert.equal(parseInsightWidget(id), null)
 })

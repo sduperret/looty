@@ -22,6 +22,10 @@ Decision: **a fifth view of the board, computed in the browser from the tasks th
 - The charts describe the tasks that are on the board today: a deleted or moved task leaves them.
 - "Completed this week" on the home page uses this date too. It used to count any completed task edited during the week.
 
+## On the home page
+
+Each block of the view can be pinned to the person's own home page, for several boards at once. The widget id carries the board and the block (`insight:<board>:<kind>`), so the stored layout keeps its format and an older client simply skips it. A pinned block shows the whole board, without the filters of the moment, and loads the board as its page does. Once the person loses access, it says that the board cannot be found.
+
 ## Left out
 
 Metrics in Prometheus (no notion of members, roles or filters), the average time spent in each column (only the last arrival is kept), and Android.

@@ -130,4 +130,15 @@ export function medianDays(tasks: Task[], now = new Date(), weeks = HISTORY_WEEK
   return { days: all.length % 2 ? all[mid]! : (all[mid - 1]! + all[mid]!) / 2, count: all.length }
 }
 
-export type InsightChart = 'columns' | 'people' | 'due' | 'weekly' | 'remaining'
+export const INSIGHT_CHARTS = ['columns', 'people', 'due', 'weekly', 'remaining'] as const
+export type InsightChart = (typeof INSIGHT_CHARTS)[number]
+export type InsightKind = InsightChart | 'figures'
+
+/** Un élément de la synthèse épinglé sur l'accueil : son identifiant de widget dit lequel, et de quel tableau. */
+export type InsightWidgetId = `insight:${string}:${InsightKind}`
+export const insightWidget = (board: string, kind: InsightKind): InsightWidgetId => `insight:${board}:${kind}`
+export function parseInsightWidget(id: string): { board: string; kind: InsightKind } | null {
+  const [prefix, board, kind, ...rest] = id.split(':')
+  if (prefix !== 'insight' || !board || rest.length || !(kind === 'figures' || INSIGHT_CHARTS.includes(kind as InsightChart))) return null
+  return { board, kind: kind as InsightKind }
+}

@@ -128,7 +128,8 @@ export default {
   },
   boardInsights: {
     title: 'Synthèse', done: 'Terminées', ofTotal: '{done} sur {total}', open: 'Ouvertes', overdue: 'En retard', blocked: 'Bloquées', stale: 'Dormantes',
-    charts: { columns: 'Tâches par colonne', people: 'Tâches ouvertes par personne', due: 'Échéances à venir', weekly: 'Créées et terminées par semaine', remaining: 'Tâches encore ouvertes', oldest: 'Les plus anciennes dans leur colonne' },
+    pin: 'Épingler sur mon accueil', unpin: 'Retirer de mon accueil', pinned: 'Épinglé sur votre accueil', pinHint: 'Pour ajouter un chiffre ou un graphique d’un tableau, ouvrez sa vue Synthèse et épinglez-le.',
+    charts: { figures: 'En bref', columns: 'Tâches par colonne', people: 'Tâches ouvertes par personne', due: 'Échéances à venir', weekly: 'Créées et terminées par semaine', remaining: 'Tâches encore ouvertes', oldest: 'Les plus anciennes dans leur colonne' },
     dueBuckets: { overdue: 'En retard', thisWeek: 'Cette semaine', nextWeek: 'Semaine prochaine', inTwoWeeks: 'Dans deux semaines', later: 'Plus tard', none: 'Sans échéance' },
     unassigned: 'Non assignées', formerMember: 'Ancien membre', others: { one: '1 autre personne', other: '{count} autres personnes' },
     limit: '{count} tâches pour une limite de {limit}', noOpen: 'Aucune tâche ouverte.', noOldest: 'Aucune tâche n’attend depuis plus d’un jour.',

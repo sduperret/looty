@@ -20,6 +20,7 @@ const toggle = (id: WidgetId) => (has(id) ? remove(id) : add(id))
         <span class="hc-text"><b>{{ t(`dashboard.widgets.${w.id}`) }}</b><small>{{ t(`dashboard.widgetHints.${w.id}`) }}</small></span>
       </div>
     </div>
+    <p class="hc-note">{{ t('boardInsights.pinHint') }}</p>
     <template #footer>
       <UiButton variant="ghost" :icon="RotateCcw" class="hc-reset" @click="reset()">{{ t('sidebarLayout.reset') }}</UiButton>
       <UiButton variant="primary" @click="open = false">{{ t('common.close') }}</UiButton>
@@ -41,5 +42,6 @@ const toggle = (id: WidgetId) => (has(id) ? remove(id) : add(id))
 .hc-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .hc-toggle[aria-pressed='true'] { color: var(--accent-text, var(--accent)); background: var(--accent-soft); }
 .hc-toggle:hover { background: var(--bg-active); color: var(--text); }
+.hc-note { margin: 10px 0 0; font-size: var(--fs-sm); color: var(--text-2); }
 .hc-reset { margin-right: auto; }
 </style>

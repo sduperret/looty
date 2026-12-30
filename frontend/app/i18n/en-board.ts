@@ -128,7 +128,8 @@ export default {
   },
   boardInsights: {
     title: 'Insights', done: 'Completed', ofTotal: '{done} of {total}', open: 'Open', overdue: 'Overdue', blocked: 'Blocked', stale: 'Stale',
-    charts: { columns: 'Tasks by column', people: 'Open tasks by person', due: 'Upcoming due dates', weekly: 'Created and completed by week', remaining: 'Tasks still open', oldest: 'Longest in their column' },
+    pin: 'Pin to my home page', unpin: 'Remove from my home page', pinned: 'Pinned to your home page', pinHint: 'To add a figure or a chart of a board, open its Insights view and pin it.',
+    charts: { figures: 'At a glance', columns: 'Tasks by column', people: 'Open tasks by person', due: 'Upcoming due dates', weekly: 'Created and completed by week', remaining: 'Tasks still open', oldest: 'Longest in their column' },
     dueBuckets: { overdue: 'Overdue', thisWeek: 'This week', nextWeek: 'Next week', inTwoWeeks: 'In two weeks', later: 'Later', none: 'No due date' },
     unassigned: 'Unassigned', formerMember: 'Former member', others: { one: '1 other person', other: '{count} other people' },
     limit: '{count} tasks for a limit of {limit}', noOpen: 'No open tasks.', noOldest: 'No task has been waiting for more than a day.',

@@ -35,7 +35,7 @@ const items = computed(() => [
 </template>
 
 <style scoped>
-.if { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 1px; overflow: hidden; background: var(--border); }
+.if { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 1px; overflow: hidden; border-top: 1px solid var(--border); background: var(--border); }
 .if-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; background: var(--bg-card); color: var(--text); }
 .if-done { grid-column: span 2; }
 a.if-item:hover { background: var(--bg-card-hover); }
