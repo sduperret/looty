@@ -67,6 +67,7 @@ useHead({ title: () => t('nav.allDocs') })
   
       <UiEmpty v-if="!list.length && !pages.isLoading.value" :icon="FileText" :title="t('docs.empty')" :description="t('docs.emptyHint')">
         <DocNewMenu v-if="canWrite" placement="bottom"><UiButton variant="primary" :icon="Plus">{{ t('docs.new') }}</UiButton></DocNewMenu>
+        <AppCreateButton v-else action="doc" />
       </UiEmpty>
   
       <div v-else-if="view === 'grid'" class="d-grid">

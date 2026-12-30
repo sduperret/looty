@@ -431,6 +431,7 @@ useHead({ title: () => t('calendar.title') })
       <div v-else class="ag">
         <UiEmpty v-if="!agenda.length" :icon="CalendarDays" :title="t('calendar.nothing')" :description="(calendars?.length ?? 0) ? '' : t('calendar.nothingHint')">
           <UiButton v-if="canWrite" variant="primary" :icon="Plus" @click="newEvent()">{{ t('event.new') }}</UiButton>
+          <AppCreateButton v-else action="event" />
         </UiEmpty>
         <section v-for="g in agenda" :key="+g.day" class="ag-day">
           <h3 :class="{ today: sameDay(g.day, today) }">{{ fmt({ weekday: 'long', day: 'numeric', month: 'long' }, g.day) }}</h3>

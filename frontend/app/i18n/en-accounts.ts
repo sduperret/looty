@@ -211,25 +211,13 @@ export default {
     back: 'Back',
     skip: 'Skip the guide',
     signin: {
-      title: 'Sign-in',
       admin: 'You are signed in as {email}, the administrator.',
-      oidc: '{count} OpenID Connect provider(s) active.',
-      noOidc: 'No OpenID Connect provider is configured.',
-      local: 'Local accounts are on (not recommended).',
-      noLocal: 'Local accounts are off.',
-      manage: 'Manage sign-in methods',
     },
     instance: {
       title: 'Name, language and time zone',
       hint: 'The name appears on the sign-in page. The language and time zone are given to new accounts.',
     },
-    email: {
-      title: 'Email',
-      hint: 'Optional: needed for email notifications, invitations and password resets. Use the test button to check it.',
-    },
     push: {
-      title: 'Push notifications',
-      hint: 'Nothing to configure: the server creates its own keys. People turn them on from their notification settings.',
       https: 'This page uses HTTPS: push notifications will work.',
       noHttps: 'This page does not use HTTPS: browsers refuse push notifications without it.',
     },
@@ -242,9 +230,11 @@ export default {
       inviteHint: 'Create invitation links and send them to the first members.',
       invite: 'New invitation link',
     },
+    check: {
+      title: 'Checks',
+      later: 'Email, signing in with a provider and backups remain: a card on the home page will take you there.',
+    },
     finish: {
-      title: 'All set',
-      hint: 'The diagnostic checks the address, HTTPS, proxy, live editing, CalDAV, sign-in and email.',
       doctor: 'Open the diagnostic',
       done: 'Start using Looty',
     },

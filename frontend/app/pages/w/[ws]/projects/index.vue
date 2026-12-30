@@ -140,7 +140,9 @@ useHead({ title: () => t('projects.title') })
 
       <h2 v-if="shown.length" class="pl-h"><FolderCode :size="15" />{{ search ? t('projects.results') : t('projects.recent') }}</h2>
       <div v-if="isLoading" class="pl-grid"><div v-for="i in 4" :key="i" class="skeleton" style="height: 190px" /></div>
-      <UiEmpty v-else-if="!shown.length" :icon="FolderCode" :title="search ? t('projects.noResults') : t('projects.emptyTitle')" :description="search ? '' : t('projects.emptyHint')" />
+      <UiEmpty v-else-if="!shown.length" :icon="FolderCode" :title="search ? t('projects.noResults') : t('projects.emptyTitle')" :description="search ? '' : t('projects.emptyHint')">
+        <UiButton v-if="canCreate && !search" variant="primary" :icon="Plus" @click="startCreate()">{{ t('projects.new') }}</UiButton>
+      </UiEmpty>
       <div v-else class="pl-grid">
         <article v-for="p in shown" :key="p.id" class="pl-card" :class="p.kind">
           <NuxtLink :to="openOf(p)" class="pl-card-link" :aria-label="p.name" />

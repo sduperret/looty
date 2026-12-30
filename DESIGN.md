@@ -238,6 +238,11 @@ Gently rounded by default (Nocturne `--r-xs` 4 → `--r-xl` 16px, pills at `--r-
 - Sidebar items (`.sb-item`, `.sb-icon`, `.sb-label`, `.sb-badge`, `.sb-section-title`); active item on `--bg-active`. Themes whose sidebar stays dark in light mode (Riso, Départs, Métro, Tampon) re-declare text, border and accent tokens on `.sidebar`.
 - The sidebar stays short: the daily screens, then a **Tools** drawer (`.sb-tools`) for the rest, which carries the unread total while closed. A new screen goes to Tools (`main` in `useNavDefs.ts` puts it in the bar). Its footer has one labelled entry, Settings, then the notepad and the help menu. Accounts created before this layout keep the old sidebar (`sidebarV: 1` in the account preferences) until they switch.
 
+### Arrival
+- Nobody is stopped by a question. Creating a workspace leads to `/w/<id>/start` (uses for the first one, then import, empty or template), and each choice can be skipped. Someone who joins lands on the home page.
+- `HomeStepsCard` lists actions to do once ("Getting started", "Finish the setup"). At most five, each leads to the real screen, and the card can be hidden for good.
+- An empty screen says what goes there and offers one action, only to people whose role allows it (`AppCreateButton` also works while reading).
+
 ### Tabs
 The top tab bar (`.tabbar-top`, `.tab`, `.tab.active`, `.tab.side` for the split pane, `.tab-close`) keeps the same markup everywhere; each theme gives it its own shape: Nocturne a segmented control (raised active tab, radius `--r-md`), Graphite a thin rule under the active tab, Sumi a vermilion top rule (blue for the side pane), Grille a ruled band with the active tab filled in the accent (black for the side pane), Métro a 3px line-coloured underline (round close buttons), Cocon pill tabs (white, accent ring for the side pane), Riso ink tabs (pink ring for the side pane), Surligneur a plain title with a highlighter stroke behind the active one (pink for the side pane), Départs flap cells (amber when active, dark amber-outlined for the side pane), Tampon tickets (dotted when inactive, solid and slightly tilted when active, dashed red for the side pane).
 

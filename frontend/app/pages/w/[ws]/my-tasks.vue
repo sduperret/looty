@@ -110,7 +110,7 @@ useHead({ title: () => t('nav.myTasks') })
     <div class="mt-area">
     <div ref="root" class="mt">
       <div v-if="isLoading" class="mt-inner"><div v-for="i in 6" :key="i" class="skeleton" style="height: 38px; margin: 6px 0" /></div>
-      <UiEmpty v-else-if="!tasks?.length" :icon="CheckCircle2" :title="scope === 'all' ? t('myTasks.emptyAll') : t('myTasks.empty')" :description="scope === 'all' ? '' : t('myTasks.emptyHint')" />
+      <UiEmpty v-else-if="!tasks?.length" :icon="CheckCircle2" :title="scope === 'all' ? t('myTasks.emptyAll') : t('myTasks.empty')" :description="scope === 'all' ? '' : t('myTasks.emptyHint')"><AppCreateButton action="task" /></UiEmpty>
       <div v-else class="mt-inner">
         <div class="mt-head" aria-hidden="true">
           <span class="mt-h-sp" />

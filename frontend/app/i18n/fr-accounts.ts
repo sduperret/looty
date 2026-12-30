@@ -211,25 +211,13 @@ export default {
     back: 'Retour',
     skip: 'Passer l’assistant',
     signin: {
-      title: 'Connexion',
       admin: 'Vous êtes connecté·e en tant que {email}, l’administrateur.',
-      oidc: '{count} fournisseur(s) OpenID Connect actif(s).',
-      noOidc: 'Aucun fournisseur OpenID Connect n’est configuré.',
-      local: 'Les comptes locaux sont activés (déconseillés).',
-      noLocal: 'Les comptes locaux sont désactivés.',
-      manage: 'Gérer les méthodes de connexion',
     },
     instance: {
       title: 'Nom, langue et fuseau horaire',
       hint: 'Le nom apparaît sur la page de connexion. La langue et le fuseau horaire sont donnés aux nouveaux comptes.',
     },
-    email: {
-      title: 'E-mails',
-      hint: 'Facultatif : nécessaire pour les notifications par e-mail, les invitations et les réinitialisations de mot de passe. Le bouton de test permet de vérifier.',
-    },
     push: {
-      title: 'Notifications push',
-      hint: 'Rien à configurer : le serveur crée ses propres clés. Chaque personne les active dans ses réglages de notifications.',
       https: 'Cette page utilise HTTPS : les notifications push fonctionneront.',
       noHttps: 'Cette page n’utilise pas HTTPS : les navigateurs refusent les notifications push sans lui.',
     },
@@ -242,9 +230,11 @@ export default {
       inviteHint: 'Créez des liens d’invitation et envoyez-les aux premiers membres.',
       invite: 'Nouveau lien d’invitation',
     },
+    check: {
+      title: 'Vérification',
+      later: 'Il restera les e-mails, la connexion avec un fournisseur et les sauvegardes : une carte sur l’accueil vous y mènera.',
+    },
     finish: {
-      title: 'Tout est prêt',
-      hint: 'Le diagnostic vérifie l’adresse, HTTPS, le proxy, l’édition en direct, CalDAV, la connexion et les e-mails.',
       doctor: 'Ouvrir le diagnostic',
       done: 'Commencer à utiliser Looty',
     },

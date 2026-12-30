@@ -124,6 +124,7 @@ export function useMyTasks(scope: Ref<'mine' | 'all'> = ref('mine')) {
 /** Liens canoniques : chaque ressource a sa propre URL partageable. */
 export const links = {
   home: (ws: string) => `/w/${ws}`,
+  start: (ws: string) => `/w/${ws}/start`,
   inbox: (ws: string) => `/w/${ws}/inbox`,
   myTasks: (ws: string) => `/w/${ws}/my-tasks`,
   docs: (ws: string) => `/w/${ws}/docs`,
