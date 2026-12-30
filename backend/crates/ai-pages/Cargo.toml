@@ -1,8 +1,8 @@
 [package]
 name = "looty-ai-pages"
 version = "0.0.0"
-edition = "2021"
-license = "GPL-3.0-only"
+edition.workspace = true
+license.workspace = true
 publish = false
 
 [features]
@@ -10,5 +10,5 @@ publish = false
 test-helpers = []
 
 [dependencies]
-uuid = { version = "1.8", features = ["serde", "v4"] }
-yrs = "0.28"
+uuid.workspace = true
+yrs.workspace = true
