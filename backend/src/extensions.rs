@@ -313,7 +313,7 @@ mod workflow_db_tests {
             let ana: Uuid = sqlx::query_scalar("INSERT INTO users (email, name) VALUES ('ana@example.org', 'ana') RETURNING id").fetch_one(&pool).await.unwrap();
             sqlx::query("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')").bind(ws).bind(ana.to_string()).execute(&pool).await.unwrap();
             let board: Uuid = sqlx::query_scalar("INSERT INTO boards (workspace_id, name) VALUES ($1, 'B') RETURNING id").bind(ws).fetch_one(&pool).await.unwrap();
-            let mut cols = Vec::new();
+            let mut cols = Vec::<Uuid>::new();
             for (i, c) in ["Todo", "Doing", "Done"].iter().enumerate() {
                 cols.push(sqlx::query_scalar("INSERT INTO board_columns (board_id, name, position) VALUES ($1, $2, $3) RETURNING id").bind(board).bind(c).bind((i as f64 + 1.0) * 65536.0).fetch_one(&pool).await.unwrap());
             }
