@@ -18,7 +18,7 @@ In *Settings > Security > External storage*, or directly from the window where y
 | Seafile | WebDAV, which an administrator has to turn on. Encrypted libraries cannot be reached. |
 | NAS and other servers | A username and a password, preferably just for Looty. If the folder is not found, enter its full WebDAV address. |
 
-If the address is refused because it is on a local network, an administrator can allow it with [`STORAGE_ALLOW_PRIVATE`](/docs/reference/environment/).
+If the address is refused because it is on a local network, an administrator can allow it with [`STORAGE_ALLOW_PRIVATE`](/docs/host/services/#external-storage).
 
 ### Google Drive
 

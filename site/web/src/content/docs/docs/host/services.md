@@ -53,7 +53,25 @@ Project Jupyter servers are contacted by the Looty server only. By default serve
 
 ## CalDAV and AI providers
 
-External CalDAV servers on a private network need `CALDAV_ALLOW_PRIVATE=true`; [external storage](/docs/use/features/external-storage/) needs `STORAGE_ALLOW_PRIVATE=true`; AI providers on a private network (for example Ollama) need `AI_ALLOW_PRIVATE=true`.
+External CalDAV servers on a private network need `CALDAV_ALLOW_PRIVATE=true`; AI providers on a private network (for example Ollama) need `AI_ALLOW_PRIVATE=true`.
+
+## External storage
+
+[External storage](/docs/use/features/external-storage/) (Nextcloud, a NAS…) works without any setting when its address is public and uses `https://`. A server on a private network or over `http` is refused, unless you allow it in `.env`:
+
+```sh
+# .env
+STORAGE_ALLOW_PRIVATE=true
+```
+
+If you installed Looty before 0.132.0, also add this line to `docker-compose.yml`, under `backend` > `environment`, exactly as written: the value itself stays in `.env` ([why](/docs/host/operate/updates/#new-variables)).
+
+```yaml
+# docker-compose.yml
+      STORAGE_ALLOW_PRIVATE: ${STORAGE_ALLOW_PRIVATE:-false}
+```
+
+Then run `docker compose up -d`. This lets everyone on the instance make your server contact machines on your network.
 
 ## Google Drive
 
@@ -71,13 +89,15 @@ You need a public `https://` address with a domain name: Google refuses IP addre
 8. **Looty.** Add both values to `.env`, then run `docker compose up -d`:
 
 ```sh
+# .env
 GOOGLE_DRIVE_CLIENT_ID=<id>.apps.googleusercontent.com
 GOOGLE_DRIVE_CLIENT_SECRET=<secret>
 ```
 
-If you installed Looty before 0.132.0, also check that your `docker-compose.yml` passes them on: Docker only gives the container the variables named in that file. Under `backend` > `environment`:
+If you installed Looty before 0.132.0, also add these lines to `docker-compose.yml`, under `backend` > `environment`, exactly as written: the values themselves stay in `.env` ([why](/docs/host/operate/updates/#new-variables)).
 
 ```yaml
+# docker-compose.yml
       GOOGLE_DRIVE_CLIENT_ID: ${GOOGLE_DRIVE_CLIENT_ID:-}
       GOOGLE_DRIVE_CLIENT_SECRET: ${GOOGLE_DRIVE_CLIENT_SECRET:-}
 ```

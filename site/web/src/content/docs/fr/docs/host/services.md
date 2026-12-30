@@ -53,7 +53,25 @@ Les serveurs Jupyter des projets ne sont contactés que par le serveur Looty. Pa
 
 ## CalDAV et fournisseurs d’IA
 
-Les serveurs CalDAV externes en réseau privé demandent `CALDAV_ALLOW_PRIVATE=true` ; les [stockages externes](/fr/docs/use/features/external-storage/), `STORAGE_ALLOW_PRIVATE=true` ; les fournisseurs d’IA en réseau privé (par exemple Ollama) demandent `AI_ALLOW_PRIVATE=true`.
+Les serveurs CalDAV externes en réseau privé demandent `CALDAV_ALLOW_PRIVATE=true` ; les fournisseurs d’IA en réseau privé (par exemple Ollama) demandent `AI_ALLOW_PRIVATE=true`.
+
+## Stockages externes
+
+Les [stockages externes](/fr/docs/use/features/external-storage/) (Nextcloud, NAS…) marchent sans réglage quand leur adresse est publique et en `https://`. Un serveur en réseau privé ou en `http` est refusé, sauf si vous l’autorisez dans `.env` :
+
+```sh
+# .env
+STORAGE_ALLOW_PRIVATE=true
+```
+
+Si vous avez installé Looty avant la 0.132.0, ajoutez aussi cette ligne à `docker-compose.yml`, sous `backend` > `environment`, exactement comme écrite : la valeur, elle, reste dans `.env` ([pourquoi](/fr/docs/host/operate/updates/#nouvelles-variables)).
+
+```yaml
+# docker-compose.yml
+      STORAGE_ALLOW_PRIVATE: ${STORAGE_ALLOW_PRIVATE:-false}
+```
+
+Lancez ensuite `docker compose up -d`. Toutes les personnes de l’instance pourront alors faire contacter à votre serveur des machines de votre réseau.
 
 ## Google Drive
 
@@ -71,13 +89,15 @@ Il faut une adresse publique en `https://` avec un nom de domaine : Google refus
 8. **Looty.** Ajoutez les deux valeurs à `.env`, puis lancez `docker compose up -d` :
 
 ```sh
+# .env
 GOOGLE_DRIVE_CLIENT_ID=<id>.apps.googleusercontent.com
 GOOGLE_DRIVE_CLIENT_SECRET=<secret>
 ```
 
-Si vous avez installé Looty avant la 0.132.0, vérifiez aussi que votre `docker-compose.yml` les transmet : Docker ne donne au conteneur que les variables citées dans ce fichier. Sous `backend` > `environment` :
+Si vous avez installé Looty avant la 0.132.0, ajoutez aussi ces lignes à `docker-compose.yml`, sous `backend` > `environment`, exactement comme écrites : les valeurs, elles, restent dans `.env` ([pourquoi](/fr/docs/host/operate/updates/#nouvelles-variables)).
 
 ```yaml
+# docker-compose.yml
       GOOGLE_DRIVE_CLIENT_ID: ${GOOGLE_DRIVE_CLIENT_ID:-}
       GOOGLE_DRIVE_CLIENT_SECRET: ${GOOGLE_DRIVE_CLIENT_SECRET:-}
 ```

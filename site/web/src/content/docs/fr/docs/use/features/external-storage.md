@@ -18,7 +18,7 @@ Dans *Réglages > Sécurité > Stockages externes*, ou directement dans la fenê
 | Seafile | WebDAV, qu’un administrateur doit activer. Les bibliothèques chiffrées ne sont pas accessibles. |
 | NAS et autres serveurs | Un identifiant et un mot de passe, de préférence réservés à Looty. Si le dossier n’est pas trouvé, indiquez son adresse WebDAV complète. |
 
-Si l’adresse est refusée parce qu’elle est sur un réseau local, un administrateur peut l’autoriser avec [`STORAGE_ALLOW_PRIVATE`](/fr/docs/reference/environment/).
+Si l’adresse est refusée parce qu’elle est sur un réseau local, un administrateur peut l’autoriser avec [`STORAGE_ALLOW_PRIVATE`](/fr/docs/host/services/#stockages-externes).
 
 ### Google Drive
 
