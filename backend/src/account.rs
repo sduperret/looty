@@ -324,6 +324,11 @@ async fn add_tasks(pool: &sqlx::PgPool, ar: &mut Archive, dir: &str, space: &Spa
         ar.entries.push(Entry::File(path.clone(), PathBuf::from(UPLOAD_DIR).join(&name)));
         attached.entry(a.task_id).or_default().push(serde_json::json!({ "filename": a.filename, "file": path.strip_prefix(&format!("{dir}/")).unwrap_or(&path) }));
     }
+    let links: Vec<(Uuid, String, String)> = sqlx::query_as("SELECT task_id, name, url FROM task_links WHERE task_id = ANY($1) ORDER BY created_at").bind(&ids).fetch_all(pool).await?;
+    let mut linked: HashMap<Uuid, Vec<serde_json::Value>> = HashMap::new();
+    for (task, name, url) in links {
+        linked.entry(task).or_default().push(serde_json::json!({ "name": name, "url": url }));
+    }
     let mut said: HashMap<Uuid, Vec<serde_json::Value>> = HashMap::new();
     for c in comments {
         for name in crate::storage::upload_refs(&c.content) {
@@ -364,7 +369,7 @@ async fn add_tasks(pool: &sqlx::PgPool, ar: &mut Archive, dir: &str, space: &Spa
             "updated": r.updated_at, "parent": r.parent_id, "repeat": r.repeat, "reminders": r.reminders,
             "labels": r.labels.as_deref().map(|l| l.split(", ").collect::<Vec<_>>()).unwrap_or_default(),
             "assignees": r.assignees.as_deref().map(|l| l.split(", ").collect::<Vec<_>>()).unwrap_or_default(),
-            "comments": said.remove(&r.id).unwrap_or_default(), "attachments": attached.remove(&r.id).unwrap_or_default(),
+            "comments": said.remove(&r.id).unwrap_or_default(), "attachments": attached.remove(&r.id).unwrap_or_default(), "links": linked.remove(&r.id).unwrap_or_default(),
         }));
     }
     ar.bytes(format!("{dir}/tasks.csv"), csv.into_bytes());

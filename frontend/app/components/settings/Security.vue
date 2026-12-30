@@ -74,6 +74,7 @@ function copy() { navigator.clipboard.writeText(created.value!); toast.success(t
   </SettingsSection>
 
   <SettingsGithubAccount />
+  <SettingsExternalStorage />
   <SettingsMailIntake />
 
   <SettingsSection :title="t('settings.security.tokens')" :description="t('settings.security.tokensHint')">
