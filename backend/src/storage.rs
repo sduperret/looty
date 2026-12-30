@@ -199,6 +199,12 @@ pub(crate) fn restrict(path: &std::path::Path) {
     let _ = path;
 }
 
+#[cfg(not(unix))]
+pub(crate) fn disk_space(_path: &str) -> Option<(u64, u64)> {
+    None
+}
+
+#[cfg(unix)]
 pub(crate) fn disk_space(path: &str) -> Option<(u64, u64)> {
     let c = std::ffi::CString::new(path).ok()?;
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };

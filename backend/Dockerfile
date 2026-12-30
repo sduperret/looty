@@ -8,15 +8,25 @@ RUN sed -i 's/\r$//; /^name = "backend"$/{n;s/^version = .*/version = "0.0.0"/}'
 FROM rust:slim-trixie AS builder
 WORKDIR /app
 RUN apt-get update && apt-get install -y pkg-config libssl-dev
+# Essai d'une branche, sans l'optimisation des images publiées : docker build --build-arg CARGO_PROFILE=quick
+ARG CARGO_PROFILE=release
 # Dépendances d'abord (couche en cache tant qu'elles ne changent pas) : seul le code du serveur
 # est recompilé à chaque commit. La crate factice est nettoyée (cargo clean -p, indépendant de l'organisation de target/) pour que cargo reconstruise le vrai code.
 COPY --from=manifest /m/ ./
 RUN mkdir src && echo 'fn main() {}' > src/main.rs \
- && cargo build --release --locked \
- && cargo clean --release -p backend \
+ && cargo build --profile "$CARGO_PROFILE" --locked \
+ && cargo clean --profile "$CARGO_PROFILE" -p backend \
  && rm -rf src
 COPY . .
-RUN cargo build --release --locked
+# Seule la compilation incrémentale (profil quick) est gardée d'un build à l'autre : cargo recompile toujours la crate,
+# un binaire périmé ne peut donc pas être repris. Un sous-dossier par version : les anciens sont retirés.
+RUN --mount=type=cache,id=looty-backend-incremental,target=/incremental,sharing=locked \
+    if [ "$CARGO_PROFILE" != release ]; then \
+      find /incremental -mindepth 1 -maxdepth 1 -mtime +3 -exec rm -rf {} + ; \
+      rm -rf "target/$CARGO_PROFILE/incremental" && ln -s /incremental "target/$CARGO_PROFILE/incremental"; \
+    fi \
+ && cargo build --profile "$CARGO_PROFILE" --locked \
+ && cp "target/$CARGO_PROFILE/backend" /backend
 
 FROM debian:trixie-slim
 WORKDIR /app
@@ -32,7 +42,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 ca-c
       texlive-lang-french texlive-lang-english texlive-xetex texlive-luatex texlive-bibtex-extra texlive-science texlive-pictures biber lmodern \
       xz-utils texlive-font-utils ghostscript; fi \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=builder /app/target/release/backend /app/backend
+COPY --from=builder /backend /app/backend
 # `docker compose exec backend looty doctor` : diagnostic de l'installation.
 RUN ln -s /app/backend /usr/local/bin/looty
 # Les outils TeX traitent des fichiers de membres : le serveur les lance sous cet utilisateur, sans accès à ses secrets (src/latex.rs).

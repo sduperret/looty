@@ -80,3 +80,15 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Trying a branch on a server: the published settings compile the server crate on a single core (12 minutes and more).
+# Never for a published image. Dependencies stay fully optimized: they are compiled once, then cached.
+[profile.quick]
+inherits = "release"
+lto = "off"
+codegen-units = 256
+incremental = true
+opt-level = 0
+
+[profile.quick.package."*"]
+opt-level = 3
