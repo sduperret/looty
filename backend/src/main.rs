@@ -420,6 +420,7 @@ fn parse_provider_id(value: &str) -> Result<Option<uuid::Uuid>, String> {
 mod page_access_tests;
 #[cfg(test)]
 mod share_tests;
+#[cfg(test)]
 mod file_access_tests;
 
 #[cfg(test)]
