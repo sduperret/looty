@@ -389,7 +389,6 @@ dependencies = [
 name = "backend"
 version = "0.131.0"
 dependencies = [
- "aes-gcm 0.11.1",
  "ammonia",
  "argon2",
  "async-imap",
@@ -409,6 +408,7 @@ dependencies = [
  "libc",
  "lol_html",
  "looty-ai-pages",
+ "looty-core",
  "looty-tunnel-relay",
  "lopdf",
  "mail-auth",
@@ -2860,6 +2860,30 @@ version = "0.0.0"
 dependencies = [
  "uuid",
  "yrs",
+]
+
+[[package]]
+name = "looty-core"
+version = "0.0.0"
+dependencies = [
+ "aes-gcm 0.11.1",
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "dashmap",
+ "futures",
+ "hex",
+ "openidconnect",
+ "rand 0.10.3",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "tokio",
+ "tower-sessions",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

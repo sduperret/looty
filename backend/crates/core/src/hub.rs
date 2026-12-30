@@ -33,6 +33,7 @@ pub struct Envelope {
 }
 
 /// Présence et diffusion temps réel : une room par workspace.
+#[derive(Default)]
 pub struct Hub {
     rooms: RwLock<HashMap<Uuid, broadcast::Sender<Envelope>>>,
     presence: RwLock<HashMap<Uuid, HashMap<Uuid, UserPresence>>>,
@@ -41,11 +42,7 @@ pub struct Hub {
 
 impl Hub {
     pub fn new() -> Self {
-        Self {
-            rooms: RwLock::new(HashMap::new()),
-            presence: RwLock::new(HashMap::new()),
-            connections: RwLock::new(HashMap::new()),
-        }
+        Self::default()
     }
 
     pub async fn room(&self, workspace_id: Uuid) -> broadcast::Sender<Envelope> {
@@ -161,5 +158,38 @@ impl Hub {
         };
         self.broadcast(workspace_id, serde_json::json!({ "type": "USER_PRESENCE_UPDATE", "presence": presence }))
             .await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SPACE: Uuid = Uuid::from_u128(1);
+    const ANA: Uuid = Uuid::from_u128(2);
+
+    #[tokio::test]
+    async fn an_event_reaches_its_space_only_and_names_its_only_recipient() {
+        let hub = Hub::new();
+        let mut here = hub.room(SPACE).await.subscribe();
+        let mut elsewhere = hub.room(Uuid::from_u128(9)).await.subscribe();
+        hub.broadcast(SPACE, serde_json::json!({ "type": "A" })).await;
+        hub.send_to(SPACE, ANA, serde_json::json!({ "type": "B" })).await;
+        let (a, b) = (here.recv().await.unwrap(), here.recv().await.unwrap());
+        assert_eq!((a.to, &*a.payload), (None, r#"{"type":"A"}"#));
+        assert_eq!((b.to, &*b.payload), (Some(ANA), r#"{"type":"B"}"#));
+        assert!(elsewhere.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_person_stays_present_until_the_last_tab_closes_then_the_room_goes() {
+        let hub = Hub::new();
+        hub.connected(SPACE, ANA).await;
+        hub.connected(SPACE, ANA).await;
+        hub.disconnected(SPACE, ANA).await;
+        assert_eq!(hub.presence_list(SPACE).await.len(), 1);
+        hub.disconnected(SPACE, ANA).await;
+        assert!(hub.presence_list(SPACE).await.is_empty());
+        assert!(hub.rooms.read().await.is_empty() && hub.connections.read().await.is_empty());
     }
 }

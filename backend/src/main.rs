@@ -1,4 +1,3 @@
-mod access;
 mod ai;
 mod ai_files;
 mod ai_moodle;
@@ -17,7 +16,6 @@ mod board_hooks;
 mod caldav;
 mod calendar;
 mod classes;
-mod crypto;
 mod ical;
 mod ics_feed;
 mod integrations;
@@ -29,7 +27,6 @@ mod extensions;
 mod diagram_styles;
 mod demo;
 mod demo_mode;
-mod error;
 mod flag;
 mod github;
 mod github_sync;
@@ -51,7 +48,6 @@ mod jupyter;
 mod tunnel;
 mod tunnel_latex;
 mod latex;
-mod net_guard;
 mod latex_plan;
 mod latex_packages;
 mod drive;
@@ -66,7 +62,6 @@ mod file_access;
 mod storage;
 mod text;
 mod theme;
-mod bg;
 mod status;
 mod account;
 mod events;
@@ -74,7 +69,6 @@ mod activity;
 mod graph;
 mod group_links;
 mod groups;
-mod hub;
 mod keywords;
 mod releases;
 mod notifications;
@@ -82,7 +76,6 @@ mod push;
 mod recurrence;
 mod reminders;
 mod page;
-mod paths;
 mod personal;
 mod prefs;
 mod comments;
@@ -97,8 +90,6 @@ mod analytics;
 mod backup;
 mod calls;
 mod session_store;
-mod settings;
-mod state;
 mod updates;
 mod upload;
 mod user_settings;
@@ -107,6 +98,7 @@ mod ws;
 
 // Parties du serveur dans leur propre crate (backend/crates), sous leur nom de module.
 use looty_ai_pages as ai_pages;
+use looty_core::{access, bg, crypto, error, hub, net_guard, paths, settings, state};
 use looty_tunnel_relay as tunnel_relay;
 
 use axum::{
@@ -425,6 +417,8 @@ fn parse_provider_id(value: &str) -> Result<Option<uuid::Uuid>, String> {
     uuid::Uuid::parse_str(value).map(Some).map_err(|_| value.to_string())
 }
 
+#[cfg(test)]
+mod access_tests;
 #[cfg(test)]
 mod page_access_tests;
 #[cfg(test)]

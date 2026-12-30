@@ -7,7 +7,7 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
-pub(crate) fn is_private(ip: IpAddr) -> bool {
+pub fn is_private(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v) => {
             let o = v.octets();
@@ -49,7 +49,7 @@ impl Resolve for PublicOnly {
 
 /// Client HTTP pour les adresses des utilisateurs. Derrière un proxy sortant (`HTTPS_PROXY`…), c'est lui qui résout les noms :
 /// son adresse, souvent interne, ne doit pas être refusée.
-pub(crate) fn client_builder(allow_private: fn() -> bool) -> reqwest::ClientBuilder {
+pub fn client_builder(allow_private: fn() -> bool) -> reqwest::ClientBuilder {
     let proxied = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"].iter().any(|v| std::env::var_os(v).is_some_and(|p| !p.is_empty()));
     let builder = reqwest::Client::builder();
     if proxied {
@@ -61,7 +61,7 @@ pub(crate) fn client_builder(allow_private: fn() -> bool) -> reqwest::ClientBuil
 
 /// Redirections suivies (`max` au plus) sans quitter https ni viser une adresse interne écrite en chiffres
 /// (un nom passe par `PublicOnly`).
-pub(crate) fn redirects(max: usize, allow_private: fn() -> bool) -> reqwest::redirect::Policy {
+pub fn redirects(max: usize, allow_private: fn() -> bool) -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() > max {
             return attempt.error("too many redirects");
