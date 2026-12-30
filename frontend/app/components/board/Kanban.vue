@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { clone } from '~/utils/clone'
 import { VueDraggable } from 'vue-draggable-plus'
-import { Plus, MoreHorizontal, Pencil, Trash2, CircleCheckBig, GripVertical } from 'lucide-vue-next'
+import { Plus, MoreHorizontal, Pencil, Trash2, CircleCheckBig, Gauge, GripVertical } from 'lucide-vue-next'
 import type { Board, Column, Task } from '~/types'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { columnProgress, positionBetween, allTasks } from '~/composables/useBoard'
@@ -9,7 +9,7 @@ import { useBreakpoint } from '~/composables/useBreakpoint'
 import { useI18n } from '~/composables/useI18n'
 import { childrenOf } from '~/utils/taskTree'
 import { openBlockers } from '~/utils/taskLinks'
-import { columnLimitInfo, taskStaleDays } from '~/utils/workflow'
+import { columnLimitInfo, doneColumnId, isWorkflowActive, taskStaleDays } from '~/utils/workflow'
 
 const props = defineProps<{
   board: Board
@@ -36,6 +36,7 @@ const emit = defineEmits<{
   (e: 'rename-column', id: string, name: string): void
   (e: 'delete-column', col: Column): void
   (e: 'set-done-column', id: string): void
+  (e: 'open-workflow'): void
 }>()
 
 const { isTouch } = useBreakpoint()
@@ -102,9 +103,11 @@ function commitRename() {
 const menuOpen = ref<Record<string, boolean>>({})
 function columnMenu(c: Column): MenuItem[] {
   const isDone = props.board.automations?.on_complete_move_to === c.id
+  const canLimit = isWorkflowActive(props.fullBoard) && c.id !== doneColumnId(props.fullBoard)
   return [
     { label: t('common.rename'), icon: Pencil, onSelect: () => startRename(c) },
     { label: t('board.markAsDone'), icon: CircleCheckBig, checked: isDone, onSelect: () => emit('set-done-column', c.id) },
+    ...(canLimit ? [{ label: t('workflow.columnLimitAction'), icon: Gauge, onSelect: () => emit('open-workflow') }] : []),
     { divider: true },
     { label: t('common.delete'), icon: Trash2, danger: true, onSelect: () => emit('delete-column', c) },
   ]

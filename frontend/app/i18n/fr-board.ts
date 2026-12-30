@@ -39,7 +39,7 @@ export default {
   boardSort: {
     label: 'Trier', by: 'Tri : {key}', direction: 'Ordre',
     keys: {
-      manual: 'Ordre manuel', due: 'Échéance', start: 'Date de début', created: 'Date de création', updated: 'Dernière modification',
+      manual: 'Ordre manuel', due: 'Échéance', start: 'Date de début', created: 'Date de création', updated: 'Dernière modification', column_age: 'Temps dans la colonne',
       priority: 'Priorité', title: 'Titre', status: 'Statut', assignee: 'Personne assignée', label: 'Étiquette', group: 'Groupe', wontdo: 'Je ne ferai pas (les miennes)',
     },
     dir: {
@@ -83,6 +83,8 @@ export default {
     hooksCount: { zero: 'aucun webhook', one: '{count} webhook', other: '{count} webhooks' },
     limitsCount: { zero: 'aucune limite', one: '{count} limite', other: '{count} limites' },
     staleThreshold: 'dormantes dès {days} j', staleOff: 'seuil désactivé',
+    exceededCount: { one: '{count} dépassement', other: '{count} dépassements' },
+    staleCount: { one: '{count} dormante', other: '{count} dormantes' },
     lastActivity: 'activité {time}', noActivity: 'aucune activité',
     webhookRefused: 'Dernier message refusé : {reason}',
     firstStep: {
@@ -115,6 +117,13 @@ export default {
     staleTooltip: 'Dans cette colonne depuis {days} jours',
     staleFilter: 'Dormantes',
     staleFilterHint: 'Seulement les tâches restées dans leur colonne au-delà du seuil.',
+    columnLimitAction: 'Limite de colonne…',
+    inColumnToday: 'Dans cette colonne depuis aujourd’hui',
+    inColumnYesterday: 'Dans cette colonne depuis hier',
+    inColumnDays: 'Dans cette colonne depuis {days} jours',
+    leaveTitle: 'Quitter sans enregistrer ?',
+    leaveMessage: 'Vos modifications des réglages de flux de travail seront perdues.',
+    leave: 'Quitter',
   },
   boardHooks: {
     intro: 'Chaque webhook a sa propre adresse secrète. Il n’agit que sur les tâches qu’il a créées, et ne peut rien lire.', docs: 'Format des messages et exemples',

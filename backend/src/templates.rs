@@ -353,10 +353,11 @@ async fn create(State(state): State<AppState>, user: AuthUser, Path(ws): Path<Uu
                 return Err(ApiError::Forbidden);
             }
             let kept = crate::extensions::for_template(&extensions);
+            let workflow_on = kept.iter().any(|k| k == crate::extensions::WORKFLOW);
             let tpl = BoardTpl {
-                stale_days: kept.iter().any(|k| k == crate::extensions::WORKFLOW).then_some(stale_days).flatten(),
+                stale_days: workflow_on.then_some(stale_days).flatten().filter(|&n| (1..=365).contains(&n)),
                 extensions: kept,
-                ..read_board(pool, p.source_id, &automations).await?
+                ..read_board(pool, p.source_id, &automations, workflow_on).await?
             };
             (name, serde_json::to_value(tpl).map_err(|e| ApiError::Internal(e.to_string()))?)
         }
@@ -395,7 +396,7 @@ async fn create(State(state): State<AppState>, user: AuthUser, Path(ws): Path<Uu
     Ok(Json(serde_json::json!({ "id": id })))
 }
 
-async fn read_board(pool: &sqlx::PgPool, board: Uuid, automations: &serde_json::Value) -> ApiResult<BoardTpl> {
+async fn read_board(pool: &sqlx::PgPool, board: Uuid, automations: &serde_json::Value, workflow_on: bool) -> ApiResult<BoardTpl> {
     let done = automations["on_complete_move_to"].as_str().and_then(|s| Uuid::parse_str(s).ok());
     let labels: Vec<(Uuid, String, String)> = sqlx::query_as("SELECT id, name, color FROM labels WHERE board_id = $1 ORDER BY name").bind(board).fetch_all(pool).await?;
     let columns: Vec<(Uuid, String, Option<i32>)> = sqlx::query_as("SELECT id, name, wip_limit FROM board_columns WHERE board_id = $1 ORDER BY position").bind(board).fetch_all(pool).await?;
@@ -423,7 +424,7 @@ async fn read_board(pool: &sqlx::PgPool, board: Uuid, automations: &serde_json::
                 ColumnTpl {
                     name,
                     done: done_col,
-                    wip_limit: if done_col { None } else { wip_limit },
+                    wip_limit: if done_col || !workflow_on { None } else { wip_limit },
                     tasks: tasks
                         .iter()
                         .filter(|t| t.1 == id)

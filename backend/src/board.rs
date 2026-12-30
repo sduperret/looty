@@ -736,7 +736,7 @@ pub(crate) async fn create_board(
         board.extensions = crate::extensions::for_template(&tpl.extensions);
         sqlx::query("UPDATE boards SET extensions = $1 WHERE id = $2").bind(&board.extensions).bind(board.id).execute(&mut *tx).await?;
         if board.extensions.iter().any(|k| k == crate::extensions::WORKFLOW) {
-            board.stale_days = tpl.stale_days;
+            board.stale_days = tpl.stale_days.filter(|&n| (1..=365).contains(&n));
             sqlx::query("UPDATE boards SET stale_days = $1 WHERE id = $2").bind(board.stale_days).bind(board.id).execute(&mut *tx).await?;
         }
     } else if req.with_default_columns.unwrap_or(true) {

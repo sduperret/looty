@@ -25,6 +25,9 @@ function toggle(list: { value: string[] }, v: string) {
   list.value = list.value.includes(v) ? list.value.filter((x) => x !== v) : [...list.value, v]
 }
 
+const showStaleFilter = computed(() => (isWorkflowActive(props.board) && (props.board.stale_days ?? 0) > 0) || f.stale.value)
+const sortKeys = computed(() => TASK_SORT_KEYS.filter((k) => k !== 'column_age' || isWorkflowActive(props.board) || f.sort.value === 'column_age'))
+
 const tabs = computed(() => [
   { key: 'assignee' as const, label: t('task.assignee'), icon: UserRound, count: f.assignees.value.length },
   { key: 'label' as const, label: t('task.labels'), icon: Tag, count: f.labels.value.length },
@@ -32,7 +35,7 @@ const tabs = computed(() => [
   { key: 'due' as const, label: t('task.dueDate'), icon: CalendarDays, count: f.due.value.length },
   ...(originOptions.value.length ? [{ key: 'origin' as const, label: t('filters.origin'), icon: Plug, count: f.origins.value.length }] : []),
   { key: 'blocked' as const, label: t('taskLinks.blockedFilter'), icon: Hourglass, count: f.blocked.value ? 1 : 0 },
-  ...(isWorkflowActive(props.board) || f.stale.value ? [{ key: 'stale' as const, label: t('workflow.staleFilter'), icon: Clock, count: f.stale.value ? 1 : 0 }] : []),
+  ...(showStaleFilter.value ? [{ key: 'stale' as const, label: t('workflow.staleFilter'), icon: Clock, count: f.stale.value ? 1 : 0 }] : []),
   { key: 'wontdo' as const, label: t('task.wontDo'), icon: Ban, count: f.wontDo.value ? 1 : 0 },
 ])
 const dueOptions: DueFilter[] = ['overdue', 'today', 'week', 'none']
@@ -56,7 +59,7 @@ const chips = computed<{ key: string; label: string; color?: string; remove: () 
 ])
 
 // Libellés du sens selon le type de valeur triée.
-const dirKind = (k: TaskSortKey) => (['due', 'start', 'created', 'updated'].includes(k) ? 'date' : k === 'priority' || k === 'status' || k === 'wontdo' ? k : 'text')
+const dirKind = (k: TaskSortKey) => (['due', 'start', 'created', 'updated', 'column_age'].includes(k) ? 'date' : k === 'priority' || k === 'status' || k === 'wontdo' ? k : 'text')
 const dirOptions = computed(() => (['asc', 'desc'] as SortDir[]).map((d) => ({ value: d, label: t(`boardSort.dir.${dirKind(f.sort.value)}.${d}`) })))
 
 function openSearch() {
@@ -150,7 +153,7 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
           </UiButton>
         </template>
         <div class="sort-opts">
-          <button v-for="k in TASK_SORT_KEYS" :key="k" class="fm-opt" :data-sort="k" @click="f.sort.value = k">
+          <button v-for="k in sortKeys" :key="k" class="fm-opt" :data-sort="k" @click="f.sort.value = k">
             <span class="fm-check" :class="{ on: f.sort.value === k }"><Check :size="11" :stroke-width="3" /></span>
             {{ t(`boardSort.keys.${k}`) }}
           </button>

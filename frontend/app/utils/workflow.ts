@@ -33,6 +33,24 @@ export function columnLimitInfo(fullBoard: Board, col: Pick<Column, 'id' | 'wip_
 }
 
 /**
+ * Nombre de jours entiers passés par une tâche ouverte dans sa colonne actuelle (hors colonne « Terminé »).
+ * Retourne `null` si l'extension est inactive, la tâche terminée, ou sans `entered_column_at`.
+ */
+export function columnAgeDays(
+  task: Pick<Task, 'is_completed' | 'column_id' | 'entered_column_at'>,
+  board: Pick<BoardSummary, 'extensions' | 'automations'>,
+  now: Date = new Date(),
+): number | null {
+  if (!isWorkflowActive(board)) return null
+  if (task.is_completed) return null
+  if (task.column_id === doneColumnId(board)) return null
+  if (!task.entered_column_at) return null
+  const entered = new Date(task.entered_column_at).getTime()
+  if (Number.isNaN(entered)) return null
+  return Math.max(0, Math.floor((now.getTime() - entered) / MS_PER_DAY))
+}
+
+/**
  * Renvoie le nombre de jours passés dans la colonne actuelle si la tâche est dormante, sinon `null`.
  * Les tâches terminées et celles dans la colonne « Terminé » ne sont pas signalées.
  */
@@ -41,14 +59,8 @@ export function taskStaleDays(
   board: Pick<BoardSummary, 'extensions' | 'automations' | 'stale_days'>,
   now: Date = new Date(),
 ): number | null {
-  if (!isWorkflowActive(board)) return null
   const threshold = board.stale_days
   if (!threshold || threshold <= 0) return null
-  if (task.is_completed) return null
-  if (task.column_id === doneColumnId(board)) return null
-  if (!task.entered_column_at) return null
-  const entered = new Date(task.entered_column_at).getTime()
-  if (Number.isNaN(entered)) return null
-  const days = Math.floor((now.getTime() - entered) / MS_PER_DAY)
-  return days >= threshold ? days : null
+  const days = columnAgeDays(task, board, now)
+  return days !== null && days >= threshold ? days : null
 }

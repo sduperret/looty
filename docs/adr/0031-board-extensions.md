@@ -33,10 +33,10 @@ The extension governs the board's own address. While it is off, that address beh
 
 The *Workflow* (`workflow`) extension adds advisory signals only: it never blocks creating or moving a task, never moves tasks automatically, and sends no notifications. It works on both personal and shared boards.
 
-- **Column limits (`board_columns.wip_limit`)**: optional max count per column (1..=999), excluding the "done" column (`automations.on_complete_move_to`). The column header shows `count / limit` and highlights overflow. The count ignores active filters and subtasks.
-- **Stale tasks (`boards.stale_days`, `tasks_all.entered_column_at`)**: open tasks staying in the same column past `stale_days` (default 14, 1..=365, or `NULL` to disable) show their age in the column and match the *Stale* filter (`?stale=1`). Completed tasks and tasks in the done column are excluded. A `BEFORE UPDATE OF column_id` trigger resets `entered_column_at` when a task moves to a different column and leaves it untouched when reordering inside the same column.
-- Turning the extension off hides the signals and refuses `PUT /api/boards/{board_id}/workflow` (`400 extension_inactive`), while keeping configured limits and thresholds for when it is turned back on.
-- Templates carry the `workflow` extension, its `stale_days`, and column `wip_limit` values (excluding the done column).
+- **Column limits (`board_columns.wip_limit`)**: optional max count per column (1..=999), excluding the "done" column (`automations.on_complete_move_to`). Column headers in both Board and List views show `count / limit` and highlight overflow. The count ignores active filters and subtasks. A column menu shortcut opens the settings directly.
+- **Stale tasks (`boards.stale_days`, `tasks_all.entered_column_at`)**: open tasks staying in the same column past `stale_days` (default 14, 1..=365, or `NULL` to disable) show their age on Board cards, List view rows, and the task detail panel, match the *Stale* filter (`?stale=1`), and can be sorted with `column_age` (oldest first by default). Completed tasks and tasks in the done column are excluded. A `BEFORE UPDATE OF column_id` trigger resets `entered_column_at` when a task moves to a different column and leaves it untouched when reordering inside the same column.
+- Turning the extension off hides the signals and refuses `PUT /api/boards/{board_id}/workflow` (`400 extension_off`), while keeping configured limits and thresholds for when it is turned back on.
+- Templates carry the `workflow` extension, its `stale_days`, and column `wip_limit` values (excluding the done column), only when `workflow` is active on the source board.
 
 ## Existing boards and templates
 

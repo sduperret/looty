@@ -39,7 +39,7 @@ export default {
   boardSort: {
     label: 'Sort', by: 'Sort: {key}', direction: 'Order',
     keys: {
-      manual: 'Manual order', due: 'Due date', start: 'Start date', created: 'Created', updated: 'Last updated',
+      manual: 'Manual order', due: 'Due date', start: 'Start date', created: 'Created', updated: 'Last updated', column_age: 'Time in column',
       priority: 'Priority', title: 'Title', status: 'Status', assignee: 'Assignee', label: 'Label', group: 'Group', wontdo: "My won't do",
     },
     dir: {
@@ -83,6 +83,8 @@ export default {
     hooksCount: { zero: 'no webhook', one: '{count} webhook', other: '{count} webhooks' },
     limitsCount: { zero: 'no limit', one: '{count} limit', other: '{count} limits' },
     staleThreshold: 'stale after {days}d', staleOff: 'stale threshold off',
+    exceededCount: { one: '{count} over limit', other: '{count} over limit' },
+    staleCount: { one: '{count} stale', other: '{count} stale' },
     lastActivity: 'activity {time}', noActivity: 'no activity yet',
     webhookRefused: 'Last message refused: {reason}',
     firstStep: {
@@ -115,6 +117,13 @@ export default {
     staleTooltip: 'In this column for {days} days',
     staleFilter: 'Stale',
     staleFilterHint: 'Only tasks that have stayed in their column past the threshold.',
+    columnLimitAction: 'Column limit…',
+    inColumnToday: 'In this column since today',
+    inColumnYesterday: 'In this column since yesterday',
+    inColumnDays: 'In this column for {days} days',
+    leaveTitle: 'Leave without saving?',
+    leaveMessage: 'Your changes to the workflow settings will be lost.',
+    leave: 'Leave',
   },
   boardHooks: {
     intro: 'Each webhook has its own secret address. It only acts on the tasks it created, and can read nothing.', docs: 'Message format and examples',

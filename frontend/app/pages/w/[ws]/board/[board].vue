@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Kanban, Columns3, List, GanttChart, Settings2, MoreHorizontal, Link2, Trash2, Pencil, Plus, SearchX, ExternalLink, CircleCheck, Mail, Signal, UserRound, Tag, CalendarDays, ArrowRightLeft, CalendarRange, FileSpreadsheet, ListTree, Puzzle, RefreshCw, Github, Webhook } from 'lucide-vue-next'
+import { Kanban, Columns3, List, GanttChart, Settings2, MoreHorizontal, Link2, Trash2, Pencil, Plus, SearchX, ExternalLink, CircleCheck, Clock, Mail, Signal, UserRound, Tag, CalendarDays, ArrowRightLeft, CalendarRange, FileSpreadsheet, ListTree, Puzzle, RefreshCw, Github, Webhook } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
 import { api } from '~/composables/api'
 import { boardKey } from '~/composables/useRealtime'
@@ -12,6 +12,7 @@ import { useBoardSelection } from '~/composables/useBoardSelection'
 import { indexTasks, openBlockers } from '~/utils/taskLinks'
 import { confirmDialog } from '~/composables/useConfirm'
 import { hasOwnCard } from '~/utils/taskTree'
+import { isWorkflowActive } from '~/utils/workflow'
 import { useAccess } from '~/composables/useAccess'
 import { useWorkspace, links } from '~/composables/useWorkspace'
 import { useAppHandoff } from '~/composables/useAppHandoff'
@@ -375,7 +376,7 @@ usePageCommands(() => {
   if (canManage.value) {
     cmds.push(
       { id: 'board-rename', group, label: t('common.rename'), icon: Pencil, keywords: 'renommer rename', run: startRename },
-      { id: 'board-ext', group, label: t('extensions.title'), icon: Puzzle, keywords: 'extensions github mail webhook', run: () => openSettings('extensions') },
+      { id: 'board-ext', group, label: t('extensions.title'), icon: Puzzle, keywords: 'extensions github mail webhook workflow flux limites dormantes stale', run: () => openSettings('extensions') },
       { id: 'board-settings', group, label: t('board.settings'), icon: Settings2, keywords: 'parametres settings board tableau', run: () => openSettings() },
     )
   }
@@ -384,6 +385,16 @@ usePageCommands(() => {
   }
   if (b.github?.length && canManage.value && isAdmin.value) {
     cmds.push({ id: 'board-gh-sync', group, label: t('github.sync'), icon: RefreshCw, keywords: 'github sync synchroniser issues', run: syncGithubNow })
+  }
+  if (isWorkflowActive(b) && (b.stale_days ?? 0) > 0) {
+    cmds.push({
+      id: 'board-filter-stale',
+      group,
+      label: t('command.boardFilterStale'),
+      icon: Clock,
+      keywords: 'filtre filter dormantes stale workflow flux',
+      run: () => { filters.stale.value = !filters.stale.value },
+    })
   }
   for (const [o, icon] of [['github', Github], ['mail', Mail], ['webhook', Webhook]] as [OriginFilter, typeof Github][]) {
     cmds.push({
@@ -468,6 +479,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
           @rename-column="(id, name) => actions.renameColumn(id, name)"
           @delete-column="(c) => actions.deleteColumn(c)"
           @set-done-column="onSetDone"
+          @open-workflow="openSettings('extensions', 'workflow')"
         />
         <BoardListView
           v-else-if="view === 'list'"

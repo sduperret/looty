@@ -1,20 +1,35 @@
 <script setup lang="ts">
+import { useQueryClient } from '@tanstack/vue-query'
 import type { Board } from '~/types'
 import { api } from '~/composables/api'
 import { boardKey } from '~/composables/useRealtime'
+import { confirmDialog } from '~/composables/useConfirm'
+import { useLeaveGuard } from '~/composables/useLeaveGuard'
 import { toast } from '~/composables/useToast'
 import { useI18n } from '~/composables/useI18n'
 import { doneColumnId } from '~/utils/workflow'
 
 /** Réglages de l'extension « Flux de travail » : limites de colonnes et seuil de tâches dormantes. */
-const props = defineProps<{ board: Board }>()
+const props = defineProps<{ board: Board; firstStep?: boolean }>()
 const { t } = useI18n()
 const qc = useQueryClient()
 
 const doneId = computed(() => doneColumnId(props.board))
 const staleDraft = ref<string>(props.board.stale_days != null ? String(props.board.stale_days) : '')
 const limitDrafts = ref<Record<string, string>>({})
+const baseline = ref('')
 const saving = ref(false)
+
+function snapshot(): string {
+  const limits: Record<string, string> = {}
+  for (const c of props.board.columns) {
+    if (c.id === doneId.value) continue
+    limits[c.id] = (limitDrafts.value[c.id] ?? '').trim()
+  }
+  return JSON.stringify({ stale: staleDraft.value.trim(), limits })
+}
+
+const dirty = computed(() => baseline.value !== '' && snapshot() !== baseline.value)
 
 function syncFromBoard(b: Board) {
   staleDraft.value = b.stale_days != null ? String(b.stale_days) : ''
@@ -24,9 +39,24 @@ function syncFromBoard(b: Board) {
     next[c.id] = c.wip_limit != null ? String(c.wip_limit) : ''
   }
   limitDrafts.value = next
+  baseline.value = snapshot()
 }
 
-watch(() => props.board, syncFromBoard, { immediate: true, deep: true })
+// Resynchronise uniquement quand rien n'est en cours de modification (ou au montage).
+watch(() => props.board, (b) => {
+  if (!dirty.value) syncFromBoard(b)
+}, { immediate: true, deep: true })
+
+// Garde contre la fermeture / changement d'onglet avec des modifications non enregistrées.
+const { setGuard } = useLeaveGuard()
+const confirmLeave = () => confirmDialog({
+  title: t('workflow.leaveTitle'),
+  message: t('workflow.leaveMessage'),
+  confirmLabel: t('workflow.leave'),
+  danger: true,
+})
+watch(dirty, (v) => setGuard(v ? confirmLeave : null))
+onBeforeUnmount(() => setGuard(null))
 
 function parseOptionalInt(raw: string, min: number, max: number): { ok: true; value: number | null } | { ok: false } {
   const s = raw.trim()
@@ -59,6 +89,7 @@ async function save() {
       method: 'PUT',
       body: { stale_days: stale.value, limits },
     })
+    baseline.value = snapshot()
     qc.invalidateQueries({ queryKey: boardKey(props.board.id) })
     qc.invalidateQueries({ queryKey: ['board-extensions', props.board.id] })
     toast.success(t('workflow.saved'))
@@ -70,6 +101,7 @@ async function save() {
 
 <template>
   <form class="wf" @submit.prevent="save">
+    <p v-if="firstStep" class="first-step">{{ t('extensions.firstStep.workflow') }}</p>
     <p class="wf-intro">{{ t('workflow.intro') }}</p>
 
     <section class="wf-section">
@@ -119,13 +151,14 @@ async function save() {
     </section>
 
     <div class="wf-actions">
-      <UiButton type="submit" variant="primary" size="sm" :loading="saving">{{ t('common.save') }}</UiButton>
+      <UiButton type="submit" variant="primary" size="sm" :loading="saving" :disabled="!dirty && !firstStep">{{ t('common.save') }}</UiButton>
     </div>
   </form>
 </template>
 
 <style scoped>
 .wf { display: flex; flex-direction: column; gap: 18px; }
+.first-step { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); color: var(--text); font-size: var(--fs-sm); line-height: 1.45; }
 .wf-intro { margin: 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.5; }
 .wf-section { display: flex; flex-direction: column; gap: 8px; }
 .wf-head h4 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text); }

@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { columnLimitInfo, isWorkflowActive, taskStaleDays } from '../app/utils/workflow.ts'
+import { columnAgeDays, columnLimitInfo, isWorkflowActive, taskStaleDays } from '../app/utils/workflow.ts'
 import { matchesTask, type BoardFilterCriteria } from '../app/utils/boardFilters.ts'
 import { indexTasks } from '../app/utils/taskLinks.ts'
+import { defaultSortDir, sortTasks } from '../app/utils/taskSort.ts'
 import type { Board, Column, Task } from '../app/types/index.ts'
 
 const NOW = new Date('2026-12-30T12:00:00Z')
@@ -122,4 +123,38 @@ test('matchesTask filters stale tasks when stale=true', () => {
   assert.equal(matchesTask(stale, baseCriteria({ stale: true }), ctx), true)
   assert.equal(matchesTask(fresh, baseCriteria({ stale: false }), ctx), true)
   assert.equal(matchesTask(stale, baseCriteria({ stale: false }), ctx), true)
+})
+
+test('columnAgeDays returns elapsed whole days only for open non-done tasks when active', () => {
+  const today = mkTask('today', { entered_column_at: daysAgo(0) })
+  const yesterday = mkTask('yesterday', { entered_column_at: daysAgo(1) })
+  const week = mkTask('week', { entered_column_at: daysAgo(7) })
+  const doneTask = mkTask('done', { is_completed: true, entered_column_at: daysAgo(7) })
+  const inDoneCol = mkTask('inDone', { column_id: 'done', entered_column_at: daysAgo(7) })
+  const board = mkBoard([mkCol('c1', [today, yesterday, week, doneTask]), mkCol('done', [inDoneCol])])
+
+  assert.equal(columnAgeDays(today, board, NOW), 0)
+  assert.equal(columnAgeDays(yesterday, board, NOW), 1)
+  assert.equal(columnAgeDays(week, board, NOW), 7)
+  assert.equal(columnAgeDays(doneTask, board, NOW), null)
+  assert.equal(columnAgeDays(inDoneCol, board, NOW), null)
+  assert.equal(columnAgeDays(week, mkBoard([], { extensions: [] }), NOW), null)
+})
+
+test('column_age sort orders stalest tasks first by default and leaves missing dates last', () => {
+  const names = { member: () => undefined, group: () => undefined }
+  const fresh = mkTask('fresh', { position: 1, entered_column_at: daysAgo(2) })
+  const oldest = mkTask('oldest', { position: 2, entered_column_at: daysAgo(20) })
+  const missing = mkTask('missing', { position: 3, entered_column_at: undefined })
+  const mid = mkTask('mid', { position: 4, entered_column_at: daysAgo(10) })
+
+  assert.equal(defaultSortDir('column_age'), 'asc')
+  assert.deepEqual(
+    sortTasks([fresh, oldest, missing, mid], 'column_age', 'asc', names).map((t) => t.id),
+    ['oldest', 'mid', 'fresh', 'missing'],
+  )
+  assert.deepEqual(
+    sortTasks([fresh, oldest, missing, mid], 'column_age', 'desc', names).map((t) => t.id),
+    ['fresh', 'mid', 'oldest', 'missing'],
+  )
 })

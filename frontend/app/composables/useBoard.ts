@@ -192,6 +192,7 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
         }
         const dest = b.columns.find((c) => c.id === columnId)
         if (task && dest) {
+          if (task.column_id !== columnId) task.entered_column_at = new Date().toISOString()
           task.column_id = columnId
           task.position = position
           dest.tasks.push(task)

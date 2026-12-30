@@ -10,6 +10,7 @@ import { useAuth } from '~/composables/useAuth'
 import { useI18n } from '~/composables/useI18n'
 import { confirmDialog } from '~/composables/useConfirm'
 import { useLeaveGuard } from '~/composables/useLeaveGuard'
+import { columnLimitInfo, taskStaleDays } from '~/utils/workflow'
 
 /** Modules du tableau : liste courte (actives / disponibles) puis page de réglages par extension (GLOSSARY : extension, ADR 0031). */
 const props = defineProps<{ board: Board; initialExtension?: BoardExtension['key'] | null }>()
@@ -49,6 +50,10 @@ function statusParts(e: BoardExtension): string {
     const parts: string[] = []
     if (e.count !== undefined) parts.push(t('extensions.limitsCount', { count: e.count }))
     parts.push(props.board.stale_days != null ? t('extensions.staleThreshold', { days: props.board.stale_days }) : t('extensions.staleOff'))
+    const exceeded = props.board.columns.filter((c) => columnLimitInfo(props.board, c)?.exceeded).length
+    if (exceeded > 0) parts.push(t('extensions.exceededCount', { count: exceeded }))
+    const stale = props.board.columns.flatMap((c) => c.tasks).filter((tk) => taskStaleDays(tk, props.board) !== null).length
+    if (stale > 0) parts.push(t('extensions.staleCount', { count: stale }))
     return parts.join(' · ')
   }
   const parts: string[] = []
@@ -145,7 +150,7 @@ async function set(e: BoardExtension, active: boolean) {
       <div v-if="usable(current)" class="detail-body">
         <BoardGithubLink v-if="current.key === 'github'" :board="board" :first-step="justActivated === 'github'" />
         <BoardMailAddress v-else-if="current.key === 'email'" :board="board" :first-step="justActivated === 'email'" />
-        <BoardWorkflowSettings v-else-if="current.key === 'workflow'" :board="board" />
+        <BoardWorkflowSettings v-else-if="current.key === 'workflow'" :board="board" :first-step="justActivated === 'workflow'" />
         <BoardHooks v-else :board="board" :first-step="justActivated === 'webhook'" @leave="emit('leave')" />
       </div>
     </div>

@@ -198,7 +198,7 @@ pub async fn set_workflow(
     let pool = &state.pool;
     let ctx = board_ctx(pool, &user, board_id).await?;
     if !is_on(pool, board_id, WORKFLOW).await? {
-        return Err(ApiError::bad_request("extension_inactive"));
+        return Err(ApiError::bad_request("extension_off"));
     }
     let stale_days = validate_stale_days(req.stale_days)?;
     for &limit in req.limits.values() {
@@ -277,5 +277,155 @@ mod workflow_validation_tests {
     fn template_keeps_workflow_but_drops_github() {
         let kept = for_template(&[GITHUB.into(), EMAIL.into(), WEBHOOK.into(), WORKFLOW.into(), "unknown".into()]);
         assert_eq!(kept, vec![EMAIL, WEBHOOK, WORKFLOW]);
+    }
+}
+
+#[cfg(test)]
+mod workflow_db_tests {
+    use super::*;
+    use axum::{
+        body::Body,
+        http::Request,
+        Router,
+    };
+    use serde_json::Value;
+    use tower::ServiceExt;
+    use tower_sessions::{
+        cookie::time::{Duration as Span, OffsetDateTime},
+        session::{Id, Record},
+        SessionStore,
+    };
+
+    struct W {
+        pool: PgPool,
+        app: Router,
+        ana: Uuid,
+        ws: Uuid,
+        board: Uuid,
+        cols: Vec<Uuid>,
+    }
+
+    impl W {
+        async fn new(pool: PgPool) -> W {
+            crate::session_store::PgSessionStore::new(pool.clone()).migrate().await.unwrap();
+            let state = AppState::new(pool.clone(), "https://looty.example.org".into());
+            let ws: Uuid = sqlx::query_scalar("INSERT INTO workspaces (name) VALUES ('Team') RETURNING id").fetch_one(&pool).await.unwrap();
+            let ana: Uuid = sqlx::query_scalar("INSERT INTO users (email, name) VALUES ('ana@example.org', 'ana') RETURNING id").fetch_one(&pool).await.unwrap();
+            sqlx::query("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')").bind(ws).bind(ana.to_string()).execute(&pool).await.unwrap();
+            let board: Uuid = sqlx::query_scalar("INSERT INTO boards (workspace_id, name) VALUES ($1, 'B') RETURNING id").bind(ws).fetch_one(&pool).await.unwrap();
+            let mut cols = Vec::new();
+            for (i, c) in ["Todo", "Doing", "Done"].iter().enumerate() {
+                cols.push(sqlx::query_scalar("INSERT INTO board_columns (board_id, name, position) VALUES ($1, $2, $3) RETURNING id").bind(board).bind(c).bind((i as f64 + 1.0) * 65536.0).fetch_one(&pool).await.unwrap());
+            }
+            let automations = json!({ "on_complete_move_to": cols[2].to_string() });
+            sqlx::query("UPDATE boards SET automations = $1 WHERE id = $2").bind(&automations).bind(board).execute(&pool).await.unwrap();
+            W { app: crate::app(state), pool, ana, ws, board, cols }
+        }
+
+        async fn call(&self, method: &str, uri: &str, body: Value) -> (u16, Value) {
+            let mut r = Record { id: Id::default(), data: HashMap::from([(crate::access::SESSION_USER_KEY.to_string(), json!(self.ana))]), expiry_date: OffsetDateTime::now_utc() + Span::days(1) };
+            crate::session_store::PgSessionStore::new(self.pool.clone()).create(&mut r).await.unwrap();
+            let req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("cookie", format!("looty_session={}", r.id))
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            let res = self.app.clone().oneshot(req).await.unwrap();
+            let status = res.status().as_u16();
+            let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+            (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        }
+    }
+
+    #[sqlx::test]
+    async fn trigger_resets_entered_column_at_only_on_column_change(pool: PgPool) {
+        let w = W::new(pool).await;
+        let past = Utc::now() - chrono::Duration::days(10);
+        let task: Uuid = sqlx::query_scalar("INSERT INTO tasks_all (column_id, title, position, entered_column_at) VALUES ($1, 'T', 1.0, $2) RETURNING id")
+            .bind(w.cols[0])
+            .bind(past)
+            .fetch_one(&w.pool)
+            .await
+            .unwrap();
+
+        // Reordering within the same column preserves entered_column_at.
+        sqlx::query("UPDATE tasks_all SET position = 2.0, column_id = $1 WHERE id = $2").bind(w.cols[0]).bind(task).execute(&w.pool).await.unwrap();
+        let after_reorder: DateTime<Utc> = sqlx::query_scalar("SELECT entered_column_at FROM tasks WHERE id = $1").bind(task).fetch_one(&w.pool).await.unwrap();
+        assert!((after_reorder - past).num_seconds().abs() < 1);
+
+        // Moving to another column resets entered_column_at to NOW().
+        sqlx::query("UPDATE tasks_all SET column_id = $1 WHERE id = $2").bind(w.cols[1]).bind(task).execute(&w.pool).await.unwrap();
+        let after_move: DateTime<Utc> = sqlx::query_scalar("SELECT entered_column_at FROM tasks WHERE id = $1").bind(task).fetch_one(&w.pool).await.unwrap();
+        assert!(after_move > past + chrono::Duration::days(9));
+    }
+
+    #[sqlx::test]
+    async fn workflow_route_enforces_extension_state_done_column_and_preserves_settings(pool: PgPool) {
+        let w = W::new(pool).await;
+        let wf_uri = format!("/api/boards/{}/workflow", w.board);
+
+        // Refused while extension is off.
+        let (s, v) = w.call("PUT", &wf_uri, json!({ "stale_days": 7, "limits": {} })).await;
+        assert_eq!((s, v["error"].as_str()), (400, Some("extension_off")));
+
+        // Turn on.
+        assert_eq!(w.call("PUT", &format!("/api/boards/{}/extensions/workflow", w.board), json!({ "active": true })).await.0, 200);
+
+        // Reject limit on done column.
+        let (s, v) = w.call("PUT", &wf_uri, json!({ "stale_days": 7, "limits": { w.cols[2].to_string(): 5 } })).await;
+        assert_eq!((s, v["error"].as_str()), (400, Some("done_column_no_limit")));
+
+        // Save valid settings.
+        let (s, _) = w.call("PUT", &wf_uri, json!({ "stale_days": 7, "limits": { w.cols[0].to_string(): 3, w.cols[1].to_string(): 2 } })).await;
+        assert_eq!(s, 200);
+
+        // Disable and re-enable: settings are preserved.
+        assert_eq!(w.call("PUT", &format!("/api/boards/{}/extensions/workflow", w.board), json!({ "active": false })).await.0, 200);
+        let (s, v) = w.call("PUT", &wf_uri, json!({ "stale_days": 21, "limits": {} })).await;
+        assert_eq!((s, v["error"].as_str()), (400, Some("extension_off")));
+        assert_eq!(w.call("PUT", &format!("/api/boards/{}/extensions/workflow", w.board), json!({ "active": true })).await.0, 200);
+
+        let stale: Option<i32> = sqlx::query_scalar("SELECT stale_days FROM boards WHERE id = $1").bind(w.board).fetch_one(&w.pool).await.unwrap();
+        let limit: Option<i32> = sqlx::query_scalar("SELECT wip_limit FROM board_columns WHERE id = $1").bind(w.cols[1]).fetch_one(&w.pool).await.unwrap();
+        assert_eq!((stale, limit), (Some(7), Some(2)));
+
+        // Switching done column clears its wip_limit.
+        let (s, _) = w.call("PUT", &format!("/api/boards/{}", w.board), json!({ "automations": { "on_complete_move_to": w.cols[1].to_string() } })).await;
+        assert_eq!(s, 200);
+        let cleared: Option<i32> = sqlx::query_scalar("SELECT wip_limit FROM board_columns WHERE id = $1").bind(w.cols[1]).fetch_one(&w.pool).await.unwrap();
+        assert_eq!(cleared, None);
+    }
+
+    #[sqlx::test]
+    async fn templates_preserve_workflow_only_when_active(pool: PgPool) {
+        let w = W::new(pool).await;
+        sqlx::query("UPDATE boards SET stale_days = 10 WHERE id = $1").bind(w.board).execute(&w.pool).await.unwrap();
+        sqlx::query("UPDATE board_columns SET wip_limit = 4 WHERE id = $1").bind(w.cols[0]).execute(&w.pool).await.unwrap();
+
+        // While workflow is off, template omits stale_days and wip_limit.
+        let (s, off_tpl) = w.call("POST", &format!("/api/workspaces/{}/templates", w.ws), json!({ "kind": "board", "source_id": w.board, "name": "Off" })).await;
+        assert_eq!(s, 200);
+        let off_id = off_tpl["id"].as_str().unwrap();
+        let (s, b_off) = w.call("POST", &format!("/api/workspaces/{}/boards", w.ws), json!({ "name": "From Off", "template_id": off_id })).await;
+        assert_eq!(s, 200);
+        let b_off_id = Uuid::parse_str(b_off["id"].as_str().unwrap()).unwrap();
+        let off_limits: Vec<Option<i32>> = sqlx::query_scalar("SELECT wip_limit FROM board_columns WHERE board_id = $1 ORDER BY position").bind(b_off_id).fetch_all(&w.pool).await.unwrap();
+        assert!(off_limits.iter().all(|l| l.is_none()));
+
+        // Turn workflow on: template preserves extension, stale_days, and non-done wip_limit.
+        assert_eq!(w.call("PUT", &format!("/api/boards/{}/extensions/workflow", w.board), json!({ "active": true })).await.0, 200);
+        let (s, on_tpl) = w.call("POST", &format!("/api/workspaces/{}/templates", w.ws), json!({ "kind": "board", "source_id": w.board, "name": "On" })).await;
+        assert_eq!(s, 200);
+        let on_id = on_tpl["id"].as_str().unwrap();
+        let (s, b_on) = w.call("POST", &format!("/api/workspaces/{}/boards", w.ws), json!({ "name": "From On", "template_id": on_id })).await;
+        assert_eq!(s, 200);
+        let b_on_id = Uuid::parse_str(b_on["id"].as_str().unwrap()).unwrap();
+        let (exts, stale): (Vec<String>, Option<i32>) = sqlx::query_as("SELECT extensions, stale_days FROM boards WHERE id = $1").bind(b_on_id).fetch_one(&w.pool).await.unwrap();
+        let on_limits: Vec<Option<i32>> = sqlx::query_scalar("SELECT wip_limit FROM board_columns WHERE board_id = $1 ORDER BY position").bind(b_on_id).fetch_all(&w.pool).await.unwrap();
+        assert!(exts.contains(&WORKFLOW.to_string()));
+        assert_eq!(stale, Some(10));
+        assert_eq!(on_limits, vec![Some(4), None, None]);
     }
 }
