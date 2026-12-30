@@ -45,7 +45,7 @@ ok('sous-page repliée par défaut', !(await section.getByText(`Note ${N}`).isVi
 await node.locator('.tree-toggle').first().click()
 ok('sous-page visible en dépliant', await section.getByText(`Note ${N}`).isVisible())
 ok('lien de la sous-page vers l’espace perso', (await section.locator('a', { hasText: `Note ${N}` }).getAttribute('href')) === `/w/${PID}/doc/${sub.id}`)
-ok('raccourcis (accueil, calendrier, mail, projets, drive, canevas)', (await section.locator('.sb-perso-link').count()) === 6)
+ok('lien vers l’espace perso', (await section.locator('.sb-section-open').getAttribute('href')) === `/w/${PID}`)
 await p.screenshot({ path: OUT + 'personal-sidebar.png' })
 
 const wsName = (await p.locator('.ws-trigger .ws-name').textContent())?.trim()

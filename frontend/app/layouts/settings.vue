@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/vue-query'
 import { api } from '~/composables/api'
 import { useWorkspace, links } from '~/composables/useWorkspace'
 import { useAuth } from '~/composables/useAuth'
-import { useI18n, currentLocale } from '~/composables/useI18n'
+import { useI18n } from '~/composables/useI18n'
+import { docsSite } from '~/utils/docsSite'
 import { useShortcuts } from '~/composables/useShortcuts'
 
 const route = useRoute()
@@ -79,8 +80,7 @@ const groups = computed(() => [
 ])
 // Aide : la documentation du site officiel, dans la langue de l'interface (le guide d'hébergement : administrateurs).
 const docs = computed(() => {
-  const base = `https://looty.untypequicode.fr${currentLocale() === 'fr' ? '/fr' : ''}/docs/`
-  return [{ href: `${base}use/`, label: t('settings.help.guide') }, ...(user.value?.is_super_admin ? [{ href: `${base}host/`, label: t('settings.help.host') }] : [])]
+  return [{ href: docsSite('use/'), label: t('settings.help.guide') }, ...(user.value?.is_super_admin ? [{ href: docsSite('host/'), label: t('settings.help.host') }] : [])]
 })
 const current = computed(() => (route.params.section as string) || 'profile')
 
