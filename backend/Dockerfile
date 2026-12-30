@@ -10,10 +10,12 @@ RUN sed -i 's/\r$//; /^name = "backend"$/{n;s/^version = .*/version = "0.0.0"/}'
 FROM rust:slim-trixie AS builder
 WORKDIR /app
 RUN apt-get update && apt-get install -y pkg-config libssl-dev
-# Compilation plus rapide (environ un quart du temps en moins) sans cette optimisation : docker build --build-arg RELEASE_LTO=off
-# La mémoire nécessaire ne change pas.
+# Compilation plus rapide, pour un serveur un peu moins optimisé et un binaire plus gros :
+# docker build --build-arg RELEASE_LTO=off --build-arg RELEASE_CODEGEN_UNITS=16
+# Aucun des deux ne réduit la mémoire nécessaire (plus de 4 Go).
 ARG RELEASE_LTO=thin
-ENV CARGO_PROFILE_RELEASE_LTO=$RELEASE_LTO
+ARG RELEASE_CODEGEN_UNITS=1
+ENV CARGO_PROFILE_RELEASE_LTO=$RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$RELEASE_CODEGEN_UNITS
 # Dépendances d'abord (couche en cache tant qu'elles ne changent pas) : seul le code du serveur
 # est recompilé à chaque commit. Les crates factices sont nettoyées (cargo clean --workspace, indépendant de l'organisation de target/) pour que cargo reconstruise le vrai code.
 COPY --from=manifest /m/ ./
