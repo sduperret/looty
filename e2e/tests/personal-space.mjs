@@ -92,7 +92,7 @@ ok('menu : entrée de l’espace perso cochée', await p.locator('.ws-row', { ha
 ok('menu : pas d’invitation', !(await p.locator('.ws-row', { hasText: /Inviter|Invite/ }).count()))
 await p.keyboard.press('Escape')
 await p.goto(`${B}/w/${PID}/settings/workspace`, { waitUntil: 'networkidle' })
-ok('réglages : pas de membres', !(await p.locator('.st-group').getByText(/^(Membres|Members)$/).count()))
+ok('réglages : pas de membres', !(await p.locator('.st-group').getByText(/^(Équipe et accès|Team & access)$/).count()))
 ok('réglages : pas de zone de danger', !(await p.getByText(/Quitter l’espace|Leave workspace/).count()))
 await p.screenshot({ path: OUT + 'personal-settings.png' })
 

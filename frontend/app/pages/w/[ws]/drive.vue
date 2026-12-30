@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { api, errorMessage } from '~/composables/api'
 import { useI18n } from '~/composables/useI18n'
-import { useWorkspace } from '~/composables/useWorkspace'
+import { useWorkspace, links } from '~/composables/useWorkspace'
 import { confirmDialog, promptDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
 import { useDrive, fileSize, type DriveItem } from '~/composables/useProjects'
@@ -223,7 +223,7 @@ useHead({ title: () => t('drive.title') })
         <UiTooltip :text="t('drive.newTextTip')"><UiButton size="sm" variant="ghost" :icon="ClipboardPaste" @click="openText()">{{ t('drive.newText') }}</UiButton></UiTooltip>
         <UiButton size="sm" variant="primary" :icon="Upload" @click="fileInput?.click()">{{ t('drive.upload') }}</UiButton>
       </template>
-      <UiTooltip v-if="isAdmin" :text="t('drive.settings')"><UiButton size="sm" variant="ghost" :icon="Settings" :aria-label="t('drive.settings')" @click="navigateTo(`/w/${wsId}/settings/workspace`)" /></UiTooltip>
+      <UiTooltip v-if="isAdmin" :text="t('drive.settings')"><UiButton size="sm" variant="ghost" :icon="Settings" :aria-label="t('drive.settings')" @click="navigateTo(links.settings(wsId, 'drive'))" /></UiTooltip>
     </AppPageHeader>
     <input ref="fileInput" type="file" multiple hidden @change="send(($event.target as HTMLInputElement).files ?? [])" />
     <input ref="folderInput" type="file" multiple hidden webkitdirectory @change="send(($event.target as HTMLInputElement).files ?? [])" />

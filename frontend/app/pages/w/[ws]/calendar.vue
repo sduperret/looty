@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2, MoreHorizontal, AlertTriangle, MapPin, ExternalLink, CheckCircle2, Circle, PanelLeft, Users, Lock, Pencil, CalendarPlus, Repeat, Share2, MessageSquare, Kanban, Filter, Link2, X } from 'lucide-vue-next'
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2, MoreHorizontal, AlertTriangle, MapPin, ExternalLink, CheckCircle2, Circle, PanelLeft, Users, Lock, Pencil, CalendarPlus, Repeat, Share2, MessageSquare, Kanban, Filter, Link2, Settings, X } from 'lucide-vue-next'
 import { useLocalStorage } from '@vueuse/core'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { nextHalfHour } from '~/composables/useUi'
@@ -313,6 +313,7 @@ useHead({ title: () => t('calendar.title') })
         <UiButton size="sm" class="cal-views-menu ph-keep" :icon-right="ChevronDown">{{ viewOptions.find((o) => o.value === view)?.label }}</UiButton>
       </UiMenu>
       <UiTooltip :text="t('calendar.addTitle')"><UiButton size="sm" variant="ghost" :icon="CalendarPlus" :aria-label="t('calendar.addTitle')" @click="addOpen = true" /></UiTooltip>
+      <UiTooltip :text="t('settings.nav.calendars')"><UiButton size="sm" variant="ghost" :icon="Settings" :aria-label="t('settings.nav.calendars')" :to="links.settings(wsId, 'calendars')" /></UiTooltip>
       <AppEditToggle area="calendar" />
       <UiButton v-if="canWrite" size="sm" variant="primary" :icon="Plus" :aria-label="t('event.new')" @click="newEvent()"><span class="cal-new">{{ t('event.new') }}</span></UiButton>
     </AppPageHeader>

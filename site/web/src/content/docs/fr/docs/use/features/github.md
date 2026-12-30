@@ -42,7 +42,7 @@ Dans le choix du dépôt, prenez *Dépôt public* et collez son adresse. Il n’
 
 - Looty relève les changements toutes les cinq minutes environ.
 - Terminer, renommer, étiqueter ou assigner une tâche **reste dans Looty** : vous pouvez la passer en revue ou la terminer sans attendre. Quand l’issue est fermée ou rouverte sur GitHub, la tâche suit. L’encart de la tâche indique l’état de l’issue.
-- Pour **créer une issue ou répondre**, ajoutez un *jeton personnel* dans *Paramètres > Sécurité*. Créez sur GitHub un jeton classique avec le seul droit `public_repo`, depuis le compte connecté à Looty. Ce droit permet aussi de modifier le code de vos dépôts publics : GitHub n’en propose pas de plus étroit. Looty garde le jeton chiffré et ne s’en sert que pour ces deux actions.
+- Pour **créer une issue ou répondre**, ajoutez un *jeton personnel* dans *Paramètres > Connexions > Mail et GitHub*. Créez sur GitHub un jeton classique avec le seul droit `public_repo`, depuis le compte connecté à Looty. Ce droit permet aussi de modifier le code de vos dépôts publics : GitHub n’en propose pas de plus étroit. Looty garde le jeton chiffré et ne s’en sert que pour ces deux actions.
 
 Certaines organisations refusent les jetons classiques : Looty l’indique alors au moment de publier.
 
@@ -96,6 +96,6 @@ Après une mise à jour ou une nouvelle liaison, les anciens commentaires arrive
 
 ## Fermer et rouvrir des issues (tout le monde)
 
-Connectez votre compte GitHub une fois, depuis le bandeau du tableau ou depuis *Paramètres > Sécurité*. Si vous terminez une tâche avant cela, Looty propose de vous connecter, puis de reprendre l’action à votre retour.
+Connectez votre compte GitHub une fois, depuis le bandeau du tableau ou depuis *Paramètres > Connexions > Mail et GitHub*. Si vous terminez une tâche avant cela, Looty propose de vous connecter, puis de reprendre l’action à votre retour.
 
 Il faut aussi avoir le droit de fermer l’issue sur GitHub. Dans l’app de bureau, connectez-vous depuis votre navigateur : la connexion vaut ensuite partout.

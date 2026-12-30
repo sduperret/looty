@@ -14,6 +14,7 @@ import { useUi } from '~/composables/useUi'
 import { useWorkspace, useWorkspaces, links } from '~/composables/useWorkspace'
 import { useNavDefs } from '~/composables/useNavDefs'
 import { useCreateActions } from '~/composables/useCreateActions'
+import { useSettings } from '~/composables/useSettings'
 import { openPersonalSpace } from '~/composables/usePersonal'
 import { useMemberPrefs } from '~/composables/usePrefs'
 import { AVAILABLE_THEMES } from '~/utils/appearance'
@@ -48,6 +49,7 @@ const { commandOpen, commandQuery, shortcutsOpen, pageCommands } = useUi()
 const { wsId, boards, pages, isGuest } = useWorkspace()
 const navDefs = useNavDefs(wsId)
 const createActions = useCreateActions()
+const { search: searchSettings } = useSettings()
 const { data: spaces } = useWorkspaces()
 const { update: updateWsPrefs } = useMemberPrefs<{ theme?: string }>(wsId)
 const tabsApi = useTabs(wsId)
@@ -164,6 +166,9 @@ const results = computed<Cmd[]>(() => {
     .sort((a, b) => b.s - a.s)
     .slice(0, 14)
     .map((x) => x.c)
+  const settings: Cmd[] = kwOnly || q.length < 3 ? [] : searchSettings(raw).slice(0, 6).map((h) => ({
+    id: `set-${h.id}`, group: t('nav.settings'), label: h.label, hint: h.place || undefined, icon: Settings, run: () => go(links.settings(wsId.value, h.id)),
+  }))
   const seen = new Set(local.map((c) => c.id))
   const rem: Cmd[] = remote.value
     .filter((r) => !seen.has(`p-${r.id}`) && !seen.has(`b-${r.id}`))
@@ -178,7 +183,7 @@ const results = computed<Cmd[]>(() => {
       slidesId: r.type === 'page' && pages.data.value?.find((p) => p.id === r.id)?.default_view === 'slides' ? r.id : undefined,
       run: () => go(resultLink(r)),
     }))
-  return [...local, ...rem]
+  return [...local, ...settings, ...rem]
 })
 
 const GROUP: Record<SearchResult['type'], string> = { page: 'content', study: 'content', board: 'boards', project: 'projects', task: 'tasks', event: 'events', calendar_event: 'events', file: 'files', folder: 'files' }

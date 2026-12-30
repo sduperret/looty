@@ -48,7 +48,7 @@ When choosing the repository, pick *Public repository* and paste its address. Yo
 
 - Looty checks for changes about every five minutes.
 - Completing, renaming, labelling or assigning a task **stays in Looty**: you can move it to review or complete it without waiting. When the issue is closed or reopened on GitHub, the task follows. The banner of the task shows the state of the issue.
-- To **create an issue or reply**, add a *personal token* in *Settings > Security*. On GitHub, create a classic token with the `public_repo` scope only, from the account connected to Looty. This scope also allows changing the code of your public repositories: GitHub has no narrower one. Looty stores the token encrypted and only uses it for these two actions.
+- To **create an issue or reply**, add a *personal token* in *Settings > Connections > Mail and GitHub*. On GitHub, create a classic token with the `public_repo` scope only, from the account connected to Looty. This scope also allows changing the code of your public repositories: GitHub has no narrower one. Looty stores the token encrypted and only uses it for these two actions.
 
 Some organizations refuse classic tokens: Looty then says so when you publish.
 
@@ -96,6 +96,6 @@ After an update or a new link, older comments arrive little by little, without n
 
 ## Close and reopen issues (everyone)
 
-Connect your GitHub account once, from the banner on the board or from *Settings > Security*. If you try to complete a task before that, Looty offers to connect, then to resume the action when you return.
+Connect your GitHub account once, from the banner on the board or from *Settings > Connections > Mail and GitHub*. If you try to complete a task before that, Looty offers to connect, then to resume the action when you return.
 
 You also need the right to close the issue on GitHub. In the desktop app, connect from your browser: the connection then applies everywhere.

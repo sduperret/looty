@@ -40,6 +40,9 @@ pub struct WorkspaceResponse {
     /// Couleur d'accent choisie par les administrateurs (`None` : défaut de l'instance).
     #[sqlx(default)]
     pub accent: Option<String>,
+    /// Thème et couleur à afficher pour la personne, tous niveaux pris en compte (voir theme.rs).
+    #[sqlx(skip)]
+    pub appearance: Option<crate::theme::Appearance>,
 }
 
 #[derive(Deserialize)]
@@ -100,7 +103,7 @@ fn validate_name(name: &str) -> ApiResult<String> {
 }
 
 async fn list_workspaces(State(pool): State<PgPool>, user: AuthUser) -> ApiResult<Json<serde_json::Value>> {
-    let ws: Vec<WorkspaceResponse> = sqlx::query_as(
+    let mut ws: Vec<WorkspaceResponse> = sqlx::query_as(
         "SELECT w.id, w.name, wm.role, w.created_at, w.updated_at, w.calendar_color, w.personal_of IS NOT NULL AS personal, w.theme, w.accent
          FROM workspaces w JOIN workspace_members wm ON w.id = wm.workspace_id
          WHERE wm.user_id = $1
@@ -117,6 +120,10 @@ async fn list_workspaces(State(pool): State<PgPool>, user: AuthUser) -> ApiResul
     .bind(user.id)
     .fetch_all(&pool)
     .await?;
+    let mut looks = crate::theme::resolved(&pool, user.id, &ws.iter().map(|w| w.id).collect::<Vec<_>>()).await?;
+    for w in &mut ws {
+        w.appearance = looks.remove(&w.id);
+    }
     Ok(Json(serde_json::json!({ "workspaces": ws })))
 }
 
@@ -142,6 +149,7 @@ async fn get_workspace(
         personal,
         theme,
         accent,
+        appearance: crate::theme::resolved(&pool, user.id, &[workspace_id]).await?.remove(&workspace_id),
     }))
 }
 

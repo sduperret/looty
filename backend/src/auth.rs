@@ -497,7 +497,11 @@ pub struct UserProfile {
     pub email: String,
     pub name: String,
     pub avatar_url: Option<String>,
+    /// Mode clair ou sombre.
     pub theme: Option<String>,
+    /// Thème et couleur pour tous ses espaces (voir theme.rs).
+    pub look: Option<String>,
+    pub accent: Option<String>,
     pub locale: Option<String>,
     /// Fuseau horaire IANA (heures des e-mails).
     pub timezone: Option<String>,
@@ -513,7 +517,7 @@ async fn me_handler(State(state): State<AppState>, user: Option<AuthUser>) -> Ap
         return Ok(Json(serde_json::json!({ "authenticated": false })));
     };
     let profile: UserProfile = sqlx::query_as(
-        "SELECT id, email, name, avatar_url, theme, locale, timezone, default_reminder_minutes, is_super_admin, prefs FROM users WHERE id = $1",
+        "SELECT id, email, name, avatar_url, theme, look, accent, locale, timezone, default_reminder_minutes, is_super_admin, prefs FROM users WHERE id = $1",
     )
     .bind(user.id)
     .fetch_one(&state.pool)

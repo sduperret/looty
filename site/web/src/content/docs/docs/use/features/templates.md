@@ -12,4 +12,4 @@ A **template** is a ready-made board or document to start from.
 
 A board template keeps the columns, the labels and the open tasks (titles, descriptions, priorities, labels, sub-tasks) and the active extensions except GitHub. People, dates and progress are left out. A document template keeps the title, the icon and the content.
 
-Personal items never become templates. Changing or deleting a template does not change what was created from it. Manage them in **Settings > Templates**.
+Personal items never become templates. Changing or deleting a template does not change what was created from it. Manage them in **Settings > Templates, import & export**.

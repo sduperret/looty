@@ -216,6 +216,14 @@ _Avoid_: alias, surnom, thème
 
 ## Navigation
 
+**Outils**:
+Tiroir de la barre latérale qui range les écrans moins courants. Un écran y est masqué de la barre, jamais désactivé : il reste ouvert à la recherche et à ses liens. Chaque personne déplace ce qu'elle veut entre la barre et ce tiroir. À ne pas confondre avec les « Outils de l'espace » des paramètres, qui règlent Moodle, le Drive, LaTeX et les diagrammes.
+_Avoid_: modules, extensions, applications
+
+**Portée d'un réglage**:
+À quoi un réglage s'applique : cet appareil, le compte, la personne dans un espace, l'espace, ou l'instance. Les paramètres l'affichent.
+_Avoid_: niveau, périmètre
+
 **Onglet**:
 Page ouverte dans la barre d'onglets d'un espace, qui garde son propre chemin même quand on en change. Naviguer dans l'onglet actif change sa page, comme dans un navigateur.
 _Avoid_: fenêtre, page ouverte

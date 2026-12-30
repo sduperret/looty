@@ -120,7 +120,7 @@ The base is a dense, quiet professional tool: 13px body text, 30px controls, fla
 **Key Characteristics:**
 - Ten themes, each shipped in light and dark: `nocturne` (built-in), `sumi`, `grille`, `metro`, `cocon`, `riso`, `surligneur`, `departs`, `tampon`, `graphite`.
 - An accent override (`data-accent`) sits on top of any theme; `theme` keeps the theme's own accent.
-- Resolution, nearest wins: the person in the workspace › the workspace › the instance (env defaults) › built-in (`nocturne`, `indigo`, mode `system`).
+- Resolution, nearest wins: the person in the workspace › the person's account › the workspace › the instance (env defaults) › built-in (`nocturne`, `indigo`, mode `system`).
 - Fonts are self-hosted (`@fontsource`) and loaded only when their theme is shown.
 - Motion only answers a real action, ≤ ~400 ms, off under `prefers-reduced-motion`.
 - The logo is fixed and never follows the theme.
