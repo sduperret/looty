@@ -84,7 +84,7 @@ jobs:
           workspaces: backend
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Les tests vérifient aussi releases.json (notes EN/FR, versions des applications).
-      - run: cargo test --locked --manifest-path backend/Cargo.toml
+      - run: cargo test --workspace --locked --manifest-path backend/Cargo.toml
 
   # Traductions et types. La construction de l'interface (npm run build) est faite une seule fois, dans
   # « Browser tests » qui en a besoin : un échec de build y fait échouer la CI de la même façon.

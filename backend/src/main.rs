@@ -51,7 +51,6 @@ mod public_project;
 mod jupyter;
 mod tunnel;
 mod tunnel_latex;
-mod tunnel_relay;
 mod latex;
 mod net_guard;
 mod latex_plan;
@@ -103,6 +102,9 @@ mod upload;
 mod user_settings;
 mod workspace;
 mod ws;
+
+// Parties du serveur dans leur propre crate (backend/crates), sous leur nom de module.
+use looty_tunnel_relay as tunnel_relay;
 
 use axum::{
     extract::DefaultBodyLimit,

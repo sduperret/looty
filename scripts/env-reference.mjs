@@ -97,7 +97,7 @@ const system = new Set(['PATH', 'HOME', 'TEXMFVAR', 'NODE_ENV', 'RUST_LOG'])
 function codeVars() {
   const names = new Map()
   const add = (n, f) => { if (!system.has(n)) (names.get(n) || names.set(n, []).get(n)).push(f) }
-  const rs = walk('backend/src', (p) => p.endsWith('.rs'))
+  const rs = ['backend/src', 'backend/crates'].flatMap((d) => walk(d, (p) => p.endsWith('.rs')))
   for (const f of rs) {
     for (const m of fs.readFileSync(rel(f), 'utf8').matchAll(/(?<![A-Za-z0-9_])(?:env::var(?:_os)?|var|mb|env_[a-z0-9]+)\(\s*"([A-Z][A-Z0-9_]{2,})"/g)) add(m[1], f)
   }
@@ -114,7 +114,7 @@ if (mode === '--write') {
   const errors = []
   const code = codeVars(), doc = new Map(vars.map((v) => [v.name, v]))
   for (const [n, files] of code) if (!doc.has(n)) errors.push(`${n} est lue dans le code (${[...new Set(files)].join(', ')}) mais absente de docs/env-vars.json`)
-  for (const v of vars) if (v.scope !== 'compose' && !code.has(v.name)) errors.push(`${v.name} est documentée mais plus lue dans le code (backend/src, collaboration, frontend)`)
+  for (const v of vars) if (v.scope !== 'compose' && !code.has(v.name)) errors.push(`${v.name} est documentée mais plus lue dans le code (backend, collaboration, frontend)`)
   for (const v of vars) for (const k of ['name', 'scope', 'group', 'required', 'since', 'en', 'fr']) if (v[k] === undefined || v[k] === '') errors.push(`${v.name} : champ « ${k} » manquant`)
   for (const [f, text] of Object.entries(outputs)) if (!fs.existsSync(rel(f)) || fs.readFileSync(rel(f), 'utf8') !== text) errors.push(`${f} n'est pas à jour : node scripts/env-reference.mjs --write`)
   if (errors.length) { console.error(errors.map((e) => '✗ ' + e).join('\n')); process.exit(1) }

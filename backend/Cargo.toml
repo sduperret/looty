@@ -4,7 +4,14 @@ version = "0.131.0"
 edition = "2021"
 license = "GPL-3.0-only"
 
+# The server stays the root package: its version is the one of the web release. The crates keep version 0.0.0,
+# so that a release does not touch them.
+[workspace]
+members = ["crates/*"]
+default-members = [".", "crates/*"]
+
 [dependencies]
+looty-tunnel-relay = { path = "crates/tunnel-relay" }
 libc = "0.2"
 axum = { version = "0.8", features = ["ws", "multipart"] }
 tower-http = { version = "0.7", features = ["fs", "cors", "set-header", "compression-gzip", "compression-br"] }
