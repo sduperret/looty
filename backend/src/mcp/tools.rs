@@ -1154,28 +1154,57 @@ async fn read_board(c: &Call<'_>) -> ApiResult<Value> {
     let ids: Vec<String> = full.columns.iter().flat_map(|col| &col.tasks).flat_map(|t| t.assignees.clone()).collect();
     let people = names(c.pool(), &ids).await?;
     let done = crate::board::done_column(c.pool(), board).await?;
+    let workflow_on = full.extensions.iter().any(|k| k == crate::extensions::WORKFLOW);
+    let stale_threshold = if workflow_on { full.stale_days.filter(|&d| d > 0) } else { None };
+    let now = chrono::Utc::now();
     let mut left = 1000usize;
     let mut truncated = false;
     let columns: Vec<Value> = full
         .columns
         .iter()
         .map(|col| {
-            let tasks: Vec<Value> = col
-                .tasks
-                .iter()
-                .filter(|t| own || t.task.private_to.is_none())
+            let is_done = Some(col.column.id) == done;
+            let visible_tasks: Vec<_> = col.tasks.iter().filter(|t| own || t.task.private_to.is_none()).collect();
+            let top_level_count = visible_tasks.iter().filter(|t| t.task.parent_id.is_none()).count();
+            let tasks: Vec<Value> = visible_tasks
+                .into_iter()
                 .filter(|_| {
                     truncated |= left == 0;
                     let keep = left > 0;
                     left = left.saturating_sub(1);
                     keep
                 })
-                .map(|t| task_line(t, &people))
+                .map(|t| {
+                    let mut v = task_line(t, &people);
+                    if workflow_on {
+                        v["entered_column_at"] = json!(t.task.entered_column_at);
+                        if !t.task.is_completed && !is_done {
+                            if let Some(threshold) = stale_threshold {
+                                let days = (now - t.task.entered_column_at).num_days();
+                                if days >= threshold as i64 {
+                                    v["stale_days"] = json!(days);
+                                }
+                            }
+                        }
+                    }
+                    v
+                })
                 .collect();
-            json!({ "column_id": col.column.id, "name": col.column.name, "done_column": Some(col.column.id) == done, "tasks": tasks })
+            let mut cobj = json!({ "column_id": col.column.id, "name": col.column.name, "done_column": is_done, "tasks": tasks });
+            if workflow_on && !is_done {
+                if let Some(limit) = col.column.wip_limit {
+                    cobj["wip_limit"] = json!(limit);
+                    cobj["limit_exceeded"] = json!(top_level_count > limit as usize);
+                }
+            }
+            cobj
         })
         .collect();
-    Ok(json!({ "board_id": board, "workspace_id": ws, "name": full.name, "url": c.url(format!("/w/{ws}/board/{board}")), "columns": columns, "truncated": truncated }))
+    let mut res = json!({ "board_id": board, "workspace_id": ws, "name": full.name, "url": c.url(format!("/w/{ws}/board/{board}")), "columns": columns, "truncated": truncated });
+    if workflow_on {
+        res["stale_days"] = json!(full.stale_days);
+    }
+    Ok(res)
 }
 
 async fn describe_task(c: &Call<'_>, task: Uuid) -> ApiResult<Value> {

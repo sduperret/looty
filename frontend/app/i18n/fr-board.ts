@@ -99,6 +99,7 @@ export default {
   },
   workflow: {
     intro: 'Ces réglages signalent les goulots d’étranglement sans jamais bloquer ni déplacer une tâche.',
+    docs: 'Documentation',
     limitsTitle: 'Limites par colonne',
     limitsHint: 'Nombre maximal indicatif de tâches (hors sous-tâches et filtres actifs). Laissez vide pour désactiver.',
     doneExcluded: 'Colonne « Terminé » (exclue)',

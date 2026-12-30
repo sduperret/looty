@@ -99,6 +99,7 @@ export default {
   },
   workflow: {
     intro: 'These settings highlight bottlenecks without ever blocking or moving a task.',
+    docs: 'Documentation',
     limitsTitle: 'Column limits',
     limitsHint: 'Advisory maximum number of tasks (ignores sub-tasks and active filters). Leave blank to disable.',
     doneExcluded: '“Done” column (excluded)',

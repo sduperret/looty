@@ -6,13 +6,14 @@ import { boardKey } from '~/composables/useRealtime'
 import { confirmDialog } from '~/composables/useConfirm'
 import { useLeaveGuard } from '~/composables/useLeaveGuard'
 import { toast } from '~/composables/useToast'
-import { useI18n } from '~/composables/useI18n'
+import { currentLocale, useI18n } from '~/composables/useI18n'
 import { doneColumnId } from '~/utils/workflow'
 
 /** Réglages de l'extension « Flux de travail » : limites de colonnes et seuil de tâches dormantes. */
 const props = defineProps<{ board: Board; firstStep?: boolean }>()
 const { t } = useI18n()
 const qc = useQueryClient()
+const docs = computed(() => `https://looty.untypequicode.fr${currentLocale() === 'fr' ? '/fr' : ''}/docs/use/features/workflow/`)
 
 const doneId = computed(() => doneColumnId(props.board))
 const staleDraft = ref<string | number>(props.board.stale_days != null ? String(props.board.stale_days) : '')
@@ -125,7 +126,7 @@ async function save() {
 <template>
   <form class="wf" @submit.prevent="save">
     <p v-if="firstStep" class="first-step">{{ t('extensions.firstStep.workflow') }}</p>
-    <p class="wf-intro">{{ t('workflow.intro') }}</p>
+    <p class="wf-intro">{{ t('workflow.intro') }} <a :href="docs" target="_blank" rel="noopener">{{ t('workflow.docs') }}</a></p>
 
     <section class="wf-section">
       <div class="wf-head">
