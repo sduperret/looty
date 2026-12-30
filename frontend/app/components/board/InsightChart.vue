@@ -28,7 +28,7 @@ const people = computed<InsightRow[]>(() => {
 const rows = computed<InsightRow[]>(() => {
   if (props.kind === 'people') return people.value
   if (props.kind === 'columns') {
-    return byColumn(props.board, props.tasks, !!props.filtered).map((c) => ({ key: c.id, label: c.name, value: c.count, limit: c.limit, hint: c.limit ? t('boardInsights.limit', { count: c.count, limit: c.limit }) : undefined }))
+    return byColumn(props.board, props.tasks, !!props.filtered).map((c) => ({ key: c.id, label: c.name, value: c.count, noBar: c.done, limit: c.limit, hint: c.limit ? t('boardInsights.limit', { count: c.count, limit: c.limit }) : undefined }))
   }
   if (props.kind !== 'due') return []
   const due = byDue(props.tasks)

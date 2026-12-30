@@ -2,9 +2,9 @@
 import type { RouteLocationRaw } from 'vue-router'
 
 /** Barres horizontales d'une seule série, avec leur valeur : elles se lisent aussi comme une liste. */
-export interface InsightRow { key: string; label: string; value: number; avatar?: { name?: string | null; src?: string | null }; to?: RouteLocationRaw; late?: boolean; limit?: number | null; hint?: string }
+export interface InsightRow { key: string; label: string; value: number; avatar?: { name?: string | null; src?: string | null }; to?: RouteLocationRaw; late?: boolean; limit?: number | null; hint?: string; /** Valeur seule, hors échelle. */ noBar?: boolean }
 const props = defineProps<{ rows: InsightRow[] }>()
-const max = computed(() => Math.max(1, ...props.rows.map((r) => Math.max(r.value, r.limit ?? 0))))
+const max = computed(() => Math.max(1, ...props.rows.filter((r) => !r.noBar).map((r) => Math.max(r.value, r.limit ?? 0))))
 const pct = (n: number) => `${(n / max.value) * 100}%`
 const NuxtLink = resolveComponent('NuxtLink')
 </script>
@@ -18,7 +18,7 @@ const NuxtLink = resolveComponent('NuxtLink')
           <span class="truncate">{{ r.label }}</span>
         </span>
         <span class="ib-track" aria-hidden="true">
-          <span v-if="r.value" class="ib-fill" :class="{ late: r.late }" :style="{ width: pct(r.value) }" />
+          <span v-if="r.value && !r.noBar" class="ib-fill" :class="{ late: r.late }" :style="{ width: pct(r.value) }" />
           <span v-if="r.limit" class="ib-limit" :style="{ left: pct(r.limit) }" />
         </span>
         <span class="ib-val" :class="{ over: r.limit && r.value > r.limit }">{{ r.value }}<template v-if="r.limit"> / {{ r.limit }}</template></span>
@@ -38,6 +38,6 @@ a.ib-row:focus-visible { outline: 2px solid var(--border-focus); outline-offset:
 .ib-fill.late { background: var(--red); }
 .ib-limit { position: absolute; top: -4px; bottom: -4px; border-left: 1.5px dashed var(--text-2); }
 .ib-val { text-align: right; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--text-2); }
-.ib-val.over { color: color-mix(in srgb, var(--orange) 75%, var(--text)); font-weight: 600; }
+.ib-val.over { color: color-mix(in srgb, var(--orange) 55%, var(--text)); font-weight: 600; }
 @container ib (max-width: 420px) { .ib-row { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(36px, auto); gap: 8px; } }
 </style>

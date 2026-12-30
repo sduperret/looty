@@ -50,6 +50,13 @@ test('byColumn: the limit only shows next to the count it applies to', () => {
   assert.deepEqual(byColumn(mkBoard(withSub), withSub, false).map((c) => [c.count, c.limit])[0], [3, null])
 })
 
+test('byColumn: finds the done column, set or not', () => {
+  const tasks = [mk(), mk({ column_id: 'done', is_completed: true })]
+  const done = (patch: Partial<Board> = {}) => byColumn(mkBoard(tasks, patch), tasks, false).map((c) => c.done)
+  assert.deepEqual(done(), [false, true])
+  assert.deepEqual(done({ automations: {} as Board['automations'] }), [false, true])
+})
+
 test('byPerson: open work left to each person, nobody last', () => {
   const rows = byPerson([
     mk({ assignees: ['ana', 'ben'], is_per_person: true, validations: ['ana'] }),

@@ -128,7 +128,7 @@ function dueTone(tk: Task) {
 .lv-name { font-family: var(--font-display); font-size: 14px; font-weight: 600; }
 .lv-count { color: var(--text-3); font-size: 12px; }
 .lv-wip.exceeded {
-  color: color-mix(in srgb, var(--orange) 75%, var(--text));
+  color: color-mix(in srgb, var(--orange) 55%, var(--text));
   background: color-mix(in srgb, var(--orange) 16%, transparent);
   padding: 1px 6px;
   border-radius: var(--r-full);

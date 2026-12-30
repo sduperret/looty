@@ -42,7 +42,7 @@ a.if-item:hover { background: var(--bg-card-hover); }
 a.if-item:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 .if-label, .if-sub { font-size: var(--fs-sm); color: var(--text-2); }
 .if-value { font-size: 24px; font-weight: 600; line-height: 1.2; }
-.if-value.late { color: var(--red); }
+.if-value.late { color: color-mix(in srgb, var(--red) 80%, var(--text)); }
 .if-meter { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--green) 20%, transparent); overflow: hidden; }
 .if-meter span { display: block; height: 100%; background: var(--green); }
 </style>

@@ -2,7 +2,7 @@ import type { Board, Task } from '../types/index.ts'
 import { localDay } from './boardFilters.ts'
 import { openBlockers, type ById } from './taskLinks.ts'
 import { validatedBy } from './taskState.ts'
-import { MS_PER_DAY, columnAgeDays, columnLimitInfo, isWorkflowActive, taskStaleDays } from './workflow.ts'
+import { MS_PER_DAY, columnAgeDays, columnLimitInfo, doneColumnId, isWorkflowActive, taskStaleDays } from './workflow.ts'
 
 /**
  * Calculs de la « Synthèse » d'un tableau (GLOSSARY). `tasks` : les tâches retenues par les filtres ;
@@ -29,14 +29,20 @@ export function figures(board: Board, tasks: Task[], byId: ById, now = new Date(
   }
 }
 
-export interface ColumnCount { id: string; name: string; count: number; limit: number | null }
+export interface ColumnCount { id: string; name: string; count: number; limit: number | null; done: boolean }
 
-/** La limite porte sur toute la colonne : elle n'est donnée que si `tasks` compte les mêmes tâches qu'elle. */
+/**
+ * La limite porte sur toute la colonne : elle n'est donnée que si `tasks` compte les mêmes tâches qu'elle.
+ * `done` : colonne des tâches terminées ; elle ne fait que grossir et écraserait l'échelle des autres.
+ */
 export function byColumn(board: Board, tasks: Task[], filtered: boolean): ColumnCount[] {
+  const doneId = doneColumnId(board)
   return board.columns.map((c) => {
-    const count = tasks.filter((t) => t.column_id === c.id).length
+    const inside = tasks.filter((t) => t.column_id === c.id)
+    const count = inside.length
+    const done = doneId ? c.id === doneId : count > 0 && inside.every((t) => t.is_completed)
     const info = filtered ? null : columnLimitInfo(board, c)
-    return { id: c.id, name: c.name, count, limit: info && info.count === count ? info.limit : null }
+    return { id: c.id, name: c.name, count, limit: info && info.count === count ? info.limit : null, done }
   })
 }
 

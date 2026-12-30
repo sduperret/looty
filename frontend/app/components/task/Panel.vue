@@ -611,7 +611,7 @@ a.crumb:hover { color: var(--text); }
 .v-state { font-size: var(--fs-xs); color: var(--text-2); }
 .v-state.ok { color: var(--green); }
 .prop-meta { margin: 0 16px 4px; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2); }
-.prop-meta.stale { color: color-mix(in srgb, var(--orange) 75%, var(--text)); font-weight: 500; }
+.prop-meta.stale { color: color-mix(in srgb, var(--orange) 55%, var(--text)); font-weight: 500; }
 @media (max-width: 1023px) {
   .panel-grid { grid-template-columns: 1fr; }
   .panel-props { order: -1; border-left: none; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: 1fr; padding: 4px 0; }
