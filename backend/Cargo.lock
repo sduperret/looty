@@ -408,6 +408,7 @@ dependencies = [
  "lettre",
  "libc",
  "lol_html",
+ "looty-tunnel-relay",
  "lopdf",
  "mail-auth",
  "mail-parser 0.11.9",
@@ -2850,6 +2851,18 @@ dependencies = [
  "precomputed-hash",
  "selectors",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "looty-tunnel-relay"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "dashmap",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
