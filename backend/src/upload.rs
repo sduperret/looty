@@ -15,6 +15,8 @@ use crate::access::AuthUser;
 use crate::error::{ApiError, ApiResult};
 
 pub const UPLOAD_DIR: &str = "uploads";
+/// Taille maximale d'un fichier envoyé.
+pub const MAX_FILE: usize = 50 * 1024 * 1024;
 
 /// Types affichables en ligne dans le navigateur. Tout le reste est servi en téléchargement.
 const INLINE_MIME_PREFIXES: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",
@@ -63,27 +65,35 @@ pub async fn save_field(field: Field<'_>) -> ApiResult<SavedFile> {
 }
 
 pub async fn save_bytes(name: &str, data: &[u8]) -> ApiResult<SavedFile> {
-    let original = sanitize_display_name(name);
-    let ext = safe_extension(&original);
     if data.is_empty() {
         return Err(ApiError::bad_request("empty_file"));
     }
+    let (mut f, mut saved) = create(name).await?;
+    f.write_all(data).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+    saved.size = data.len();
+    Ok(saved)
+}
+
+/// Fichier vide, au nom aléatoire, à remplir par l'appelant (qui met à jour `size`).
+pub(crate) async fn create(name: &str) -> ApiResult<(tokio::fs::File, SavedFile)> {
+    let original = sanitize_display_name(name);
+    let ext = safe_extension(&original);
     // Démo : le nom commence par l'identifiant de la copie, pour que le ménage retrouve ses fichiers.
     let name = match crate::demo_mode::DEMO_COPY.try_with(|c| *c) {
         Ok(copy) => format!("{copy}_{}.{ext}", Uuid::new_v4()),
         Err(_) => format!("{}.{}", Uuid::new_v4(), ext),
     };
     let path = PathBuf::from(UPLOAD_DIR).join(&name);
-    let mut f = tokio::fs::File::create(&path).await.map_err(|e| ApiError::Internal(e.to_string()))?;
-    f.write_all(data).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+    let f = tokio::fs::File::create(&path).await.map_err(|e| ApiError::Internal(e.to_string()))?;
     let mime = mime_guess::from_ext(&ext).first_or_octet_stream().essence_str().to_string();
-    Ok(SavedFile {
+    let saved = SavedFile {
         path: format!("{UPLOAD_DIR}/{name}"),
         url: format!("/uploads/{name}"),
         original_name: original,
         mime,
-        size: data.len(),
-    })
+        size: 0,
+    };
+    Ok((f, saved))
 }
 
 /// Supprime un fichier uploadé (ignore les chemins hors du dossier d'upload).
@@ -117,6 +127,21 @@ impl SavedFile {
     }
 }
 
+/// À quoi rattacher un fichier déposé ici, si la personne en a le droit.
+pub(crate) async fn binding_of(pool: &PgPool, user: &AuthUser, ctx: &UploadCtx) -> ApiResult<crate::file_access::Binding> {
+    let mut binding = crate::file_access::Binding::default();
+    if ctx.personal.is_some() {
+        // Rien à lier : le fichier reste à son auteur.
+    } else if let Some(page) = ctx.page {
+        let (ws, _, _) = crate::access::require_page_level(pool, user, page, crate::access::level::COMMENT).await?;
+        binding = crate::file_access::Binding { workspace_id: Some(ws), page_id: Some(page), task_id: None };
+    } else if let Some(ws) = ctx.workspace {
+        crate::access::require_member_or_guest(pool, user, ws).await?;
+        binding.workspace_id = Some(ws);
+    }
+    Ok(binding)
+}
+
 /// Upload générique (images de l'éditeur, avatars, favicon...). Le fichier est rattaché à la page
 /// (`?page=`) ou à l'espace (`?workspace=`) d'où il part, sinon à la personne qui l'envoie ; voir `file_access`.
 pub async fn upload_file(
@@ -125,16 +150,7 @@ pub async fn upload_file(
     Query(ctx): Query<UploadCtx>,
     mut multipart: Multipart,
 ) -> ApiResult<Json<UploadResponse>> {
-    let mut binding = crate::file_access::Binding::default();
-    if ctx.personal.is_some() {
-        // Rien à lier : le fichier reste à son auteur.
-    } else if let Some(page) = ctx.page {
-        let (ws, _, _) = crate::access::require_page_level(&pool, &user, page, crate::access::level::COMMENT).await?;
-        binding = crate::file_access::Binding { workspace_id: Some(ws), page_id: Some(page), task_id: None };
-    } else if let Some(ws) = ctx.workspace {
-        crate::access::require_member_or_guest(&pool, &user, ws).await?;
-        binding.workspace_id = Some(ws);
-    }
+    let binding = binding_of(&pool, &user, &ctx).await?;
     while let Some(field) = multipart.next_field().await.map_err(|e| ApiError::BadRequest(e.to_string()))? {
         if field.file_name().is_none() {
             continue;

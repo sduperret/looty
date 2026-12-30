@@ -4,7 +4,7 @@ import { PluginKey } from '@tiptap/pm/state'
 import type { Component } from 'vue'
 import {
   Pilcrow, Heading1, Heading2, Heading3, List, ListOrdered, ListChecks, Quote, Code2, Sigma, Table, Image, Minus,
-  Info, AlertTriangle, CheckCircle2, Lightbulb, ChevronRightSquare, Paperclip, CalendarDays, FileText, Superscript, Workflow, Share2, PenTool, FileType2, Clapperboard, Kanban,
+  Info, AlertTriangle, CheckCircle2, Lightbulb, ChevronRightSquare, Paperclip, CalendarDays, FileText, Superscript, Workflow, Share2, PenTool, FileType2, Clapperboard, Kanban, Cloud,
 } from 'lucide-vue-next'
 import { suggestionRenderer } from './suggestion'
 import { GRAPH_SAMPLE } from './graphSource'
@@ -35,6 +35,8 @@ export interface SlashContext {
   pickDoc?: (editor: Editor) => void
   /** Demande une URL à intégrer (YouTube, Figma...). */
   askEmbed?: (editor: Editor) => void
+  /** Choix d'un fichier dans un stockage externe. */
+  pickStorage?: () => void
 }
 
 export function slashItems(ctx: SlashContext = {}): SlashItem[] {
@@ -75,6 +77,8 @@ export function slashItems(ctx: SlashContext = {}): SlashItem[] {
         e.chain().focus().insertContent([{ type: 'text', text: `📎 ${u.name}`, marks: [{ type: 'link', attrs: { href: u.url } }] }, { type: 'text', text: ' ' }]).run()
       })
     } },
+
+    ...(ctx.pickStorage ? [{ id: 'storage', group: media, label: t('editor.slash.storage'), hint: t('editor.slash.storageHint'), icon: Cloud, keywords: 'nextcloud opencloud owncloud seafile webdav google drive gdrive cloud stockage storage fichier file lien link', run: (e: Editor, r: Range) => { chain(e, r).run(); ctx.pickStorage!() } }] : []),
 
     { id: 'pdf', group: emb, label: t('editor.slash.pdf'), hint: t('editor.slash.pdfHint'), icon: FileType2, keywords: 'pdf document viewer lecteur', run: (e, r) => {
       chain(e, r).run()

@@ -53,7 +53,36 @@ Project Jupyter servers are contacted by the Looty server only. By default serve
 
 ## CalDAV and AI providers
 
-External CalDAV servers on a private network need `CALDAV_ALLOW_PRIVATE=true`; AI providers on a private network (for example Ollama) need `AI_ALLOW_PRIVATE=true`.
+External CalDAV servers on a private network need `CALDAV_ALLOW_PRIVATE=true`; [external storage](/docs/use/features/external-storage/) needs `STORAGE_ALLOW_PRIVATE=true`; AI providers on a private network (for example Ollama) need `AI_ALLOW_PRIVATE=true`.
+
+## Google Drive
+
+Lets people attach files from their Google Drive to pages and tasks. Google Drive stays hidden until you set a client, free of charge, in the Google Cloud console. *Administration > Instance > Google Drive* shows what is missing, and the exact redirect address to copy.
+
+You need a public `https://` address with a domain name: Google refuses IP addresses and plain http, except for `localhost`.
+
+1. **Project.** In the [Google Cloud console](https://console.cloud.google.com/), create a project, or open the one you use for [Google sign-in](/docs/host/sign-in/google/).
+2. **APIs.** Enable the [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) and the [Google Picker API](https://console.cloud.google.com/apis/library/picker.googleapis.com) in this project.
+3. **Consent screen.** Open the [Google Auth platform](https://console.cloud.google.com/auth/overview). If it is not set up yet, select **Get started**, then give a name (people see it), your email and the audience: *Internal* if everyone belongs to your Google Workspace, *External* otherwise.
+4. **Permission.** In *Data access*, add the scope `https://www.googleapis.com/auth/drive.file`. Looty asks for no other: it only reaches the files people choose, so Google does not require its security assessment.
+5. **People.** With an *External* audience, the app starts in *Testing*: in *Audience*, add each person as a test user, or publish the app to open it to everyone. The 7-day limit on access in testing does not matter here, because Looty keeps no Google access.
+6. **Client.** In *Clients*, create a client of type **Web application**. Under *Authorized redirect URIs*, paste the address shown by Looty: `https://looty.example.org/google-drive`, with your own domain. Leave the JavaScript origins empty.
+7. **Secret.** Copy the client ID and the client secret as soon as the client is created: **Google shows the secret only once**. If you lost it, or if you reuse the client of Google sign-in without having kept its secret, open the client and add a new secret.
+8. **Looty.** Add both values to `.env`, then run `docker compose up -d`:
+
+```sh
+GOOGLE_DRIVE_CLIENT_ID=<id>.apps.googleusercontent.com
+GOOGLE_DRIVE_CLIENT_SECRET=<secret>
+```
+
+9. **Check.** *Administration > Instance > Google Drive* asks Google whether it accepts the client. It cannot check the redirect address or the APIs: attach a file from Google Drive to a page to be sure.
+
+| What you see | What to do |
+|---|---|
+| Looty: Google refuses the client | The ID or the secret is wrong, or the client was deleted. Copy them again, without spaces. |
+| Google: `redirect_uri_mismatch` | The redirect address of the client is not exactly the one shown by Looty. A change can take a few minutes to apply. |
+| Google: `access_denied` | The app is in testing and this person is not a test user, or it is internal and they are outside your Google Workspace. |
+| The files were chosen, but Looty says that the storage denies access | The Google Drive API is not enabled in the project of the client. |
 
 ## File storage
 
