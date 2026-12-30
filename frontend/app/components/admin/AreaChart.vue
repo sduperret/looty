@@ -28,7 +28,7 @@ const xLabels = computed(() => {
   const n = props.points.length
   if (!n) return []
   const every = Math.max(1, Math.ceil(n / 6))
-  return props.points.map((p, i) => ({ i, text: fmtDay(p.day) })).filter((l) => l.i % every === 0 || l.i === n - 1)
+  return props.points.map((p, i) => ({ i, text: fmtDay(p.day) })).filter((l) => (l.i % every === 0 && n - 1 - l.i >= every) || l.i === n - 1)
 })
 function onMove(e: PointerEvent) {
   const r = root.value?.getBoundingClientRect()

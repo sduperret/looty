@@ -161,6 +161,8 @@ export interface Task {
   from_mail?: boolean
   /** Dernière entrée dans la colonne actuelle (extension « Flux de travail »). */
   entered_column_at?: string
+  /** Fin de la tâche ; absente pour une tâche terminée avant que Looty ne garde cette date. */
+  completed_at?: string | null
   created_at?: string
   updated_at?: string
 }

@@ -4,12 +4,12 @@ import type { Board, Task } from '~/types'
 import type { InsightRow } from './InsightBars.vue'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { useI18n } from '~/composables/useI18n'
-import { byColumn, byDue, byPerson, type InsightChart } from '~/utils/boardInsights'
+import { byColumn, byDue, byPerson, openByDay, type InsightChart } from '~/utils/boardInsights'
 
 /** Un graphique de la synthèse d'un tableau, sans son cadre. `link` : la liste filtrée qu'ouvre une barre. */
 const props = defineProps<{ kind: InsightChart; board: Board; tasks: Task[]; filtered?: boolean; link: (query: Record<string, string>) => RouteLocationRaw }>()
 const { member } = useWorkspace()
-const { t } = useI18n()
+const { t, dateLocale } = useI18n()
 
 const MAX_PEOPLE = 8
 const people = computed<InsightRow[]>(() => {
@@ -30,6 +30,7 @@ const rows = computed<InsightRow[]>(() => {
   if (props.kind === 'columns') {
     return byColumn(props.board, props.tasks, !!props.filtered).map((c) => ({ key: c.id, label: c.name, value: c.count, limit: c.limit, hint: c.limit ? t('boardInsights.limit', { count: c.count, limit: c.limit }) : undefined }))
   }
+  if (props.kind !== 'due') return []
   const due = byDue(props.tasks)
   if (!due.some((d) => d.count)) return []
   return due.map((d) => ({
@@ -40,13 +41,17 @@ const rows = computed<InsightRow[]>(() => {
     to: d.key === 'overdue' || d.key === 'none' ? props.link({ due: d.key, done: '0' }) : undefined,
   }))
 })
+const remaining = computed(() => (props.kind === 'remaining' ? openByDay(props.tasks) : []))
 </script>
 
 <template>
-  <BoardInsightBars v-if="rows.length" :rows="rows" />
-  <p v-else class="ic-empty">{{ t('boardInsights.noOpen') }}</p>
+  <BoardInsightWeeks v-if="kind === 'weekly'" :tasks="tasks" />
+  <div v-else-if="kind === 'remaining' && remaining.length > 1" class="ic-plot"><AdminAreaChart :points="remaining" :label="t('boardInsights.open')" :locale="dateLocale" /></div>
+  <BoardInsightBars v-else-if="rows.length" :rows="rows" />
+  <p v-else class="ic-empty">{{ t(kind === 'remaining' ? 'boardInsights.noHistory' : 'boardInsights.noOpen') }}</p>
 </template>
 
 <style scoped>
+.ic-plot { padding: 12px 16px; border-top: 1px solid var(--border); }
 .ic-empty { margin: 0; padding: 14px 16px; border-top: 1px solid var(--border); font-size: var(--fs-md); color: var(--text-2); }
 </style>

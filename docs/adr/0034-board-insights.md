@@ -15,6 +15,13 @@ Decision: **a fifth view of the board, computed in the browser from the tasks th
 - **By person, only open work.** A ranking of completed tasks would turn the view into a way to watch people.
 - It is not called *Statistiques* / *Analytics*: that page measures how members use the space, and is for administrators.
 
+## Over time
+
+- **`tasks_all.completed_at`, kept by a trigger**, because about ten places write `is_completed`. Reopening clears it. A task has one completion date, not a history: reopening one rewrites the past weeks.
+- **A date is never invented.** For tasks completed before the update, it comes from the activity log, which keeps 30 days. The others have none; they are left out of the charts, and the view says how many. `updated_at` changes with every edit and would be wrong.
+- The charts describe the tasks that are on the board today: a deleted or moved task leaves them.
+- "Completed this week" on the home page uses this date too. It used to count any completed task edited during the week.
+
 ## Left out
 
 Metrics in Prometheus (no notion of members, roles or filters), the average time spent in each column (only the last arrival is kept), and Android.

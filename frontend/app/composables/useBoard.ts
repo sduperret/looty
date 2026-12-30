@@ -216,7 +216,10 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
             const wasWontDo = !!t.wont_do?.includes(selfId)
             t.validations = t.validations.includes(selfId) && !wasWontDo ? t.validations.filter((v) => v !== selfId) : [...new Set([...t.validations, selfId])]
             t.wont_do = (t.wont_do ?? []).filter((v) => v !== selfId)
-          } else t.is_completed = !t.is_completed
+          } else {
+            t.is_completed = !t.is_completed
+            t.completed_at = t.is_completed ? new Date().toISOString() : null
+          }
         }
       }),
       () => api<Task>(`/api/boards/tasks/${id}/toggle_validation`, { method: 'PUT' }),

@@ -128,10 +128,13 @@ export default {
   },
   boardInsights: {
     title: 'Insights', done: 'Completed', ofTotal: '{done} of {total}', open: 'Open', overdue: 'Overdue', blocked: 'Blocked', stale: 'Stale',
-    charts: { columns: 'Tasks by column', people: 'Open tasks by person', due: 'Upcoming due dates', oldest: 'Longest in their column' },
+    charts: { columns: 'Tasks by column', people: 'Open tasks by person', due: 'Upcoming due dates', weekly: 'Created and completed by week', remaining: 'Tasks still open', oldest: 'Longest in their column' },
     dueBuckets: { overdue: 'Overdue', thisWeek: 'This week', nextWeek: 'Next week', inTwoWeeks: 'In two weeks', later: 'Later', none: 'No due date' },
     unassigned: 'Unassigned', formerMember: 'Former member', others: { one: '1 other person', other: '{count} other people' },
     limit: '{count} tasks for a limit of {limit}', noOpen: 'No open tasks.', noOldest: 'No task has been waiting for more than a day.',
+    history: 'Last {weeks} weeks', created: 'Created', weekOf: 'Week of {date}', week: 'Week', noHistory: 'Not enough history yet: come back tomorrow.',
+    median: { one: 'One task completed in this period, in {days} d.', other: 'Median time from creation to completion: {days} d ({count} completed tasks).' },
+    undated: { one: 'One completed task without a known completion date is not counted here.', other: '{count} completed tasks without a known completion date are not counted here.' },
     empty: 'Nothing to sum up yet', emptyHint: 'Insights fill up with the tasks of the board.', emptyFiltered: 'No task matches the filters.',
   },
   boardHooks: {

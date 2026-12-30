@@ -2,7 +2,7 @@ import type { Board, Task } from '../types/index.ts'
 import { localDay } from './boardFilters.ts'
 import { openBlockers, type ById } from './taskLinks.ts'
 import { validatedBy } from './taskState.ts'
-import { columnAgeDays, columnLimitInfo, isWorkflowActive, taskStaleDays } from './workflow.ts'
+import { MS_PER_DAY, columnAgeDays, columnLimitInfo, isWorkflowActive, taskStaleDays } from './workflow.ts'
 
 /**
  * Calculs de la « Synthèse » d'un tableau (GLOSSARY). `tasks` : les tâches retenues par les filtres ;
@@ -80,4 +80,54 @@ export function longestInColumn(board: Board, tasks: Task[], now = new Date(), m
     .slice(0, max)
 }
 
-export type InsightChart = 'columns' | 'people' | 'due'
+export const HISTORY_WEEKS = 8
+
+/** Terminée sans date connue : elle ne peut être placée ni avant ni après un jour donné. */
+export const undated = (t: Task) => t.is_completed && !t.completed_at
+
+export interface WeekCount { start: Date; created: number; done: number }
+
+/** Tâches créées et terminées chaque semaine, la semaine en cours comprise. */
+export function byWeek(tasks: Task[], now = new Date(), weeks = HISTORY_WEEKS): WeekCount[] {
+  const out = Array.from({ length: weeks }, (_, i) => ({ start: weekStart(now, i - weeks + 1), created: 0, done: 0 }))
+  const add = (iso: string | null | undefined, key: 'created' | 'done') => {
+    if (!iso) return
+    const start = weekStart(new Date(iso)).getTime()
+    const week = out.find((w) => w.start.getTime() === start)
+    if (week) week[key]++
+  }
+  for (const t of tasks) {
+    add(t.created_at, 'created')
+    if (t.is_completed) add(t.completed_at, 'done')
+  }
+  return out
+}
+
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+/** Tâches encore ouvertes à la fin de chaque jour, à partir de la première tâche ou du début de la période. */
+export function openByDay(tasks: Task[], now = new Date(), weeks = HISTORY_WEEKS): { day: string; value: number }[] {
+  const spans = tasks.filter((t) => t.created_at && !undated(t)).map((t) => ({ from: +new Date(t.created_at!), to: t.is_completed ? +new Date(t.completed_at!) : Infinity }))
+  if (!spans.length) return []
+  const first = Math.max(weekStart(now, 1 - weeks).getTime(), localDay(new Date(Math.min(...spans.map((s) => s.from)))))
+  const out: { day: string; value: number }[] = []
+  for (let d = new Date(first); d <= now; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    const end = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime()
+    out.push({ day: isoDay(d), value: spans.filter((s) => s.from < end && s.to >= end).length })
+  }
+  return out
+}
+
+/** Durée médiane, en jours, entre création et fin, pour les tâches terminées pendant la période. */
+export function medianDays(tasks: Task[], now = new Date(), weeks = HISTORY_WEEKS): { days: number; count: number } | null {
+  const since = weekStart(now, 1 - weeks).getTime()
+  const all = tasks
+    .filter((t) => t.is_completed && t.completed_at && t.created_at && +new Date(t.completed_at) >= since)
+    .map((t) => Math.max(0, +new Date(t.completed_at!) - +new Date(t.created_at!)) / MS_PER_DAY)
+    .sort((a, b) => a - b)
+  if (!all.length) return null
+  const mid = all.length >> 1
+  return { days: all.length % 2 ? all[mid]! : (all[mid - 1]! + all[mid]!) / 2, count: all.length }
+}
+
+export type InsightChart = 'columns' | 'people' | 'due' | 'weekly' | 'remaining'

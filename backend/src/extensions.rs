@@ -340,6 +340,19 @@ mod workflow_db_tests {
     }
 
     #[sqlx::test]
+    async fn completed_at_follows_completion_and_reaches_the_client(pool: PgPool) {
+        let w = W::new(pool).await;
+        let task: Uuid = sqlx::query_scalar("INSERT INTO tasks_all (column_id, title, position) VALUES ($1, 'T', 1.0) RETURNING id").bind(w.cols[0]).fetch_one(&w.pool).await.unwrap();
+        let toggle = format!("/api/boards/tasks/{task}/toggle_validation");
+        let (s, v) = w.call("PUT", &toggle, json!({})).await;
+        assert_eq!(s, 200, "{v}");
+        assert!(v["completed_at"].is_string(), "{v}");
+        let (s, v) = w.call("PUT", &toggle, json!({})).await;
+        assert_eq!(s, 200, "{v}");
+        assert!(v["completed_at"].is_null(), "{v}");
+    }
+
+    #[sqlx::test]
     async fn trigger_resets_entered_column_at_only_on_column_change(pool: PgPool) {
         let w = W::new(pool).await;
         let past = Utc::now() - chrono::Duration::days(10);

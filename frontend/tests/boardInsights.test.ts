@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { byColumn, byDue, byPerson, figures, longestInColumn, weekStart } from '../app/utils/boardInsights.ts'
+import { byColumn, byDue, byPerson, byWeek, figures, longestInColumn, medianDays, openByDay, weekStart } from '../app/utils/boardInsights.ts'
 import { indexTasks } from '../app/utils/taskLinks.ts'
 import type { Board, Task } from '../app/types/index.ts'
 
@@ -72,4 +72,41 @@ test('longestInColumn: open tasks, oldest first, only with the extension', () =>
   const tasks = [mk({ entered_column_at: at(-3) }), mk({ entered_column_at: at(-30) }), mk({ entered_column_at: at(0) }), mk({ column_id: 'done', is_completed: true, entered_column_at: at(-90) })]
   assert.deepEqual(longestInColumn(mkBoard(tasks), tasks, NOW).map((o) => o.days), [30, 3])
   assert.deepEqual(longestInColumn(mkBoard(tasks, { extensions: [] }), tasks, NOW), [])
+})
+
+test('byWeek: created and completed, this week last, a missing date counts nowhere', () => {
+  const tasks = [
+    mk({ created_at: at(0) }),
+    mk({ created_at: at(-7), is_completed: true, completed_at: at(-1) }),
+    mk({ created_at: at(-7), is_completed: true, completed_at: null }),
+    mk({ created_at: at(-400), is_completed: true, completed_at: at(-300) }),
+  ]
+  const weeks = byWeek(tasks, NOW, 3)
+  assert.deepEqual(weeks.map((w) => [w.created, w.done]), [[0, 0], [2, 0], [1, 1]])
+  assert.equal(weeks[2]!.start.getDate(), 28)
+})
+
+test('openByDay: from the first task, without completed tasks of unknown date', () => {
+  const tasks = [
+    mk({ created_at: at(-3) }),
+    mk({ created_at: at(-2), is_completed: true, completed_at: at(-1) }),
+    mk({ created_at: at(-3), is_completed: true, completed_at: null }),
+  ]
+  assert.deepEqual(openByDay(tasks, NOW).map((d) => d.value), [1, 2, 1, 1])
+  assert.equal(openByDay(tasks, NOW).at(-1)!.day, '2026-12-30')
+  assert.deepEqual(openByDay([], NOW), [])
+})
+
+test('openByDay: the last day matches the open tasks', () => {
+  const tasks = [mk({ created_at: at(-200) }), mk({ created_at: at(0) }), mk({ created_at: at(-5), is_completed: true, completed_at: at(0) })]
+  const days = openByDay(tasks, NOW)
+  assert.equal(days.at(-1)!.value, 2)
+  assert.equal(days.length, 7 * 7 + 3)
+})
+
+test('medianDays: tasks completed in the period only', () => {
+  const done = (from: number, to: number) => mk({ created_at: at(from), is_completed: true, completed_at: at(to) })
+  assert.deepEqual(medianDays([done(-3, -1), done(-10, -1), done(-4, 0), done(-300, -200)], NOW), { days: 4, count: 3 })
+  assert.deepEqual(medianDays([done(-3, -1), done(-5, -1)], NOW), { days: 3, count: 2 })
+  assert.equal(medianDays([mk({ created_at: at(-1) })], NOW), null)
 })

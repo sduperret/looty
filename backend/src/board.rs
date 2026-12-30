@@ -54,7 +54,7 @@ pub struct BoardColumn {
 }
 
 pub const TASK_COLUMNS: &str = "id, column_id, parent_id, title, description, position, previous_column_id, \
-    is_per_person, is_completed, require_all_validations, start_date, due_date, priority, created_at, updated_at, event_id, event_start, repeat, private_to, reminders, entered_column_at";
+    is_per_person, is_completed, require_all_validations, start_date, due_date, priority, created_at, updated_at, event_id, event_start, repeat, private_to, reminders, entered_column_at, completed_at";
 
 #[derive(Serialize, Deserialize, sqlx::FromRow, Clone)]
 pub struct Task {
@@ -91,6 +91,9 @@ pub struct Task {
     pub reminders: Option<serde_json::Value>,
     /// Dernière entrée dans la colonne actuelle (extension « Flux de travail »).
     pub entered_column_at: DateTime<Utc>,
+    /// Fin de la tâche, tenue par un déclencheur ; absente aussi quand elle est antérieure à l'historique connu.
+    #[sqlx(default)]
+    pub completed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Serialize, Deserialize, sqlx::FromRow, Clone)]

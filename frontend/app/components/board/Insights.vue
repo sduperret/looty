@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { CalendarClock, ChartColumn, Columns3, Hourglass, SearchX, UserRound } from 'lucide-vue-next'
+import { CalendarClock, ChartColumn, ChartLine, CheckCheck, Columns3, Hourglass, SearchX, UserRound } from 'lucide-vue-next'
 import type { Board, Task } from '~/types'
 import { useI18n } from '~/composables/useI18n'
-import { longestInColumn, type InsightChart } from '~/utils/boardInsights'
+import { HISTORY_WEEKS, longestInColumn, medianDays, undated, type InsightChart } from '~/utils/boardInsights'
 import { isWorkflowActive } from '~/utils/workflow'
 
 /**
@@ -11,7 +11,7 @@ import { isWorkflowActive } from '~/utils/workflow'
  */
 const props = defineProps<{ board: Board; tasks: Task[]; filtered: boolean }>()
 const emit = defineEmits<{ open: [t: Task] }>()
-const { t } = useI18n()
+const { t, dateLocale } = useI18n()
 const route = useRoute()
 
 const CHARTS: { kind: InsightChart; icon: typeof Columns3 }[] = [
@@ -19,8 +19,20 @@ const CHARTS: { kind: InsightChart; icon: typeof Columns3 }[] = [
   { kind: 'people', icon: UserRound },
   { kind: 'due', icon: CalendarClock },
 ]
+const HISTORY: typeof CHARTS = [
+  { kind: 'weekly', icon: CheckCheck },
+  { kind: 'remaining', icon: ChartLine },
+]
 const link = (query: Record<string, string>) => ({ query: { ...route.query, task: undefined, view: 'list', ...query } })
 const oldest = computed(() => longestInColumn(props.board, props.tasks))
+const notes = computed(() => {
+  const median = medianDays(props.tasks)
+  const missing = props.tasks.filter(undated).length
+  return [
+    ...(median ? [t('boardInsights.median', { days: median.days.toLocaleString(dateLocale.value, { maximumFractionDigits: 1 }), count: median.count })] : []),
+    ...(missing ? [t('boardInsights.undated', { count: missing })] : []),
+  ]
+})
 const columnName = (tk: Task) => props.board.columns.find((c) => c.id === tk.column_id)?.name
 </script>
 
@@ -46,6 +58,14 @@ const columnName = (tk: Task) => props.board.columns.find((c) => c.id === tk.col
           <p v-if="!oldest.length" class="bi-none">{{ t('boardInsights.noOldest') }}</p>
         </section>
       </div>
+      <h2 class="bi-title">{{ t('boardInsights.history', { weeks: HISTORY_WEEKS }) }}</h2>
+      <div class="bi-grid">
+        <section v-for="c in HISTORY" :key="c.kind" class="bi-card" :data-chart="c.kind">
+          <header class="bi-head"><component :is="c.icon" :size="16" /><h2>{{ t(`boardInsights.charts.${c.kind}`) }}</h2></header>
+          <BoardInsightChart :kind="c.kind" :board="board" :tasks="tasks" :link="link" />
+        </section>
+      </div>
+      <p v-for="n in notes" :key="n" class="bi-note">{{ n }}</p>
     </div>
   </div>
 </template>
@@ -57,6 +77,8 @@ const columnName = (tk: Task) => props.board.columns.find((c) => c.id === tk.col
 .bi-card { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-card); box-shadow: var(--shadow-card); }
 .bi-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; color: var(--text-2); }
 .bi-head h2 { margin: 0; font-family: var(--font-display); font-size: 16px; font-weight: 600; color: var(--text); }
+.bi-title { margin: 8px 0 0; font-family: var(--font-display); font-size: 16px; font-weight: 600; color: var(--text); }
+.bi-note { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
 .bi-task { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 16px; border-top: 1px solid var(--border); font-size: var(--fs-md); text-align: left; color: var(--text); }
 .bi-task:hover { background: var(--bg-hover); }
 .bi-task:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }

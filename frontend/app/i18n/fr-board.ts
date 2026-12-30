@@ -128,10 +128,13 @@ export default {
   },
   boardInsights: {
     title: 'Synthèse', done: 'Terminées', ofTotal: '{done} sur {total}', open: 'Ouvertes', overdue: 'En retard', blocked: 'Bloquées', stale: 'Dormantes',
-    charts: { columns: 'Tâches par colonne', people: 'Tâches ouvertes par personne', due: 'Échéances à venir', oldest: 'Les plus anciennes dans leur colonne' },
+    charts: { columns: 'Tâches par colonne', people: 'Tâches ouvertes par personne', due: 'Échéances à venir', weekly: 'Créées et terminées par semaine', remaining: 'Tâches encore ouvertes', oldest: 'Les plus anciennes dans leur colonne' },
     dueBuckets: { overdue: 'En retard', thisWeek: 'Cette semaine', nextWeek: 'Semaine prochaine', inTwoWeeks: 'Dans deux semaines', later: 'Plus tard', none: 'Sans échéance' },
     unassigned: 'Non assignées', formerMember: 'Ancien membre', others: { one: '1 autre personne', other: '{count} autres personnes' },
     limit: '{count} tâches pour une limite de {limit}', noOpen: 'Aucune tâche ouverte.', noOldest: 'Aucune tâche n’attend depuis plus d’un jour.',
+    history: 'Évolution sur {weeks} semaines', created: 'Créées', weekOf: 'Semaine du {date}', week: 'Semaine', noHistory: 'Pas encore assez de recul : revenez demain.',
+    median: { one: 'Une tâche terminée pendant cette période, en {days} j.', other: 'Durée médiane entre création et fin : {days} j ({count} tâches terminées).' },
+    undated: { one: 'Une tâche terminée sans date de fin connue n’est pas comptée ici.', other: '{count} tâches terminées sans date de fin connue ne sont pas comptées ici.' },
     empty: 'Rien à résumer', emptyHint: 'La synthèse se remplit avec les tâches du tableau.', emptyFiltered: 'Aucune tâche ne correspond aux filtres.',
   },
   boardHooks: {
