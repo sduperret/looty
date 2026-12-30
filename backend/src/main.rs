@@ -74,6 +74,7 @@ mod activity;
 mod graph;
 mod group_links;
 mod groups;
+mod hub;
 mod keywords;
 mod releases;
 mod notifications;
@@ -96,6 +97,7 @@ mod analytics;
 mod backup;
 mod calls;
 mod session_store;
+mod settings;
 mod state;
 mod updates;
 mod upload;
@@ -169,6 +171,8 @@ async fn main() {
     session_store.migrate().await.expect("Failed to migrate session store");
     session_store.start_cleanup();
 
+    // Avant les tâches de fond ci-dessous, qui émettent des événements.
+    state::on_event(webhooks::from_realtime);
     let state = state::AppState::new(pool.clone(), base_url());
     local_auth::announce_setup_code(&state).await;
     if demo {
@@ -215,6 +219,8 @@ fn base_url() -> String {
 /// Toutes les routes HTTP (API, fichiers, CalDAV) avec la session et les en-têtes de sécurité.
 /// La commande `seed-demo` l'appelle aussi, sans ouvrir de port, pour passer par l'API.
 fn app(state: state::AppState) -> Router {
+    // Déjà fait au démarrage du serveur ; `seed-demo` et les tests passent seulement ici.
+    state::on_event(webhooks::from_realtime);
     let domain_state = state.clone();
     let (slide_pool, slide_secure) = (state.pool.clone(), state.base_url.starts_with("https://"));
     let session_layer = SessionManagerLayer::new(session_store::PgSessionStore::new(state.pool.clone()))
