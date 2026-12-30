@@ -9,6 +9,7 @@ import { useBreakpoint } from '~/composables/useBreakpoint'
 import { useI18n } from '~/composables/useI18n'
 import { childrenOf } from '~/utils/taskTree'
 import { openBlockers } from '~/utils/taskLinks'
+import { columnLimitInfo, taskStaleDays } from '~/utils/workflow'
 
 const props = defineProps<{
   board: Board
@@ -48,6 +49,7 @@ watch(() => props.board, (b) => { if (!dragging.value) cols.value = clone(b.colu
 const tasks = computed(() => allTasks(props.fullBoard))
 const children = computed(() => childrenOf(tasks.value))
 const byId = computed(() => new Map(tasks.value.map((x) => [x.id, x])))
+const limitInfo = (col: Column) => columnLimitInfo(props.fullBoard, col)
 
 function onTaskEnd(evt: any) {
   const id = evt.item?.dataset?.taskId
@@ -165,7 +167,14 @@ const sortableOpts = computed(() => ({
           />
           <span v-else class="col-name truncate" @dblclick="canManage && startRename(col)">{{ col.name }}</span>
           <!-- La clé rejoue l'animation du compteur de certains thèmes quand il change. -->
-          <span :key="col.tasks.length" class="col-count tabular">{{ col.tasks.length }}</span>
+          <span
+            v-if="limitInfo(col)"
+            :key="`wip-${limitInfo(col)!.count}-${limitInfo(col)!.limit}`"
+            class="col-count col-wip tabular"
+            :class="{ exceeded: limitInfo(col)!.exceeded }"
+            :title="limitInfo(col)!.exceeded ? t('workflow.limitExceeded', { count: limitInfo(col)!.count, limit: limitInfo(col)!.limit }) : t('workflow.limitOk', { count: limitInfo(col)!.count, limit: limitInfo(col)!.limit })"
+          >{{ limitInfo(col)!.count }} / {{ limitInfo(col)!.limit }}</span>
+          <span v-else :key="col.tasks.length" class="col-count tabular">{{ col.tasks.length }}</span>
           <span class="spacer" />
           <UiMenu v-if="canManage" v-model:open="menuOpen[col.id]" :items="columnMenu(col)">
             <button class="col-act" :aria-label="$t('common.more')"><MoreHorizontal :size="14" /></button>
@@ -208,6 +217,7 @@ const sortableOpts = computed(() => ({
               :can-write="canWrite"
               :can-validate="canValidate"
               :show-repo="(fullBoard.github?.length ?? 0) > 1"
+              :stale-days="taskStaleDays(tk, fullBoard)"
               @open="(t, ev) => emit('open', t, ev)"
               @toggle="(task, ev) => emit('toggle', task, ev)"
               @menu="(task, ev) => emit('menu', task, ev)"
@@ -265,6 +275,13 @@ const sortableOpts = computed(() => ({
 .col-head:hover .col-grip { opacity: 1; }
 .col-name { font-family: var(--font-display); font-weight: 600; font-size: 14px; }
 .col-count { color: var(--text-3); font-size: 12px; }
+.col-wip.exceeded {
+  color: color-mix(in srgb, var(--orange) 75%, var(--text));
+  background: color-mix(in srgb, var(--orange) 16%, transparent);
+  padding: 1px 6px;
+  border-radius: var(--r-full);
+  font-weight: 600;
+}
 .col-rename {
   flex: 1; min-width: 0; height: 24px; padding: 0 6px; font-weight: 600;
   border: 1px solid var(--border-focus); border-radius: var(--r-xs); background: var(--bg-input); outline: none;

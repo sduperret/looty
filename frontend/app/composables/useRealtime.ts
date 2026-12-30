@@ -149,6 +149,7 @@ function handleEvent(qc: QueryClient, wsId: string, ev: any, selfId: string | un
       patchBoard(qc, ev.board.id, (b) => {
         b.name = ev.board.name
         b.automations = ev.board.automations
+        if ('stale_days' in ev.board) b.stale_days = ev.board.stale_days
         if (ev.board.extensions && String(ev.board.extensions) !== String(b.extensions ?? [])) {
           b.extensions = ev.board.extensions
           qc.invalidateQueries({ queryKey: ['board-extensions', ev.board.id] })
@@ -171,7 +172,11 @@ function handleEvent(qc: QueryClient, wsId: string, ev: any, selfId: string | un
     case 'COLUMN_MOVED':
       patchBoard(qc, ev.column.board_id, (b) => {
         const c = b.columns.find((x) => x.id === ev.column.id)
-        if (c) { c.name = ev.column.name; c.position = ev.column.position }
+        if (c) {
+          c.name = ev.column.name
+          c.position = ev.column.position
+          if ('wip_limit' in ev.column) c.wip_limit = ev.column.wip_limit
+        }
         b.columns.sort((a, c2) => a.position - c2.position)
       })
       break

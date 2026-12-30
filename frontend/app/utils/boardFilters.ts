@@ -1,7 +1,8 @@
-import type { Task } from '../types/index.ts'
+import type { BoardSummary, Task } from '../types/index.ts'
 import { openBlockers } from './taskLinks.ts'
 import { matchesIssue } from './githubIssue.ts'
 import { isMyWontDo } from './taskSort.ts'
+import { taskStaleDays } from './workflow.ts'
 
 export type DueFilter = 'overdue' | 'today' | 'week' | 'none'
 export type OriginFilter = 'github' | 'mail' | 'webhook'
@@ -11,6 +12,7 @@ export interface BoardFilterCriteria {
   doneMode: 'show' | 'hide' | 'mine'
   wontDo: boolean
   blocked: boolean
+  stale?: boolean
   assignees: string[]
   labels: string[]
   priorities: string[]
@@ -21,6 +23,7 @@ export interface BoardFilterCriteria {
 export interface BoardFilterContext {
   userId?: string
   boardId: string
+  board?: Pick<BoardSummary, 'extensions' | 'automations' | 'stale_days'>
   byId: Map<string, Task>
   now?: Date
 }
@@ -31,6 +34,7 @@ export function matchesTask(t: Task, c: BoardFilterCriteria, ctx: BoardFilterCon
   if (c.doneMode === 'mine' && ctx.userId && t.validations.includes(ctx.userId)) return false
   if (c.wontDo && !isMyWontDo(t, ctx.userId)) return false
   if (c.blocked && !openBlockers(t, ctx.byId, ctx.boardId).length) return false
+  if (c.stale && (!ctx.board || taskStaleDays(t, ctx.board, ctx.now) === null)) return false
   if (c.q && !t.title.toLowerCase().includes(c.q.toLowerCase()) && !matchesIssue(t, c.q)) return false
   if (c.assignees.length) {
     const wantNone = c.assignees.includes('none')

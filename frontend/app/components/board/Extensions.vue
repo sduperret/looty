@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronRight, Github, Mail, TriangleAlert, Webhook } from 'lucide-vue-next'
+import { ArrowLeft, ChevronRight, Gauge, Github, Mail, TriangleAlert, Webhook } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board, BoardExtension } from '~/types'
 import { api, errorMessage } from '~/composables/api'
@@ -25,7 +25,7 @@ const { data, isError } = useQuery({ queryKey: key, queryFn: () => api<BoardExte
 const { mayLeave } = useLeaveGuard()
 
 const setup: Partial<Record<BoardExtension['key'], string>> = { github: 'admin-github', email: 'admin-email' }
-const ICON = { github: Github, email: Mail, webhook: Webhook }
+const ICON = { github: Github, email: Mail, webhook: Webhook, workflow: Gauge }
 const busyKey = ref<BoardExtension['key'] | null>(null)
 const selected = ref<BoardExtension['key'] | null>(props.initialExtension ?? null)
 const justActivated = ref<BoardExtension['key'] | null>(null)
@@ -45,6 +45,12 @@ async function goBack() {
 }
 
 function statusParts(e: BoardExtension): string {
+  if (e.key === 'workflow') {
+    const parts: string[] = []
+    if (e.count !== undefined) parts.push(t('extensions.limitsCount', { count: e.count }))
+    parts.push(props.board.stale_days != null ? t('extensions.staleThreshold', { days: props.board.stale_days }) : t('extensions.staleOff'))
+    return parts.join(' · ')
+  }
   const parts: string[] = []
   if (e.count !== undefined) parts.push(t(e.key === 'github' ? 'extensions.reposCount' : 'extensions.hooksCount', { count: e.count }))
   parts.push(e.last_activity_at ? t('extensions.lastActivity', { time: relativeTime(e.last_activity_at) }) : t('extensions.noActivity'))
@@ -89,6 +95,7 @@ async function confirmOff(e: BoardExtension): Promise<boolean> {
       confirmLabel: t('extensions.turnOff'),
     })
   }
+  if (e.key === 'workflow') return true
   if (e.count === 0) return true
   return confirmDialog({
     title: t('extensions.webhookOffTitle'),
@@ -138,6 +145,7 @@ async function set(e: BoardExtension, active: boolean) {
       <div v-if="usable(current)" class="detail-body">
         <BoardGithubLink v-if="current.key === 'github'" :board="board" :first-step="justActivated === 'github'" />
         <BoardMailAddress v-else-if="current.key === 'email'" :board="board" :first-step="justActivated === 'email'" />
+        <BoardWorkflowSettings v-else-if="current.key === 'workflow'" :board="board" />
         <BoardHooks v-else :board="board" :first-step="justActivated === 'webhook'" @leave="emit('leave')" />
       </div>
     </div>

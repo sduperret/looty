@@ -6,6 +6,7 @@ use axum::{
     Json, Router,
 };
 use chrono::{DateTime, Utc};
+use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgPool;
@@ -18,7 +19,8 @@ use crate::state::AppState;
 pub const GITHUB: &str = "github";
 pub const EMAIL: &str = "email";
 pub const WEBHOOK: &str = "webhook";
-const ALL: [&str; 3] = [GITHUB, EMAIL, WEBHOOK];
+pub const WORKFLOW: &str = "workflow";
+const ALL: [&str; 4] = [GITHUB, EMAIL, WEBHOOK, WORKFLOW];
 
 /// Extensions qu'un modèle peut transmettre : un dépôt GitHub appartient à son tableau.
 pub fn for_template(list: &[String]) -> Vec<String> {
@@ -94,6 +96,10 @@ pub(crate) async fn status_of(pool: &PgPool, board: Uuid, key: &str, active: boo
             };
             Ok(((active || count > 0).then_some(count), active.then_some(last).flatten(), err))
         }
+        WORKFLOW if active => {
+            let count: i64 = sqlx::query_scalar("SELECT count(*) FROM board_columns WHERE board_id = $1 AND wip_limit IS NOT NULL").bind(board).fetch_one(pool).await?;
+            Ok((Some(count), None, None))
+        }
         _ => Ok((None, None, None)),
     }
 }
@@ -110,7 +116,7 @@ async fn describe(pool: &PgPool, user: &AuthUser, ctx: &Ctx) -> ApiResult<Vec<Ex
                 Err(ApiError::Forbidden) => Some("admins_only"),
                 Err(e) => return Err(e),
             },
-            WEBHOOK => None,
+            WEBHOOK | WORKFLOW => None,
             _ => (!crate::mail_intake::config(pool).await?.is_some_and(|c| c.active())).then_some("not_configured"),
         };
         let (count, last_activity_at, error) = status_of(pool, ctx.board, key, active).await?;
@@ -142,21 +148,134 @@ async fn set(State(state): State<AppState>, user: AuthUser, Path((board, key)): 
     }
     let mut tx = pool.begin().await?;
     let sql = if p.active {
-        "UPDATE boards SET extensions = array_append(array_remove(extensions, $2), $2), updated_at = NOW() WHERE id = $1 RETURNING extensions, automations"
+        "UPDATE boards SET extensions = array_append(array_remove(extensions, $2), $2), updated_at = NOW() WHERE id = $1 RETURNING extensions, automations, stale_days"
     } else {
-        "UPDATE boards SET extensions = array_remove(extensions, $2), updated_at = NOW() WHERE id = $1 RETURNING extensions, automations"
+        "UPDATE boards SET extensions = array_remove(extensions, $2), updated_at = NOW() WHERE id = $1 RETURNING extensions, automations, stale_days"
     };
     // Cette ligne verrouillée, aucun dépôt ne peut être relié entre-temps (voir `github_sync::attach`).
-    let (active, automations): (Vec<String>, serde_json::Value) = sqlx::query_as(sql).bind(board).bind(&key).fetch_one(&mut *tx).await?;
+    let (active, automations, stale_days): (Vec<String>, serde_json::Value, Option<i32>) = sqlx::query_as(sql).bind(board).bind(&key).fetch_one(&mut *tx).await?;
     let unlink = key == GITHUB && !p.active;
     if unlink {
         sqlx::query("DELETE FROM github_boards WHERE board_id = $1").bind(board).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     ctx.active = active;
-    state.emit(ctx.ws, json!({ "type": "BOARD_UPDATED", "board": { "id": board, "name": ctx.name, "automations": automations, "extensions": ctx.active } })).await;
+    state.emit(ctx.ws, json!({ "type": "BOARD_UPDATED", "board": { "id": board, "name": ctx.name, "automations": automations, "extensions": ctx.active, "stale_days": stale_days } })).await;
     if unlink {
         crate::github_sync::announce(&state, ctx.ws, board).await;
     }
     Ok(Json(describe(pool, &user, &ctx).await?))
+}
+
+#[derive(Deserialize)]
+pub struct WorkflowReq {
+    pub stale_days: Option<i32>,
+    #[serde(default)]
+    pub limits: HashMap<Uuid, Option<i32>>,
+}
+
+fn validate_stale_days(v: Option<i32>) -> ApiResult<Option<i32>> {
+    match v {
+        Some(n) if !(1..=365).contains(&n) => Err(ApiError::bad_request("invalid_stale_days")),
+        other => Ok(other),
+    }
+}
+
+fn validate_wip_limit(v: Option<i32>) -> ApiResult<Option<i32>> {
+    match v {
+        Some(n) if !(1..=999).contains(&n) => Err(ApiError::bad_request("invalid_wip_limit")),
+        other => Ok(other),
+    }
+}
+
+/// Règle les seuils de l'extension « Flux de travail » (tâches dormantes et limites de colonnes).
+pub async fn set_workflow(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(board_id): Path<Uuid>,
+    Json(req): Json<WorkflowReq>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let pool = &state.pool;
+    let ctx = board_ctx(pool, &user, board_id).await?;
+    if !is_on(pool, board_id, WORKFLOW).await? {
+        return Err(ApiError::bad_request("extension_inactive"));
+    }
+    let stale_days = validate_stale_days(req.stale_days)?;
+    for &limit in req.limits.values() {
+        validate_wip_limit(limit)?;
+    }
+
+    let mut tx = pool.begin().await?;
+    let automations: serde_json::Value = sqlx::query_scalar("SELECT automations FROM boards WHERE id = $1 FOR UPDATE")
+        .bind(board_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let done_col = automations["on_complete_move_to"].as_str().and_then(|s| Uuid::parse_str(s).ok());
+    if let Some(done) = done_col {
+        if matches!(req.limits.get(&done), Some(Some(_))) {
+            return Err(ApiError::bad_request("done_column_no_limit"));
+        }
+    }
+
+    let board: crate::board::Board = sqlx::query_as(
+        "UPDATE boards SET stale_days = $1, updated_at = NOW()
+         WHERE id = $2 RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to, extensions, stale_days",
+    )
+    .bind(stale_days)
+    .bind(board_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let mut changed_cols: Vec<crate::board::BoardColumn> = Vec::new();
+    for (col_id, limit) in req.limits {
+        let updated: Option<crate::board::BoardColumn> = sqlx::query_as(
+            "UPDATE board_columns SET wip_limit = $1, updated_at = NOW()
+             WHERE id = $2 AND board_id = $3 AND wip_limit IS DISTINCT FROM $1
+             RETURNING id, board_id, name, position, created_at, updated_at, wip_limit",
+        )
+        .bind(limit)
+        .bind(col_id)
+        .bind(board_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(c) = updated {
+            changed_cols.push(c);
+        }
+    }
+    tx.commit().await?;
+
+    state.emit(ctx.ws, json!({ "type": "BOARD_UPDATED", "board": &board })).await;
+    for c in &changed_cols {
+        state.emit(ctx.ws, json!({ "type": "COLUMN_UPDATED", "column": c })).await;
+    }
+    Ok(Json(json!({ "stale_days": board.stale_days, "updated_columns": changed_cols.len() })))
+}
+
+#[cfg(test)]
+mod workflow_validation_tests {
+    use super::*;
+
+    #[test]
+    fn validates_stale_days_and_wip_limit_bounds() {
+        assert_eq!(validate_stale_days(None).unwrap(), None);
+        assert_eq!(validate_stale_days(Some(1)).unwrap(), Some(1));
+        assert_eq!(validate_stale_days(Some(14)).unwrap(), Some(14));
+        assert_eq!(validate_stale_days(Some(365)).unwrap(), Some(365));
+        assert!(validate_stale_days(Some(0)).is_err());
+        assert!(validate_stale_days(Some(-3)).is_err());
+        assert!(validate_stale_days(Some(366)).is_err());
+
+        assert_eq!(validate_wip_limit(None).unwrap(), None);
+        assert_eq!(validate_wip_limit(Some(1)).unwrap(), Some(1));
+        assert_eq!(validate_wip_limit(Some(999)).unwrap(), Some(999));
+        assert!(validate_wip_limit(Some(0)).is_err());
+        assert!(validate_wip_limit(Some(-1)).is_err());
+        assert!(validate_wip_limit(Some(1000)).is_err());
+    }
+
+    #[test]
+    fn template_keeps_workflow_but_drops_github() {
+        let kept = for_template(&[GITHUB.into(), EMAIL.into(), WEBHOOK.into(), WORKFLOW.into(), "unknown".into()]);
+        assert_eq!(kept, vec![EMAIL, WEBHOOK, WORKFLOW]);
+    }
 }

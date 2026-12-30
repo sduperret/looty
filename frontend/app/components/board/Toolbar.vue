@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, ListFilter, SlidersHorizontal, X, Check, UserRound, Tag, Signal, CalendarDays, ArrowUpDown, Ban, Hourglass, Github, Mail, Plug, Webhook } from 'lucide-vue-next'
+import { Search, ListFilter, SlidersHorizontal, X, Check, UserRound, Tag, Signal, CalendarDays, ArrowUpDown, Ban, Clock, Hourglass, Github, Mail, Plug, Webhook } from 'lucide-vue-next'
 import type { Board, BoardExtension } from '~/types'
 import type { DueFilter, OriginFilter } from '~/utils/boardFilters'
 import type { BoardFilters } from '~/composables/useBoardFilters'
@@ -7,6 +7,7 @@ import { useWorkspace } from '~/composables/useWorkspace'
 import { useI18n } from '~/composables/useI18n'
 import { PRIORITIES } from '~/composables/useBoard'
 import { TASK_SORT_KEYS, type SortDir, type TaskSortKey } from '~/utils/taskSort'
+import { isWorkflowActive } from '~/utils/workflow'
 
 const props = defineProps<{ board: Board; filters: any; total: number; shown: number }>()
 const { members, member } = useWorkspace()
@@ -16,7 +17,7 @@ const f = props.filters as BoardFilters
 const filterOpen = ref(false)
 const displayOpen = ref(false)
 const sortOpen = ref(false)
-const tab = ref<'assignee' | 'label' | 'priority' | 'due' | 'origin' | 'blocked' | 'wontdo'>('assignee')
+const tab = ref<'assignee' | 'label' | 'priority' | 'due' | 'origin' | 'blocked' | 'stale' | 'wontdo'>('assignee')
 const search = ref<{ focus: () => void } | null>(null)
 const searchOpen = ref(!!f.q.value)
 
@@ -31,6 +32,7 @@ const tabs = computed(() => [
   { key: 'due' as const, label: t('task.dueDate'), icon: CalendarDays, count: f.due.value.length },
   ...(originOptions.value.length ? [{ key: 'origin' as const, label: t('filters.origin'), icon: Plug, count: f.origins.value.length }] : []),
   { key: 'blocked' as const, label: t('taskLinks.blockedFilter'), icon: Hourglass, count: f.blocked.value ? 1 : 0 },
+  ...(isWorkflowActive(props.board) || f.stale.value ? [{ key: 'stale' as const, label: t('workflow.staleFilter'), icon: Clock, count: f.stale.value ? 1 : 0 }] : []),
   { key: 'wontdo' as const, label: t('task.wontDo'), icon: Ban, count: f.wontDo.value ? 1 : 0 },
 ])
 const dueOptions: DueFilter[] = ['overdue', 'today', 'week', 'none']
@@ -48,6 +50,7 @@ const chips = computed<{ key: string; label: string; color?: string; remove: () 
   ...f.priorities.value.map((p) => ({ key: `p${p}`, label: t(`priority.${p}`), remove: () => toggle(f.priorities, p) })),
   ...(f.wontDo.value ? [{ key: 'wont', label: t('task.wontDoState'), remove: () => (f.wontDo.value = false) }] : []),
   ...(f.blocked.value ? [{ key: 'blocked', label: t('taskLinks.blockedFilter'), remove: () => (f.blocked.value = false) }] : []),
+  ...(f.stale.value ? [{ key: 'stale', label: t('workflow.staleFilter'), remove: () => (f.stale.value = false) }] : []),
   ...f.due.value.map((d) => ({ key: `d${d}`, label: t(`filters.due.${d}`), remove: () => toggle(f.due as any, d) })),
   ...f.origins.value.map((o) => ({ key: `o${o}`, label: t(`filters.originValues.${o}`), remove: () => toggle(f.origins as any, o) })),
 ])
@@ -109,6 +112,13 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
                 {{ t('taskLinks.blockedFilter') }}
               </button>
               <p class="faint fm-empty">{{ t('taskLinks.blockedFilterHint') }}</p>
+            </template>
+            <template v-else-if="tab === 'stale'">
+              <button class="fm-opt" data-filter="stale" @click="f.stale.value = !f.stale.value">
+                <span class="fm-check" :class="{ on: f.stale.value }"><Check :size="11" :stroke-width="3" /></span>
+                {{ t('workflow.staleFilter') }}
+              </button>
+              <p class="faint fm-empty">{{ t('workflow.staleFilterHint') }}</p>
             </template>
             <template v-else-if="tab === 'origin'">
               <button v-for="o in originOptions" :key="o.value" class="fm-opt" :data-filter-origin="o.value" @click="toggle(f.origins as any, o.value)">
