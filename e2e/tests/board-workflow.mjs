@@ -49,7 +49,7 @@ ok('l’en-tête affiche 2 / 1 (sous-tâche ignorée)', (await wipBadge.innerTex
 ok('dépassement mis en évidence', await wipBadge.evaluate((el) => el.classList.contains('exceeded')))
 
 // Raccourci du menu de colonne vers les réglages Flux de travail.
-const colEl = p.locator(`[data-column-id="${todoCol.id}"]`)
+const colEl = p.locator(`section[data-column-id="${todoCol.id}"]`)
 await colEl.hover()
 await colHeader().locator('button:has(svg.lucide-ellipsis)').click()
 const limitItem = p.getByText(/^(Limite de colonne…|Column limit…)$/)
