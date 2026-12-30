@@ -108,7 +108,7 @@ pub(crate) async fn check_url(raw: &str) -> ApiResult<(reqwest::Url, Vec<SocketA
     if addrs.is_empty() {
         return Err(ApiError::bad_request("webhook_unreachable"));
     }
-    if !private_ok && addrs.iter().any(|a| crate::caldav::is_private(a.ip())) {
+    if !private_ok && addrs.iter().any(|a| crate::net_guard::is_private(a.ip())) {
         return Err(ApiError::bad_request("webhook_private_address"));
     }
     Ok((url, addrs))

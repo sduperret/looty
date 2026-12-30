@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::access::AuthUser;
 use crate::error::{ApiError, ApiResult};
 
-pub const UPLOAD_DIR: &str = "uploads";
+pub use crate::paths::UPLOAD_DIR;
 
 /// Types affichables en ligne dans le navigateur. Tout le reste est servi en téléchargement.
 const INLINE_MIME_PREFIXES: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",

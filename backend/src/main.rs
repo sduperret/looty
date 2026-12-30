@@ -81,6 +81,7 @@ mod push;
 mod recurrence;
 mod reminders;
 mod page;
+mod paths;
 mod personal;
 mod prefs;
 mod comments;

@@ -114,7 +114,7 @@ async fn check_endpoint(raw: &str) -> ApiResult<()> {
     let host = url.host_str().ok_or_else(|| ApiError::bad_request("push_invalid_endpoint"))?;
     let addrs = tokio::net::lookup_host((host, url.port_or_known_default().unwrap_or(443))).await.map_err(|_| ApiError::bad_request("push_invalid_endpoint"))?;
     let ips: Vec<_> = addrs.map(|a| a.ip()).collect();
-    if ips.is_empty() || ips.iter().any(|ip| crate::caldav::is_private(*ip)) {
+    if ips.is_empty() || ips.iter().any(|ip| crate::net_guard::is_private(*ip)) {
         return Err(ApiError::bad_request("push_invalid_endpoint"));
     }
     Ok(())
