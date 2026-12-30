@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+# Coupe le cache des utilisateurs pour les tests du serveur (cfg(test) ne passe pas d'une crate à l'autre).
+test-helpers = []
+
 [dependencies]
 aes-gcm = "0.11"
 axum.workspace = true

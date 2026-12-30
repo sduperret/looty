@@ -93,6 +93,7 @@ mail-auth = { version = "0.17", default-features = false, features = ["aws-lc-rs
 
 [dev-dependencies]
 looty-ai-pages = { path = "crates/ai-pages", features = ["test-helpers"] }
+looty-core = { path = "crates/core", features = ["test-helpers"] }
 
 [target.'cfg(not(target_env = "msvc"))'.dependencies]
 mimalloc = { version = "0.1", default-features = false }

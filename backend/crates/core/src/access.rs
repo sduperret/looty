@@ -120,7 +120,7 @@ where
 
         // Cache court (10 s) des utilisateurs actifs : evite un aller-retour SQL par requete. Purge explicite
         // (`evict_user`) a la suspension, au changement de role et a la suppression. Inactif en test.
-        if !cfg!(test) {
+        if !cfg!(any(test, feature = "test-helpers")) {
             if let Some(e) = user_cache().get(&user_id) {
                 if e.1.elapsed() < USER_CACHE_TTL {
                     return Ok(AuthUser { id: user_id, is_super_admin: e.0 });
