@@ -213,7 +213,7 @@ pub async fn create_backup(pool: &sqlx::PgPool, kind: &str) -> ApiResult<String>
         std::fs::write(work2.join("manifest.json"), serde_json::to_vec_pretty(&manifest)?)?;
         let tmp = target.with_extension("partial");
         let out = std::fs::File::create(&tmp)?;
-        crate::storage::restrict(&tmp);
+        crate::paths::restrict(&tmp);
         let gz = flate2::write::GzEncoder::new(out, flate2::Compression::fast());
         let mut tar = tar::Builder::new(gz);
         tar.append_path_with_name(work2.join("manifest.json"), "manifest.json")?;
@@ -293,7 +293,7 @@ async fn upload(user: AuthUser, mut multipart: Multipart) -> ApiResult<Json<serd
         let name = format!("looty-{}-upload.tar.gz", Utc::now().format("%Y%m%d-%H%M%S"));
         let path = dir.join(&name);
         let mut f = tokio::fs::File::create(&path).await.map_err(|e| ApiError::Internal(e.to_string()))?;
-        crate::storage::restrict(&path);
+        crate::paths::restrict(&path);
         let mut stream = field.map_err(|e| std::io::Error::other(e.to_string()));
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|_| ApiError::bad_request("invalid_upload"))?;

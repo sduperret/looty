@@ -229,7 +229,7 @@ fn reachable(base: &str) -> bool {
         return false;
     }
     match host.parse::<std::net::IpAddr>() {
-        Ok(ip) => !crate::caldav::is_private(ip),
+        Ok(ip) => !crate::net_guard::is_private(ip),
         Err(_) => host.contains('.') && ![".local", ".lan", ".home", ".internal", ".home.arpa", ".localhost"].iter().any(|s| host.ends_with(s)),
     }
 }

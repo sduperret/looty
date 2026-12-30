@@ -944,7 +944,7 @@ async fn transport(c: &SmtpCfg) -> ApiResult<AsyncSmtpTransport<Tokio1Executor>>
     if addrs.is_empty() {
         return Err(ApiError::bad_request("mail_smtp_unreachable"));
     }
-    if !crate::caldav::allow_private() && addrs.iter().any(|ip| crate::caldav::is_private(*ip)) {
+    if !crate::caldav::allow_private() && addrs.iter().any(|ip| crate::net_guard::is_private(*ip)) {
         return Err(ApiError::bad_request("mail_private_address"));
     }
     let tls = || TlsParameters::new(c.host.clone()).map_err(|e| ApiError::BadRequest(format!("smtp_tls: {e}")));
