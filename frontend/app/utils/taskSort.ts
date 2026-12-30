@@ -1,10 +1,10 @@
 import type { Task } from '~/types'
 
 /** Tri des tâches d'un tableau ; `manual` garde l'ordre choisi par glisser-déposer. */
-export type TaskSortKey = 'manual' | 'start' | 'due' | 'created' | 'updated' | 'priority' | 'title' | 'status' | 'assignee' | 'label' | 'group' | 'wontdo'
+export type TaskSortKey = 'manual' | 'start' | 'due' | 'created' | 'updated' | 'column_age' | 'priority' | 'title' | 'status' | 'assignee' | 'label' | 'group' | 'wontdo'
 export type SortDir = 'asc' | 'desc'
 
-export const TASK_SORT_KEYS: TaskSortKey[] = ['manual', 'due', 'start', 'created', 'updated', 'priority', 'title', 'status', 'assignee', 'label', 'group', 'wontdo']
+export const TASK_SORT_KEYS: TaskSortKey[] = ['manual', 'due', 'start', 'created', 'updated', 'column_age', 'priority', 'title', 'status', 'assignee', 'label', 'group', 'wontdo']
 
 /** Sens proposé quand on choisit un tri : les plus récentes d'abord pour création et modification. */
 export function defaultSortDir(key: TaskSortKey): SortDir {
@@ -46,6 +46,7 @@ export function sortValue(t: Task, key: TaskSortKey, names: TaskSortNames): Valu
     case 'due': return time(t.due_date)
     case 'created': return time(t.created_at)
     case 'updated': return time(t.updated_at)
+    case 'column_age': return time(t.entered_column_at)
     // 1 = urgente … 4 = basse ; 0 = aucune priorité, traitée comme absente.
     case 'priority': return t.priority ? t.priority : null
     case 'title': return t.title.trim() || null
