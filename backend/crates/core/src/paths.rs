@@ -3,7 +3,7 @@
 pub const UPLOAD_DIR: &str = "uploads";
 
 /// Fichier lisible par le seul serveur (clé, sauvegardes) : ni les autres comptes de la machine, ni les outils TeX.
-pub(crate) fn restrict(path: &std::path::Path) {
+pub fn restrict(path: &std::path::Path) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
