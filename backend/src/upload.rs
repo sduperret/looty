@@ -15,7 +15,6 @@ use crate::access::AuthUser;
 use crate::error::{ApiError, ApiResult};
 
 pub use crate::paths::UPLOAD_DIR;
-pub const UPLOAD_DIR: &str = "uploads";
 /// Taille maximale d'un fichier envoyé.
 pub const MAX_FILE: usize = 50 * 1024 * 1024;
 
