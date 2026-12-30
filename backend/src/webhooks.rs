@@ -108,7 +108,7 @@ pub(crate) async fn check_url(raw: &str) -> ApiResult<(reqwest::Url, Vec<SocketA
     if addrs.is_empty() {
         return Err(ApiError::bad_request("webhook_unreachable"));
     }
-    if !private_ok && addrs.iter().any(|a| crate::caldav::is_private(a.ip())) {
+    if !private_ok && addrs.iter().any(|a| crate::net_guard::is_private(a.ip())) {
         return Err(ApiError::bad_request("webhook_private_address"));
     }
     Ok((url, addrs))
@@ -340,7 +340,7 @@ fn completed_seen() -> &'static DashMap<Uuid, bool> {
     S.get_or_init(DashMap::new)
 }
 
-/// Appelé par `AppState::emit` pour chaque événement temps réel : retient ceux qui ont un webhook.
+/// Appelé par `AppState::emit` (voir `state::on_event`) pour chaque événement temps réel : retient ceux qui ont un webhook.
 /// Les éléments personnels n'en ont jamais (ADR 0002).
 pub fn from_realtime(state: &AppState, ws: Uuid, event: &serde_json::Value) {
     let kind = event["type"].as_str().unwrap_or_default();

@@ -55,7 +55,7 @@ pub async fn run(pool: Option<&PgPool>, base_url: &str, local_accounts: bool, he
         Some(pool) => (crate::admin::mcp_enabled(pool).await.unwrap_or(true), crate::github::called_address(pool, base_url).await),
         None => (true, None),
     };
-    out.extend(check_integrations(crate::integrations::configured().as_deref(), base_url, mcp, github).await);
+    out.extend(check_integrations(crate::settings::integrations_url().as_deref(), base_url, mcp, github).await);
     out.push(check_caldav(base_url).await);
     match pool {
         Some(pool) => {
@@ -146,10 +146,10 @@ async fn check_reachable(base: &str) -> Check {
 /// Ce que les services extérieurs appellent : chaque adresse mène bien à Looty, sans page de connexion devant.
 /// Un proxy peut en laisser passer une et pas l'autre. `github` : l'adresse que GitHub appelle, s'il y en a une.
 async fn check_integrations(configured: Option<&str>, base: &str, mcp: bool, github: Option<String>) -> Vec<Check> {
-    if let Some(bad) = configured.filter(|v| !crate::integrations::valid(v)) {
+    if let Some(bad) = configured.filter(|v| !crate::settings::valid_integrations_url(v)) {
         return vec![check("integrations", Status::Error, "integrations_shape", bad)];
     }
-    let url = crate::integrations::resolve(configured, base);
+    let url = crate::settings::resolve_integrations_url(configured, base);
     // Refus que seul Looty donne : webhook inconnu exprès, appel sans jeton, message sans signature.
     let (hooks, mcp, github) = tokio::join!(
         check_called("integrations", Some(format!("{url}/api/hooks/board/diagnostic")), 404, "not_found"),
@@ -370,7 +370,7 @@ async fn check_version(pool: Option<&PgPool>) -> Check {
 pub async fn cli(args: &[String]) -> i32 {
     let json = args.iter().any(|a| a == "--json");
     let base = std::env::var("BASE_URL").unwrap_or_else(|_| "http://localhost:3000".into());
-    let local = crate::local_auth::env_enabled();
+    let local = crate::settings::local_accounts_enabled();
     // Sans migrer : le diagnostic ne modifie rien.
     let pool = match std::env::var("DATABASE_URL") {
         Ok(url) => sqlx::postgres::PgPoolOptions::new().max_connections(2).acquire_timeout(Duration::from_secs(8)).connect(&url).await.ok(),

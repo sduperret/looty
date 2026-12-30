@@ -1,6 +1,6 @@
 # Looty tunnel protocol, version 1
 
-This document specifies the protocol between a Looty **instance** (relay, `backend/src/tunnel_relay.rs`) and an **agent** (`looty-bridge`, running on a person's PC). It is written so that the agent can be implemented independently. Design rationale and threat model: `docs/adr/0020-pc-tunnel.md`.
+This document specifies the protocol between a Looty **instance** (relay, `backend/crates/tunnel-relay`) and an **agent** (`looty-bridge`, running on a person's PC). It is written so that the agent can be implemented independently. Design rationale and threat model: `docs/adr/0020-pc-tunnel.md`.
 
 Words MUST, SHOULD and MAY are used in the RFC 2119 sense. "Instance" and "agent" are the two peers; the agent always connects, but **only the instance opens streams**.
 

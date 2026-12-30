@@ -1,8 +1,6 @@
-mod access;
 mod ai;
 mod ai_files;
 mod ai_moodle;
-mod ai_pages;
 mod ai_provider;
 mod ai_tools;
 mod admin;
@@ -18,7 +16,6 @@ mod board_hooks;
 mod caldav;
 mod calendar;
 mod classes;
-mod crypto;
 mod ical;
 mod ics_feed;
 mod integrations;
@@ -32,7 +29,6 @@ mod google_drive;
 mod diagram_styles;
 mod demo;
 mod demo_mode;
-mod error;
 mod flag;
 mod github;
 mod github_sync;
@@ -53,9 +49,7 @@ mod public_project;
 mod jupyter;
 mod tunnel;
 mod tunnel_latex;
-mod tunnel_relay;
 mod latex;
-mod net_guard;
 mod latex_plan;
 mod latex_packages;
 mod drive;
@@ -71,7 +65,6 @@ mod storage;
 mod task_links;
 mod text;
 mod theme;
-mod bg;
 mod status;
 mod account;
 mod events;
@@ -100,12 +93,16 @@ mod analytics;
 mod backup;
 mod calls;
 mod session_store;
-mod state;
 mod updates;
 mod upload;
 mod user_settings;
 mod workspace;
 mod ws;
+
+// Parties du serveur dans leur propre crate (backend/crates), sous leur nom de module.
+use looty_ai_pages as ai_pages;
+use looty_core::{access, bg, crypto, error, hub, net_guard, paths, settings, state};
+use looty_tunnel_relay as tunnel_relay;
 
 use axum::{
     extract::DefaultBodyLimit,
@@ -169,6 +166,8 @@ async fn main() {
     session_store.migrate().await.expect("Failed to migrate session store");
     session_store.start_cleanup();
 
+    // Avant les tâches de fond ci-dessous, qui émettent des événements.
+    state::on_event(webhooks::from_realtime);
     let state = state::AppState::new(pool.clone(), base_url());
     local_auth::announce_setup_code(&state).await;
     if demo {
@@ -215,6 +214,8 @@ fn base_url() -> String {
 /// Toutes les routes HTTP (API, fichiers, CalDAV) avec la session et les en-têtes de sécurité.
 /// La commande `seed-demo` l'appelle aussi, sans ouvrir de port, pour passer par l'API.
 fn app(state: state::AppState) -> Router {
+    // Déjà fait au démarrage du serveur ; `seed-demo` et les tests passent seulement ici.
+    state::on_event(webhooks::from_realtime);
     let domain_state = state.clone();
     let (slide_pool, slide_secure) = (state.pool.clone(), state.base_url.starts_with("https://"));
     let session_layer = SessionManagerLayer::new(session_store::PgSessionStore::new(state.pool.clone()))
@@ -422,9 +423,12 @@ fn parse_provider_id(value: &str) -> Result<Option<uuid::Uuid>, String> {
 }
 
 #[cfg(test)]
+mod access_tests;
+#[cfg(test)]
 mod page_access_tests;
 #[cfg(test)]
 mod share_tests;
+#[cfg(test)]
 mod file_access_tests;
 
 #[cfg(test)]

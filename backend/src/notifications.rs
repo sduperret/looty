@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::access::AuthUser;
 use crate::error::ApiResult;
 use crate::state::AppState;
-use crate::ws::Hub;
+use crate::hub::Hub;
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Notification {

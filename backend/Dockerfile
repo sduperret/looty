@@ -1,20 +1,29 @@
 # Numéro de version neutralisé : sinon chaque nouvelle version invaliderait la couche des dépendances ci-dessous.
 FROM rust:slim-trixie AS manifest
 WORKDIR /m
-COPY Cargo.toml Cargo.lock ./
+COPY . /src
+# Les Cargo.toml de crates/ gardent leur dossier. Seul leur contenu compte pour le cache de l'étape suivante.
+RUN cd /src && cp --parents Cargo.toml Cargo.lock crates/*/Cargo.toml /m/
 RUN sed -i 's/\r$//; /^name = "backend"$/{n;s/^version = .*/version = "0.0.0"/}' Cargo.toml Cargo.lock \
  && [ "$(grep -c '^version = "0.0.0"$' Cargo.toml)" = 1 ] && [ "$(grep -A1 '^name = "backend"$' Cargo.lock | tail -1)" = 'version = "0.0.0"' ]
 
 FROM rust:slim-trixie AS builder
 WORKDIR /app
 RUN apt-get update && apt-get install -y pkg-config libssl-dev
+# Compilation plus rapide, pour un serveur un peu moins optimisé et un binaire plus gros :
+# docker build --build-arg RELEASE_LTO=off --build-arg RELEASE_CODEGEN_UNITS=16
+# Aucun des deux ne réduit la mémoire nécessaire (plus de 4 Go).
+ARG RELEASE_LTO=thin
+ARG RELEASE_CODEGEN_UNITS=1
+ENV CARGO_PROFILE_RELEASE_LTO=$RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$RELEASE_CODEGEN_UNITS
 # Dépendances d'abord (couche en cache tant qu'elles ne changent pas) : seul le code du serveur
-# est recompilé à chaque commit. La crate factice est nettoyée (cargo clean -p, indépendant de l'organisation de target/) pour que cargo reconstruise le vrai code.
+# est recompilé à chaque commit. Les crates factices sont nettoyées (cargo clean --workspace, indépendant de l'organisation de target/) pour que cargo reconstruise le vrai code.
 COPY --from=manifest /m/ ./
 RUN mkdir src && echo 'fn main() {}' > src/main.rs \
+ && for c in crates/*; do mkdir "$c/src" && : > "$c/src/lib.rs"; done \
  && cargo build --release --locked \
- && cargo clean --release -p backend \
- && rm -rf src
+ && cargo clean --release --workspace \
+ && rm -rf src crates/*/src
 COPY . .
 RUN cargo build --release --locked
 
