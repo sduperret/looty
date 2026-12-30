@@ -62,7 +62,7 @@ export interface BoardAutomation {
 
 /** Module d'un tableau ; `blocked` : pourquoi il ne peut pas être activé. */
 export interface BoardExtension {
-  key: 'github' | 'email' | 'webhook'
+  key: 'github' | 'email' | 'webhook' | 'workflow'
   active: boolean
   blocked?: 'not_configured' | 'admins_only'
   count?: number
@@ -78,6 +78,8 @@ export interface BoardSummary {
   private_to?: string | null
   automations?: BoardAutomation
   extensions?: BoardExtension['key'][]
+  /** Seuil en jours avant qu'une tâche soit signalée comme dormante (null : désactivé). */
+  stale_days?: number | null
   created_at?: string
   updated_at?: string
 }
@@ -109,6 +111,8 @@ export interface Column {
   board_id: string
   name: string
   position: number
+  /** Limite indicative de tâches dans la colonne (hors sous-tâches et colonne « Terminé »). */
+  wip_limit?: number | null
   tasks: Task[]
 }
 
@@ -155,6 +159,10 @@ export interface Task {
   webhook?: string
   /** Tâche créée depuis un mail. */
   from_mail?: boolean
+  /** Dernière entrée dans la colonne actuelle (extension « Flux de travail »). */
+  entered_column_at?: string
+  /** Fin de la tâche ; absente pour une tâche terminée avant que Looty ne garde cette date. */
+  completed_at?: string | null
   created_at?: string
   updated_at?: string
 }

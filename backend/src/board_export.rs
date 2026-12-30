@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::access::AuthUser;
 use crate::error::{ApiError, ApiResult};
 
-#[derive(sqlx::FromRow)]
+#[derive(sqlx::FromRow, Clone)]
 struct Row {
     title: String,
     column_name: String,
@@ -29,6 +29,7 @@ struct Row {
     parent_title: Option<String>,
     blockers: Option<String>,
     repeat: Option<String>,
+    entered_column_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     description: Option<String>,
@@ -110,21 +111,24 @@ fn repeat(r: Option<&str>, fr: bool) -> &'static str {
     }
 }
 
-fn header_row(fr: bool) -> Vec<String> {
-    let h: &[&str] = if fr {
-        &["Titre", "Colonne", "Terminée", "Priorité", "Étiquettes", "Personnes", "Début", "Échéance", "Tâche parente", "Bloquée par", "Répétition", "Créée le", "Modifiée le", "Description"]
+fn header_row(fr: bool, workflow_on: bool) -> Vec<String> {
+    let mut h: Vec<&str> = if fr {
+        vec!["Titre", "Colonne", "Terminée", "Priorité", "Étiquettes", "Personnes", "Début", "Échéance", "Tâche parente", "Bloquée par", "Répétition", "Créée le", "Modifiée le", "Description"]
     } else {
-        &["Title", "Column", "Done", "Priority", "Labels", "Assignees", "Start", "Due", "Parent task", "Blocked by", "Repeat", "Created", "Updated", "Description"]
+        vec!["Title", "Column", "Done", "Priority", "Labels", "Assignees", "Start", "Due", "Parent task", "Blocked by", "Repeat", "Created", "Updated", "Description"]
     };
-    h.iter().map(|s| s.to_string()).collect()
+    if workflow_on {
+        h.insert(2, if fr { "Dans la colonne depuis" } else { "In column since" });
+    }
+    h.into_iter().map(|s| s.to_string()).collect()
 }
 
-fn render(rows: &[Row], fr: bool, tz: Option<chrono_tz::Tz>) -> String {
+fn render(rows: &[Row], fr: bool, tz: Option<chrono_tz::Tz>, workflow_on: bool) -> String {
     let mut out = String::from("\u{feff}");
-    out.push_str(&line(&header_row(fr)));
+    out.push_str(&line(&header_row(fr, workflow_on)));
     let yes_no = |b: bool| if fr { if b { "Oui" } else { "Non" } } else if b { "Yes" } else { "No" };
     for r in rows {
-        out.push_str(&line(&[
+        let mut cells = vec![
             r.title.clone(),
             r.column_name.clone(),
             yes_no(r.is_completed).to_string(),
@@ -139,7 +143,11 @@ fn render(rows: &[Row], fr: bool, tz: Option<chrono_tz::Tz>) -> String {
             date(Some(r.created_at), tz),
             date(Some(r.updated_at), tz),
             plain(r.description.as_deref().unwrap_or("")),
-        ]));
+        ];
+        if workflow_on {
+            cells.insert(2, date(Some(r.entered_column_at), tz));
+        }
+        out.push_str(&line(&cells));
     }
     out
 }
@@ -158,13 +166,14 @@ pub struct ExportQuery {
 }
 
 pub async fn export_csv(State(pool): State<PgPool>, user: AuthUser, Path(board_id): Path<Uuid>, Query(q): Query<ExportQuery>) -> ApiResult<Response> {
-    let (workspace_id, board_name): (Uuid, String) = sqlx::query_as("SELECT workspace_id, name FROM boards WHERE id = $1")
+    let (workspace_id, board_name, extensions): (Uuid, String, Vec<String>) = sqlx::query_as("SELECT workspace_id, name, extensions FROM boards WHERE id = $1")
         .bind(board_id)
         .fetch_optional(&pool)
         .await?
         .ok_or(ApiError::NotFound)?;
     crate::access::require_perm(&pool, &user, workspace_id, |p| p.boards >= crate::access::level::READ).await?;
     crate::access::check_board(&pool, &user, board_id).await?;
+    let workflow_on = extensions.iter().any(|k| k == crate::extensions::WORKFLOW);
     let (locale, tz): (Option<String>, Option<String>) = sqlx::query_as("SELECT locale, timezone FROM users WHERE id = $1").bind(user.id).fetch_one(&pool).await?;
     let fr = q.lang.or(locale).as_deref() != Some("en");
     let tz = tz.and_then(|z| z.parse::<chrono_tz::Tz>().ok());
@@ -175,7 +184,7 @@ pub async fn export_csv(State(pool): State<PgPool>, user: AuthUser, Path(board_i
                 (SELECT string_agg(u.name, ', ' ORDER BY u.name) FROM task_assignees ta JOIN users u ON u.id::text = ta.user_id WHERE ta.task_id = t.id) AS assignees,
                 t.start_date, t.due_date, p.title AS parent_title,
                 (SELECT string_agg(b.title, ', ' ORDER BY b.title) FROM live_task_dependencies d JOIN tasks b ON b.id = d.blocker_id WHERE d.task_id = t.id) AS blockers,
-                t.repeat, t.created_at, t.updated_at, t.description
+                t.repeat, t.entered_column_at, t.created_at, t.updated_at, t.description
          FROM tasks t
          JOIN board_columns c ON c.id = t.column_id
          LEFT JOIN tasks p ON p.id = t.parent_id
@@ -194,7 +203,7 @@ pub async fn export_csv(State(pool): State<PgPool>, user: AuthUser, Path(board_i
             (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
-        render(&rows, fr, tz),
+        render(&rows, fr, tz, workflow_on),
     )
         .into_response())
 }
@@ -236,16 +245,25 @@ mod tests {
             parent_title: None,
             blockers: Some("Plan".into()),
             repeat: Some("weekly".into()),
+            entered_column_at: at,
             created_at: at,
             updated_at: at,
             description: Some("<p>Relire</p>".into()),
         };
-        let csv = render(&[row], true, Some(paris));
+        let csv = render(&[row.clone()], true, Some(paris), false);
         let mut lines = csv.lines();
         assert!(lines.next().unwrap().starts_with("\u{feff}Titre,Colonne,Terminée"));
         assert_eq!(
             lines.next().unwrap(),
             "\"Rapport, version 2\",À faire,Non,Haute,\"Maths, Projet\",Alice,,2026-11-10,,Plan,Chaque semaine,2026-11-03 14:00,2026-11-03 14:00,Relire"
+        );
+
+        let wf_csv = render(&[row], true, Some(paris), true);
+        let mut wf_lines = wf_csv.lines();
+        assert!(wf_lines.next().unwrap().starts_with("\u{feff}Titre,Colonne,Dans la colonne depuis,Terminée"));
+        assert_eq!(
+            wf_lines.next().unwrap(),
+            "\"Rapport, version 2\",À faire,2026-11-03 14:00,Non,Haute,\"Maths, Projet\",Alice,,2026-11-10,,Plan,Chaque semaine,2026-11-03 14:00,2026-11-03 14:00,Relire"
         );
     }
 

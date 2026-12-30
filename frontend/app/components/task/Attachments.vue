@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Paperclip, Upload, FileText, FileArchive, FileImage, FileVideo, File, Trash2, Download, X } from 'lucide-vue-next'
+import { Paperclip, Upload, FileText, FileArchive, FileImage, FileVideo, File, Trash2, Download, X, Cloud, Link2 } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { TaskAttachment } from '~/types'
 import { api, uploadFile } from '~/composables/api'
@@ -7,12 +7,34 @@ import { confirmDialog } from '~/composables/useConfirm'
 import { useI18n } from '~/composables/useI18n'
 import { useLayer } from '~/composables/useLayer'
 import { motion } from '~/composables/useMotion'
+import { useDemo } from '~/composables/useDemo'
+import type { StorageLink } from '~/composables/useExternalStorage'
 
 const props = defineProps<{ taskId: string; canWrite: boolean }>()
 const { t, relativeTime } = useI18n()
 const qc = useQueryClient()
 const key = computed(() => ['attachments', props.taskId])
 const { data: attachments } = useQuery({ queryKey: key, queryFn: () => api<TaskAttachment[]>(`/api/boards/tasks/${props.taskId}/attachments`) })
+
+interface TaskLink { id: string; name: string; url: string; created_at: string }
+const linksPath = computed(() => `/api/boards/tasks/${props.taskId}/links`)
+// Sous la clé des pièces jointes : le même événement temps réel rafraîchit les deux.
+const { data: taskLinks } = useQuery({ queryKey: computed(() => [...key.value, 'links']), queryFn: () => api<TaskLink[]>(linksPath.value) })
+const total = computed(() => (attachments.value?.length ?? 0) + (taskLinks.value?.length ?? 0))
+const host = (url: string) => new URL(url).host
+
+const { isDemo } = useDemo()
+const storageOpen = ref(false)
+const refresh = () => qc.invalidateQueries({ queryKey: key.value })
+async function addLinks(list: StorageLink[]) {
+  try {
+    for (const l of list) await api(linksPath.value, { method: 'POST', body: l })
+  } finally { refresh() }
+}
+async function removeLink(l: TaskLink) {
+  await api(`${linksPath.value}/${l.id}`, { method: 'DELETE' })
+  refresh()
+}
 
 const uploading = ref(0)
 const dragOver = ref(false)
@@ -74,13 +96,14 @@ watch(preview, (p) => { if (p) nextTick(() => motion.dialog.onEnter(lightbox.val
 </script>
 
 <template>
-  <section v-if="canWrite || attachments?.length" class="att tp-section" :class="{ over: dragOver }" @dragover.prevent="canWrite && (dragOver = true)" @dragleave.self="dragOver = false" @drop.prevent="onDrop">
+  <section v-if="canWrite || total" class="att tp-section" :class="{ over: dragOver }" @dragover.prevent="canWrite && (dragOver = true)" @dragleave.self="dragOver = false" @drop.prevent="onDrop">
     <header class="att-head tp-section-h">
       <Paperclip :size="15" />
       <h3 class="att-title tp-section-title">{{ t('attachments.title') }}</h3>
-      <span v-if="attachments?.length" class="att-count tp-count">{{ attachments.length }}</span>
+      <span v-if="total" class="att-count tp-count">{{ total }}</span>
       <UiSpinner v-if="uploading" :size="12" />
       <span class="spacer" />
+      <UiButton v-if="canWrite && !isDemo" size="xs" variant="ghost" :icon="Cloud" :aria-label="t('extStorage.pick')" :title="t('extStorage.pick')" @click="storageOpen = true" />
       <UiButton v-if="canWrite" size="xs" variant="ghost" :icon="Upload" :aria-label="t('attachments.drop')" @click="input?.click()" />
       <input ref="input" type="file" multiple hidden @change="upload(($event.target as HTMLInputElement).files!); ($event.target as HTMLInputElement).value = ''" />
     </header>
@@ -101,10 +124,20 @@ watch(preview, (p) => { if (p) nextTick(() => motion.dialog.onEnter(lightbox.val
         <button v-if="canWrite" class="att-act" :aria-label="t('common.delete')" @click.stop="remove(a)"><Trash2 :size="14" /></button>
       </div>
     </div>
-    <button v-if="attachments && !attachments.length && canWrite" class="att-drop tp-empty" @click="input?.click()">
-      <Upload :size="14" /> {{ t('attachments.drop') }}
-    </button>
+    <div v-if="taskLinks?.length" class="att-files">
+      <div v-for="l in taskLinks" :key="l.id" class="att-file tp-row">
+        <Link2 :size="16" class="att-ficon" aria-hidden="true" />
+        <a class="att-fname att-link truncate" :href="l.url" target="_blank" rel="noopener noreferrer">{{ l.name }}</a>
+        <span class="att-fmeta">{{ host(l.url) }}</span>
+        <button v-if="canWrite" class="att-act" :aria-label="t('extStorage.remove')" @click="removeLink(l)"><X :size="14" /></button>
+      </div>
+    </div>
+    <div v-if="attachments && taskLinks && !total && canWrite" class="att-empty">
+      <button class="att-drop tp-empty" @click="input?.click()"><Upload :size="14" /> {{ t('attachments.drop') }}</button>
+      <button v-if="!isDemo" class="att-drop tp-empty" @click="storageOpen = true"><Cloud :size="14" /> {{ t('extStorage.pick') }}</button>
+    </div>
 
+    <StoragePickerDialog v-model:open="storageOpen" :task-id="taskId" @links="addLinks" @copies="refresh" />
     <UiDialog v-model:open="pdfOpen" :title="pdfPreview?.filename" :width="960">
       <ViewerPdf v-if="pdfPreview" :src="url(pdfPreview)" :name="pdfPreview.filename" height="72vh" />
     </UiDialog>
@@ -149,12 +182,16 @@ watch(preview, (p) => { if (p) nextTick(() => motion.dialog.onEnter(lightbox.val
 .att-ficon { color: var(--text-2); flex: none; }
 .att-ficon.pdf { color: var(--red); }
 .att-fname { flex: 1; font-weight: 500; }
+.att-link { color: inherit; text-decoration: none; }
+.att-link:hover { text-decoration: underline; }
+.att-link:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; border-radius: var(--r-xs); }
 .att-fmeta { color: var(--text-2); font-size: var(--fs-sm); flex: none; white-space: nowrap; }
 .att-size { font-family: var(--font-mono); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .att-act { width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--text-2); opacity: 0; }
 .att-file:hover .att-act, .att-act:focus-visible { opacity: 1; }
 .att-act:hover { background: var(--bg-active); color: var(--text); }
-.att-drop { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 16px; border-top: 1px solid var(--border); color: var(--text-2); font-size: var(--fs-md); text-align: left; }
+.att-empty { display: flex; flex-wrap: wrap; border-top: 1px solid var(--border); }
+.att-drop { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; padding: 10px 16px; color: var(--text-2); font-size: var(--fs-md); text-align: left; }
 .att-drop:hover { color: var(--text); background: var(--bg-hover); }
 /* Visionneuse : reste sombre dans tous les thèmes, l'image est le contenu. */
 .lb { position: fixed; inset: 0; z-index: 2000; background: color-mix(in srgb, black 84%, transparent); display: grid; place-items: center; padding: 24px; }

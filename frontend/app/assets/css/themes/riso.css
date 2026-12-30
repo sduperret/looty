@@ -304,6 +304,7 @@
   font-weight: 600;
 }
 :root[data-look='riso'] .card .chip.label .dot { display: none; }
+:root[data-look='riso'] .card .chip.stale,
 :root[data-look='riso'] .card .chip.soon,
 :root[data-look='riso'] .card .chip.overdue { padding: 1px 6px; border-radius: var(--r-xs); }
 :root[data-look='riso'] .card .chip.overdue { background: var(--riso-pink); color: var(--riso-pink-ink); }

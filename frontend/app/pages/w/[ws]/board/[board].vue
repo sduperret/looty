@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Kanban, Columns3, List, GanttChart, Settings2, MoreHorizontal, Link2, Trash2, Pencil, Plus, SearchX, ExternalLink, CircleCheck, Mail, Signal, UserRound, Tag, CalendarDays, ArrowRightLeft, CalendarRange, FileSpreadsheet, ListTree, Puzzle, RefreshCw, Github, Webhook } from 'lucide-vue-next'
+import { Kanban, Columns3, List, GanttChart, Settings2, MoreHorizontal, Link2, Trash2, Pencil, Plus, SearchX, ExternalLink, CircleCheck, Clock, Mail, Signal, UserRound, Tag, CalendarDays, ArrowRightLeft, CalendarRange, ChartColumn, FileSpreadsheet, ListTree, Puzzle, RefreshCw, Github, Webhook } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
 import { api } from '~/composables/api'
 import { boardKey } from '~/composables/useRealtime'
@@ -12,6 +12,7 @@ import { useBoardSelection } from '~/composables/useBoardSelection'
 import { indexTasks, openBlockers } from '~/utils/taskLinks'
 import { confirmDialog } from '~/composables/useConfirm'
 import { hasOwnCard } from '~/utils/taskTree'
+import { isWorkflowActive } from '~/utils/workflow'
 import { useAccess } from '~/composables/useAccess'
 import { useWorkspace, links } from '~/composables/useWorkspace'
 import { useAppHandoff } from '~/composables/useAppHandoff'
@@ -45,8 +46,8 @@ const boardId = computed(() => route.params.board as string)
 const { data: board, isLoading, error } = useBoardQuery(boardId)
 const actions = useBoardActions(boardId)
 const filters = useBoardFilters(board)
-const view = computed<'board' | 'list' | 'timeline' | 'calendar'>({
-  get: () => (['list', 'timeline', 'calendar'].includes(route.query.view as string) ? (route.query.view as any) : 'board'),
+const view = computed<'board' | 'list' | 'timeline' | 'calendar' | 'insights'>({
+  get: () => (['list', 'timeline', 'calendar', 'insights'].includes(route.query.view as string) ? (route.query.view as any) : 'board'),
   set: (v) => router.replace({ query: { ...route.query, view: v === 'board' ? undefined : v } }),
 })
 
@@ -321,7 +322,7 @@ async function shiftColumn(dir: number) {
 const toolbar = ref<{ openSearch: () => void; openFilters: () => void } | null>(null)
 const panelOpen = computed(() => !!taskId.value)
 const when = (fn: () => void) => () => {
-  if (panelOpen.value || view.value === 'timeline' || view.value === 'calendar') return false
+  if (panelOpen.value || view.value === 'timeline' || view.value === 'calendar' || view.value === 'insights') return false
   fn()
 }
 useShortcuts([
@@ -351,6 +352,7 @@ useShortcuts([
   { keys: '3', handler: () => (view.value = 'timeline') },
   { keys: 'escape', handler: () => { if (selection.count.value) selection.clear() } },
   { keys: '4', handler: () => (view.value = 'calendar') },
+  { keys: '5', handler: () => (view.value = 'insights') },
 ])
 
 // --- Actions contextuelles dans la palette de commandes ---
@@ -375,7 +377,7 @@ usePageCommands(() => {
   if (canManage.value) {
     cmds.push(
       { id: 'board-rename', group, label: t('common.rename'), icon: Pencil, keywords: 'renommer rename', run: startRename },
-      { id: 'board-ext', group, label: t('extensions.title'), icon: Puzzle, keywords: 'extensions github mail webhook', run: () => openSettings('extensions') },
+      { id: 'board-ext', group, label: t('extensions.title'), icon: Puzzle, keywords: 'extensions github mail webhook workflow flux limites dormantes stale', run: () => openSettings('extensions') },
       { id: 'board-settings', group, label: t('board.settings'), icon: Settings2, keywords: 'parametres settings board tableau', run: () => openSettings() },
     )
   }
@@ -384,6 +386,16 @@ usePageCommands(() => {
   }
   if (b.github?.length && canManage.value && isAdmin.value) {
     cmds.push({ id: 'board-gh-sync', group, label: t('github.sync'), icon: RefreshCw, keywords: 'github sync synchroniser issues', run: syncGithubNow })
+  }
+  if (isWorkflowActive(b) && (b.stale_days ?? 0) > 0) {
+    cmds.push({
+      id: 'board-filter-stale',
+      group,
+      label: t('command.boardFilterStale'),
+      icon: Clock,
+      keywords: 'filtre filter dormantes stale workflow flux',
+      run: () => { filters.stale.value = !filters.stale.value },
+    })
   }
   for (const [o, icon] of [['github', Github], ['mail', Mail], ['webhook', Webhook]] as [OriginFilter, typeof Github][]) {
     cmds.push({
@@ -427,7 +439,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
       <UiSegmented
         v-model="view"
         class="views"
-        :options="[{ value: 'board', icon: Columns3, label: t('board.views.board'), title: t('board.views.board') }, { value: 'list', icon: List, label: t('board.views.list'), title: t('board.views.list') }, { value: 'timeline', icon: GanttChart, label: t('board.views.timeline'), title: t('board.views.timeline') }, { value: 'calendar', icon: CalendarRange, label: t('planning.boardCalendar'), title: t('planning.boardCalendar') }]"
+        :options="[{ value: 'board', icon: Columns3, label: t('board.views.board'), title: t('board.views.board') }, { value: 'list', icon: List, label: t('board.views.list'), title: t('board.views.list') }, { value: 'timeline', icon: GanttChart, label: t('board.views.timeline'), title: t('board.views.timeline') }, { value: 'calendar', icon: CalendarRange, label: t('planning.boardCalendar'), title: t('planning.boardCalendar') }, { value: 'insights', icon: ChartColumn, label: t('boardInsights.title'), title: t('boardInsights.title') }]"
       />
       <UiMenu v-model:open="boardMenuOpen" :items="boardMenu" placement="bottom-end">
         <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('common.more')" />
@@ -468,6 +480,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
           @rename-column="(id, name) => actions.renameColumn(id, name)"
           @delete-column="(c) => actions.deleteColumn(c)"
           @set-done-column="onSetDone"
+          @open-workflow="openSettings('extensions', 'workflow')"
         />
         <BoardListView
           v-else-if="view === 'list'"
@@ -484,6 +497,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
           @expand="onExpand"
         />
         <BoardCalendarView v-else-if="view === 'calendar'" :board="visible!" :full-board="board" @open="openTask" />
+        <BoardInsights v-else-if="view === 'insights'" :board="board" :tasks="filters.counted.value" :filtered="filters.narrowed.value" @open="openTask" />
         <BoardTimeline v-else :board="visible!" :full-board="board" :can-write="canWrite" @open="openTask" @reschedule="onReschedule" />
 
         <Transition :css="false" @enter="motion.panelRight.onEnter" @leave="motion.panelRight.onLeave">

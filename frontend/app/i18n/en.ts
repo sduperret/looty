@@ -15,6 +15,7 @@ export default {
     generic: 'Something went wrong', forbidden: 'You don’t have permission to do that', not_found: 'Not found',
     unauthorized: 'Session expired', invalid_name: 'Invalid name', last_owner: 'Not possible: this is the last owner',
     invalid_blocker: 'These two tasks cannot be linked', personal_blocker: 'A shared task cannot wait for a personal one', blocker_family: 'A task cannot be linked to its own parent or sub-task', blocker_loop: 'These tasks would block each other', too_many_blockers: 'This task already waits for 50 others', extension_unavailable: 'This extension is not set up on this instance', extension_off: 'This extension is not active on this board',
+    invalid_stale_days: 'The stale task threshold must be between 1 and 365 days', invalid_wip_limit: 'Each column limit must be between 1 and 999', done_column_no_limit: 'The “Done” column cannot have a limit',
     open_subtasks: 'Complete your sub-tasks first', update_check_locked: 'Set by the server (LOOTY_UPDATE_CHECK)', use_toggle_validation: 'Use per-person validation',
     label_not_in_board: 'This label belongs to another board', not_a_member: 'This person is not a member',
     invalid_role: 'Invalid role', invalid_parent: 'Can’t move it there', title_too_long: 'Title is too long',
@@ -123,6 +124,7 @@ export default {
     placeholder: 'Search, #keyword or command…', darkTheme: 'Switch to dark theme', lightTheme: 'Switch to light theme',
     groups: { navigation: 'Navigation', actions: 'Actions', preferences: 'Preferences', board: 'This board', tasks: 'Tasks', content: 'Document content', events: 'Events', files: 'Drive files', boards: 'Boards', projects: 'Projects' },
     boardFilterOrigin: 'Filter by origin: {origin}',
+    boardFilterStale: 'Show or hide stale tasks',
   },
   shortcuts: {
     general: 'General', navigation: 'Navigation', board: 'Board', editor: 'Editor', commandPalette: 'Command palette',

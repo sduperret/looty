@@ -1903,7 +1903,7 @@ async fn the_github_extension_follows_the_linked_repositories(pool: PgPool) {
 
     sqlx::query("UPDATE boards SET private_to = $2 WHERE id = $1").bind(w.board).bind(w.ana).execute(&w.pool).await.unwrap();
     let (_, v) = w.api(w.ana, "GET", &list, Value::Null).await;
-    assert_eq!(v.as_array().unwrap().iter().map(|e| e["key"].as_str().unwrap()).collect::<Vec<_>>(), ["email", "webhook"], "no GitHub on a personal board: {v}");
+    assert_eq!(v.as_array().unwrap().iter().map(|e| e["key"].as_str().unwrap()).collect::<Vec<_>>(), ["email", "webhook", "workflow"], "no GitHub on a personal board: {v}");
 }
 
 #[sqlx::test]
