@@ -16,6 +16,9 @@ const LOOK: Record<string, { icon: typeof CircleCheck; tone: string }> = {
 }
 const look = computed(() => LOOK[data.value?.code ?? ''] ?? { icon: CircleX, tone: 'bad' })
 const VARIABLES = ['GOOGLE_DRIVE_CLIENT_ID', 'GOOGLE_DRIVE_CLIENT_SECRET']
+const ENV = VARIABLES.map((v) => `${v}=`).join('\n')
+// Docker ne transmet au conteneur que les variables citées dans le fichier compose.
+const COMPOSE = VARIABLES.map((v) => `${v}: \${${v}:-}`).join('\n')
 const accepted = computed(() => /^(https:\/\/[^/:]*[a-z][^/:]*\.[^/]+|http:\/\/localhost(:\d+)?)\//i.test(data.value?.redirect_uri ?? ''))
 const guide = computed(() => `https://looty.untypequicode.fr${currentLocale() === 'fr' ? '/fr' : ''}/docs/host/services/#google-drive`)
 
@@ -50,8 +53,12 @@ onMounted(() => { if (useRoute().hash === '#google-drive') root.value?.scrollInt
         <UiButton size="sm" :icon="Copy" @click="copy(data.redirect_uri)">{{ t('common.copy') }}</UiButton>
       </SettingsRow>
       <SettingsRow v-if="data && data.code !== 'google_drive_ok'" :label="t('extStorage.admin.variables')" :hint="t('extStorage.admin.variablesHint')" stacked>
-        <code class="gd-value">{{ VARIABLES.map((v) => `${v}=`).join('\n') }}</code>
-        <UiButton size="sm" :icon="Copy" @click="copy(VARIABLES.map((v) => `${v}=`).join('\n'))">{{ t('common.copy') }}</UiButton>
+        <code class="gd-value">{{ ENV }}</code>
+        <UiButton size="sm" :icon="Copy" @click="copy(ENV)">{{ t('common.copy') }}</UiButton>
+      </SettingsRow>
+      <SettingsRow v-if="data && ['google_drive_off', 'google_drive_half'].includes(data.code)" label="docker-compose.yml" :hint="t('extStorage.admin.compose')" stacked>
+        <code class="gd-value">{{ COMPOSE }}</code>
+        <UiButton size="sm" :icon="Copy" @click="copy(COMPOSE)">{{ t('common.copy') }}</UiButton>
       </SettingsRow>
     </SettingsSection>
   </div>

@@ -75,10 +75,18 @@ GOOGLE_DRIVE_CLIENT_ID=<id>.apps.googleusercontent.com
 GOOGLE_DRIVE_CLIENT_SECRET=<secret>
 ```
 
+If you installed Looty before 0.132.0, also check that your `docker-compose.yml` passes them on: Docker only gives the container the variables named in that file. Under `backend` > `environment`:
+
+```yaml
+      GOOGLE_DRIVE_CLIENT_ID: ${GOOGLE_DRIVE_CLIENT_ID:-}
+      GOOGLE_DRIVE_CLIENT_SECRET: ${GOOGLE_DRIVE_CLIENT_SECRET:-}
+```
+
 9. **Check.** *Administration > Instance > Google Drive* asks Google whether it accepts the client. It cannot check the redirect address or the APIs: attach a file from Google Drive to a page to be sure.
 
 | What you see | What to do |
 |---|---|
+| Looty: not turned on yet, or a variable is missing, although `.env` is filled in | The variables do not reach the container: add the lines above to `docker-compose.yml`, then run `docker compose up -d`. `docker compose restart` is not enough. |
 | Looty: Google refuses the client | The ID or the secret is wrong, or the client was deleted. Copy them again, without spaces. |
 | Google: `redirect_uri_mismatch` | The redirect address of the client is not exactly the one shown by Looty. A change can take a few minutes to apply. |
 | Google: `access_denied` | The app is in testing and this person is not a test user, or it is internal and they are outside your Google Workspace. |
