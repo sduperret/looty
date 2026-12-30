@@ -408,6 +408,7 @@ dependencies = [
  "lettre",
  "libc",
  "lol_html",
+ "looty-ai-pages",
  "looty-tunnel-relay",
  "lopdf",
  "mail-auth",
@@ -2851,6 +2852,14 @@ dependencies = [
  "precomputed-hash",
  "selectors",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "looty-ai-pages"
+version = "0.0.0"
+dependencies = [
+ "uuid",
+ "yrs",
 ]
 
 [[package]]

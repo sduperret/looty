@@ -11,6 +11,7 @@ members = ["crates/*"]
 default-members = [".", "crates/*"]
 
 [dependencies]
+looty-ai-pages = { path = "crates/ai-pages" }
 looty-tunnel-relay = { path = "crates/tunnel-relay" }
 libc = "0.2"
 axum = { version = "0.8", features = ["ws", "multipart"] }
@@ -65,6 +66,9 @@ lol_html = "2"
 resvg = "0.51"
 rmcp = { version = "3.17", default-features = false, features = ["server", "transport-streamable-http-server"] }
 mail-auth = { version = "0.17", default-features = false, features = ["aws-lc-rs"] }
+
+[dev-dependencies]
+looty-ai-pages = { path = "crates/ai-pages", features = ["test-helpers"] }
 
 [target.'cfg(not(target_env = "msvc"))'.dependencies]
 mimalloc = { version = "0.1", default-features = false }

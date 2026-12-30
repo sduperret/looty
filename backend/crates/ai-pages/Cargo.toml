@@ -1,0 +1,14 @@
+[package]
+name = "looty-ai-pages"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[features]
+# Documents d'exemple pour les tests du serveur (cfg(test) ne passe pas d'une crate à l'autre).
+test-helpers = []
+
+[dependencies]
+uuid = { version = "1.8", features = ["serde", "v4"] }
+yrs = "0.28"
