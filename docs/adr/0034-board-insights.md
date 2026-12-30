@@ -1,0 +1,20 @@
+# 0034 - Board insights: computed in the browser, from what the person can see
+
+Status: accepted (`frontend/app/utils/boardInsights.ts`)
+
+GLOSSARY: *Synthèse*.
+
+Context: people want to see how a project is going without counting cards. The home page is personal ("what do I have to do?"), and the Prometheus endpoint describes the instance, with one token for everything.
+
+Decision: **a fifth view of the board, computed in the browser from the tasks the board already loaded.**
+
+- **No new route.** The board already holds every task the person may see, so personal tasks stay private and the filters apply without being written a second time on the server.
+- **Always there, not an extension** (ADR 0031): it helps any board. It shows column limits and stale tasks when the *Workflow* extension is on.
+- **Completed tasks always count**, even when the board hides them, otherwise progress would read 0%.
+- **A column limit is only drawn next to the count it applies to.** The limit ignores filters and sub-tasks; as soon as the view counts something else, the limit disappears.
+- **By person, only open work.** A ranking of completed tasks would turn the view into a way to watch people.
+- It is not called *Statistiques* / *Analytics*: that page measures how members use the space, and is for administrators.
+
+## Left out
+
+Metrics in Prometheus (no notion of members, roles or filters), the average time spent in each column (only the last arrival is kept), and Android.

@@ -74,12 +74,12 @@ export function useBoardFilters(board: Ref<Board | null | undefined>) {
     setQuery({ q: undefined, assignee: undefined, label: undefined, priority: undefined, due: undefined, origin: undefined, wont: undefined, blocked: undefined, stale: undefined, done: undefined })
   }
 
-  function matches(t: Task): boolean {
+  function matches(t: Task, done = doneMode.value): boolean {
     return matchesTask(
       t,
       {
         q: q.value,
-        doneMode: doneMode.value,
+        doneMode: done,
         wontDo: wontDo.value,
         blocked: blocked.value,
         stale: stale.value,
@@ -106,7 +106,12 @@ export function useBoardFilters(board: Ref<Board | null | undefined>) {
     }
   })
 
-  return { q, wontDo, blocked, stale, assignees, labels, priorities, due, origins, showDone, doneMode, showSubtasks, activeCount, clear, filtered, matches, sort, sortDir }
+  /** Pour la synthèse : les mêmes tâches, terminées comprises, sinon l'avancement serait faux. */
+  const counted = computed<Task[]>(() => allTasks(board.value).filter((t) => (showSubtasks.value || hasOwnCard(t)) && matches(t, 'show')))
+  /** Un filtre autre que l'affichage des tâches terminées est actif. */
+  const narrowed = computed(() => activeCount.value > (showDone.value ? 0 : 1))
+
+  return { counted, narrowed, q, wontDo, blocked, stale, assignees, labels, priorities, due, origins, showDone, doneMode, showSubtasks, activeCount, clear, filtered, matches, sort, sortDir }
 }
 
 export type BoardFilters = ReturnType<typeof useBoardFilters>

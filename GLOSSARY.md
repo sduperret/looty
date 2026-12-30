@@ -381,6 +381,10 @@ _Avoid_: webhook (seul), jeton d'accès, formulaire
 Tableau (colonnes, étiquettes, tâches types) ou document enregistré par un administrateur d'un espace, proposé aux membres qui peuvent créer. Looty en fournit quelques-uns (suivi de projet, rétrospective, compte rendu de réunion, notes de cours, compte rendu de TP). Un élément personnel ne devient jamais un modèle. Pour les présentations : cinq modèles fournis (rapport, pitch, cours, réunion, portfolio) et les présentations qu'un administrateur marque « modèle », partagées avec tout l'espace ; la copie ne reprend ni commentaires, ni versions, ni pièces jointes.
 _Avoid_: gabarit, template (en français)
 
+**Synthèse** (en anglais : *Insights*) :
+Vue d'un tableau qui résume ses tâches en chiffres et en graphiques : avancement, retards, répartition par colonne et par personne, échéances. Elle suit les filtres actifs et compte seulement ce que la personne a le droit de voir. Toujours présente, elle n'est pas une *extension*. À ne pas confondre avec les *Statistiques*, qui mesurent l'usage de l'espace par ses membres et sont réservées aux administrateurs.
+_Avoid_: tableau de bord, dashboard, KPI, statistiques du tableau
+
 **Extension**:
 Module fourni par Looty qu'on active sur un tableau dans ses paramètres : GitHub, Tâches par mail ou Webhook entrant. Inactive, elle n'affiche rien et ne fait rien ; la désactiver ne supprime aucune tâche, mais celle de GitHub délie les dépôts. À ne pas confondre avec une fonction toujours présente, comme les *dépendances*.
 _Avoid_: power-up, plugin, module complémentaire, greffon

@@ -28,6 +28,9 @@ export interface BoardFilterContext {
   now?: Date
 }
 
+/** Minuit, heure locale, du jour de `d`. */
+export const localDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+
 /** Indique si une tâche correspond aux filtres actifs d'un tableau. */
 export function matchesTask(t: Task, c: BoardFilterCriteria, ctx: BoardFilterContext): boolean {
   if (c.doneMode === 'hide' && t.is_completed) return false
@@ -51,9 +54,8 @@ export function matchesTask(t: Task, c: BoardFilterCriteria, ctx: BoardFilterCon
   }
   if (c.due.length) {
     const now = ctx.now ?? new Date()
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-    const d = t.due_date ? new Date(t.due_date) : null
-    const day = d ? new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : null
+    const today = localDay(now)
+    const day = t.due_date ? localDay(new Date(t.due_date)) : null
     const ok = c.due.some((f) => {
       if (f === 'none') return day === null
       if (day === null) return false

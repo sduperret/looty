@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Kanban, Columns3, List, GanttChart, Settings2, MoreHorizontal, Link2, Trash2, Pencil, Plus, SearchX, ExternalLink, CircleCheck, Clock, Mail, Signal, UserRound, Tag, CalendarDays, ArrowRightLeft, CalendarRange, FileSpreadsheet, ListTree, Puzzle, RefreshCw, Github, Webhook } from 'lucide-vue-next'
+import { Kanban, Columns3, List, GanttChart, Settings2, MoreHorizontal, Link2, Trash2, Pencil, Plus, SearchX, ExternalLink, CircleCheck, Clock, Mail, Signal, UserRound, Tag, CalendarDays, ArrowRightLeft, CalendarRange, ChartColumn, FileSpreadsheet, ListTree, Puzzle, RefreshCw, Github, Webhook } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
 import { api } from '~/composables/api'
 import { boardKey } from '~/composables/useRealtime'
@@ -46,8 +46,8 @@ const boardId = computed(() => route.params.board as string)
 const { data: board, isLoading, error } = useBoardQuery(boardId)
 const actions = useBoardActions(boardId)
 const filters = useBoardFilters(board)
-const view = computed<'board' | 'list' | 'timeline' | 'calendar'>({
-  get: () => (['list', 'timeline', 'calendar'].includes(route.query.view as string) ? (route.query.view as any) : 'board'),
+const view = computed<'board' | 'list' | 'timeline' | 'calendar' | 'insights'>({
+  get: () => (['list', 'timeline', 'calendar', 'insights'].includes(route.query.view as string) ? (route.query.view as any) : 'board'),
   set: (v) => router.replace({ query: { ...route.query, view: v === 'board' ? undefined : v } }),
 })
 
@@ -322,7 +322,7 @@ async function shiftColumn(dir: number) {
 const toolbar = ref<{ openSearch: () => void; openFilters: () => void } | null>(null)
 const panelOpen = computed(() => !!taskId.value)
 const when = (fn: () => void) => () => {
-  if (panelOpen.value || view.value === 'timeline' || view.value === 'calendar') return false
+  if (panelOpen.value || view.value === 'timeline' || view.value === 'calendar' || view.value === 'insights') return false
   fn()
 }
 useShortcuts([
@@ -352,6 +352,7 @@ useShortcuts([
   { keys: '3', handler: () => (view.value = 'timeline') },
   { keys: 'escape', handler: () => { if (selection.count.value) selection.clear() } },
   { keys: '4', handler: () => (view.value = 'calendar') },
+  { keys: '5', handler: () => (view.value = 'insights') },
 ])
 
 // --- Actions contextuelles dans la palette de commandes ---
@@ -438,7 +439,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
       <UiSegmented
         v-model="view"
         class="views"
-        :options="[{ value: 'board', icon: Columns3, label: t('board.views.board'), title: t('board.views.board') }, { value: 'list', icon: List, label: t('board.views.list'), title: t('board.views.list') }, { value: 'timeline', icon: GanttChart, label: t('board.views.timeline'), title: t('board.views.timeline') }, { value: 'calendar', icon: CalendarRange, label: t('planning.boardCalendar'), title: t('planning.boardCalendar') }]"
+        :options="[{ value: 'board', icon: Columns3, label: t('board.views.board'), title: t('board.views.board') }, { value: 'list', icon: List, label: t('board.views.list'), title: t('board.views.list') }, { value: 'timeline', icon: GanttChart, label: t('board.views.timeline'), title: t('board.views.timeline') }, { value: 'calendar', icon: CalendarRange, label: t('planning.boardCalendar'), title: t('planning.boardCalendar') }, { value: 'insights', icon: ChartColumn, label: t('boardInsights.title'), title: t('boardInsights.title') }]"
       />
       <UiMenu v-model:open="boardMenuOpen" :items="boardMenu" placement="bottom-end">
         <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('common.more')" />
@@ -496,6 +497,7 @@ useHead({ title: () => board.value?.name ?? t('nav.boards') })
           @expand="onExpand"
         />
         <BoardCalendarView v-else-if="view === 'calendar'" :board="visible!" :full-board="board" @open="openTask" />
+        <BoardInsights v-else-if="view === 'insights'" :board="board" :tasks="filters.counted.value" :filtered="filters.narrowed.value" @open="openTask" />
         <BoardTimeline v-else :board="visible!" :full-board="board" :can-write="canWrite" @open="openTask" @reschedule="onReschedule" />
 
         <Transition :css="false" @enter="motion.panelRight.onEnter" @leave="motion.panelRight.onLeave">

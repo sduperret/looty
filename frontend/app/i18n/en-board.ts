@@ -126,6 +126,14 @@ export default {
     leaveMessage: 'Your changes to the workflow settings will be lost.',
     leave: 'Leave',
   },
+  boardInsights: {
+    title: 'Insights', done: 'Completed', ofTotal: '{done} of {total}', open: 'Open', overdue: 'Overdue', blocked: 'Blocked', stale: 'Stale',
+    charts: { columns: 'Tasks by column', people: 'Open tasks by person', due: 'Upcoming due dates', oldest: 'Longest in their column' },
+    dueBuckets: { overdue: 'Overdue', thisWeek: 'This week', nextWeek: 'Next week', inTwoWeeks: 'In two weeks', later: 'Later', none: 'No due date' },
+    unassigned: 'Unassigned', formerMember: 'Former member', others: { one: '1 other person', other: '{count} other people' },
+    limit: '{count} tasks for a limit of {limit}', noOpen: 'No open tasks.', noOldest: 'No task has been waiting for more than a day.',
+    empty: 'Nothing to sum up yet', emptyHint: 'Insights fill up with the tasks of the board.', emptyFiltered: 'No task matches the filters.',
+  },
   boardHooks: {
     intro: 'Each webhook has its own secret address. It only acts on the tasks it created, and can read nothing.', docs: 'Message format and examples',
     new: 'New webhook', edit: 'Edit the webhook', name: 'Name', namePlaceholder: 'Backups', last: 'last message {time}', never: 'No message received yet.',

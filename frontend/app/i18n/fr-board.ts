@@ -126,6 +126,14 @@ export default {
     leaveMessage: 'Vos modifications des réglages de flux de travail seront perdues.',
     leave: 'Quitter',
   },
+  boardInsights: {
+    title: 'Synthèse', done: 'Terminées', ofTotal: '{done} sur {total}', open: 'Ouvertes', overdue: 'En retard', blocked: 'Bloquées', stale: 'Dormantes',
+    charts: { columns: 'Tâches par colonne', people: 'Tâches ouvertes par personne', due: 'Échéances à venir', oldest: 'Les plus anciennes dans leur colonne' },
+    dueBuckets: { overdue: 'En retard', thisWeek: 'Cette semaine', nextWeek: 'Semaine prochaine', inTwoWeeks: 'Dans deux semaines', later: 'Plus tard', none: 'Sans échéance' },
+    unassigned: 'Non assignées', formerMember: 'Ancien membre', others: { one: '1 autre personne', other: '{count} autres personnes' },
+    limit: '{count} tâches pour une limite de {limit}', noOpen: 'Aucune tâche ouverte.', noOldest: 'Aucune tâche n’attend depuis plus d’un jour.',
+    empty: 'Rien à résumer', emptyHint: 'La synthèse se remplit avec les tâches du tableau.', emptyFiltered: 'Aucune tâche ne correspond aux filtres.',
+  },
   boardHooks: {
     intro: 'Chaque webhook a sa propre adresse secrète. Il n’agit que sur les tâches qu’il a créées, et ne peut rien lire.', docs: 'Format des messages et exemples',
     new: 'Nouveau webhook', edit: 'Modifier le webhook', name: 'Nom', namePlaceholder: 'Sauvegardes', last: 'dernier message {time}', never: 'Aucun message reçu pour l’instant.',
