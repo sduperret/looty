@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MessageSquare, MoreHorizontal, Pencil, Trash2, RotateCcw, ArrowRight, CircleCheck, CircleDot, UserPlus, UserMinus, Tag, Paperclip, Plus, Type, AlignLeft, Signal, CalendarDays, ListTree, LockKeyhole } from 'lucide-vue-next'
+import { Mail, MessageSquare, MoreHorizontal, Pencil, Trash2, RotateCcw, ArrowRight, CircleCheck, CircleDot, UserPlus, UserMinus, Tag, Paperclip, Plus, Type, AlignLeft, Signal, CalendarDays, ListTree, LockKeyhole, Hourglass } from 'lucide-vue-next'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { Board, BoardGithub, TaskActivity, TaskComment } from '~/types'
 import type { MenuItem } from '~/components/ui/Menu.vue'
@@ -41,6 +41,7 @@ function describe(a: TaskActivity): { icon: any; text: string } {
   const ov = a.old_value ?? {}
   switch (a.activity_type) {
     case 'create': return { icon: Plus, text: t('history.created') }
+    case 'from_mail': return { icon: Mail, text: [t('history.fromMail'), ...(nv.removed ?? []).map((r: string) => t(`mailIntake.removed.${r}`)), nv.left_out?.length ? (nv.left_out[0] === '*' ? t('mailIntake.filesFailed') : t('mailIntake.leftOut', { names: nv.left_out.join(', ') })) : ''].filter(Boolean).join(' ') }
     case 'create_issue': return { icon: CircleDot, text: t('history.issueCreated', { number: nv.number ?? '' }) }
     case 'move_column': return { icon: ArrowRight, text: t('history.moved', { from: colName(ov.column_id), to: colName(nv.column_id) }) }
     case 'toggle_validation': return nv.is_completed ? { icon: CircleCheck, text: t('history.completed') } : { icon: CircleDot, text: t('history.reopened') }
@@ -52,11 +53,14 @@ function describe(a: TaskActivity): { icon: any; text: string } {
     case 'update_title': return { icon: Type, text: t('history.renamed', { title: nv.title ?? '' }) }
     case 'update_description': return { icon: AlignLeft, text: t('history.description') }
     case 'set_parent': return { icon: ListTree, text: nv.title ? t('history.parentSet', { title: nv.title }) : t('history.parentRemoved') }
+    case 'add_blocker': return { icon: Hourglass, text: t('taskLinks.added', { title: nv.title ?? '' }) }
+    case 'remove_blocker': return { icon: Hourglass, text: t('taskLinks.removed', { title: ov.title ?? '' }) }
     case 'update_priority': return { icon: Signal, text: t('history.priority', { p: t(`priority.${nv.priority ?? 0}`) }) }
     case 'update_due_date': return { icon: CalendarDays, text: nv.due_date ? t('history.due', { date: formatDateTime(nv.due_date) }) : t('history.dueRemoved') }
     default: return { icon: CircleDot, text: t('history.updated') }
   }
 }
+const originalOpen = ref(false)
 const restorable = (a: TaskActivity) => props.canWrite && ['update_title', 'update_description'].includes(a.activity_type)
 
 async function restore(a: TaskActivity) {
@@ -134,6 +138,7 @@ function commentMenu(c: TaskComment): MenuItem[] {
           <span class="act-text">
             <strong>{{ signedVia(member(e.a.user_id)?.name ?? t('common.unknown'), e.a.via) }}</strong> {{ describe(e.a).text }}
           </span>
+          <button v-if="e.a.activity_type === 'from_mail' && e.a.user_id === user?.id" class="act-link" @click="originalOpen = true">{{ t('mailIntake.original') }}</button>
           <UiTooltip v-if="restorable(e.a)" :text="t('history.restore')">
             <button class="act-restore" :aria-label="t('history.restore')" @click="restore(e.a)"><RotateCcw :size="12" /></button>
           </UiTooltip>
@@ -162,7 +167,8 @@ function commentMenu(c: TaskComment): MenuItem[] {
         </div>
       </li>
     </ol>
-    <p v-else class="act-empty tp-empty">{{ t('comments.empty') }}</p>
+    <TaskMailOriginal v-model:open="originalOpen" :task-id="taskId" />
+    <p v-if="comments && !entries.length" class="act-empty tp-empty">{{ t('comments.empty') }}</p>
 
     <div class="composer">
       <UiAvatar :name="user?.name" :src="user?.avatar_url" :size="24" />
@@ -196,6 +202,9 @@ function commentMenu(c: TaskComment): MenuItem[] {
 .act-text { flex: 1; min-width: 0; color: var(--text-2); font-size: var(--fs-md); line-height: 1.45; }
 .act-text strong { color: var(--text); font-weight: 600; }
 .act-time { flex: none; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.act-link { flex: none; color: var(--accent-text); font-size: var(--fs-sm); border-radius: var(--r-xs); }
+.act-link:hover { text-decoration: underline; }
+.act-link:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .act-restore { width: 22px; height: 22px; display: grid; place-items: center; border-radius: var(--r-xs); color: var(--text-2); }
 .act-restore:hover { background: var(--bg-hover); color: var(--text); }
 .comment { padding: 10px 12px 12px 16px; }

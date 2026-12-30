@@ -27,6 +27,7 @@ struct Row {
     start_date: Option<DateTime<Utc>>,
     due_date: Option<DateTime<Utc>>,
     parent_title: Option<String>,
+    blockers: Option<String>,
     repeat: Option<String>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -111,9 +112,9 @@ fn repeat(r: Option<&str>, fr: bool) -> &'static str {
 
 fn header_row(fr: bool) -> Vec<String> {
     let h: &[&str] = if fr {
-        &["Titre", "Colonne", "Terminée", "Priorité", "Étiquettes", "Personnes", "Début", "Échéance", "Tâche parente", "Répétition", "Créée le", "Modifiée le", "Description"]
+        &["Titre", "Colonne", "Terminée", "Priorité", "Étiquettes", "Personnes", "Début", "Échéance", "Tâche parente", "Bloquée par", "Répétition", "Créée le", "Modifiée le", "Description"]
     } else {
-        &["Title", "Column", "Done", "Priority", "Labels", "Assignees", "Start", "Due", "Parent task", "Repeat", "Created", "Updated", "Description"]
+        &["Title", "Column", "Done", "Priority", "Labels", "Assignees", "Start", "Due", "Parent task", "Blocked by", "Repeat", "Created", "Updated", "Description"]
     };
     h.iter().map(|s| s.to_string()).collect()
 }
@@ -133,6 +134,7 @@ fn render(rows: &[Row], fr: bool, tz: Option<chrono_tz::Tz>) -> String {
             date(r.start_date, tz),
             date(r.due_date, tz),
             r.parent_title.clone().unwrap_or_default(),
+            r.blockers.clone().unwrap_or_default(),
             repeat(r.repeat.as_deref(), fr).to_string(),
             date(Some(r.created_at), tz),
             date(Some(r.updated_at), tz),
@@ -171,7 +173,9 @@ pub async fn export_csv(State(pool): State<PgPool>, user: AuthUser, Path(board_i
         "SELECT t.title, c.name AS column_name, t.is_completed, t.priority,
                 (SELECT string_agg(l.name, ', ' ORDER BY l.name) FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE tl.task_id = t.id) AS labels,
                 (SELECT string_agg(u.name, ', ' ORDER BY u.name) FROM task_assignees ta JOIN users u ON u.id::text = ta.user_id WHERE ta.task_id = t.id) AS assignees,
-                t.start_date, t.due_date, p.title AS parent_title, t.repeat, t.created_at, t.updated_at, t.description
+                t.start_date, t.due_date, p.title AS parent_title,
+                (SELECT string_agg(b.title, ', ' ORDER BY b.title) FROM live_task_dependencies d JOIN tasks b ON b.id = d.blocker_id WHERE d.task_id = t.id) AS blockers,
+                t.repeat, t.created_at, t.updated_at, t.description
          FROM tasks t
          JOIN board_columns c ON c.id = t.column_id
          LEFT JOIN tasks p ON p.id = t.parent_id
@@ -230,6 +234,7 @@ mod tests {
             start_date: None,
             due_date: Some(Utc.with_ymd_and_hms(2026, 11, 10, 12, 0, 0).unwrap()),
             parent_title: None,
+            blockers: Some("Plan".into()),
             repeat: Some("weekly".into()),
             created_at: at,
             updated_at: at,
@@ -240,7 +245,7 @@ mod tests {
         assert!(lines.next().unwrap().starts_with("\u{feff}Titre,Colonne,Terminée"));
         assert_eq!(
             lines.next().unwrap(),
-            "\"Rapport, version 2\",À faire,Non,Haute,\"Maths, Projet\",Alice,,2026-11-10,,Chaque semaine,2026-11-03 14:00,2026-11-03 14:00,Relire"
+            "\"Rapport, version 2\",À faire,Non,Haute,\"Maths, Projet\",Alice,,2026-11-10,,Plan,Chaque semaine,2026-11-03 14:00,2026-11-03 14:00,Relire"
         );
     }
 

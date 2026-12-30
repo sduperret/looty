@@ -34,7 +34,7 @@ How to bring any screen of Looty (web app, presentation site, Android app) to th
 - **Surfaces**: a calm card is `background: var(--bg-card)`, `border: 1px solid var(--border)`, `border-radius: var(--r-md)` and `box-shadow: var(--shadow-card)`. Never nest cards.
 - **Panel header**: a lucide icon in `--text-2`, then the title in `--font-display` 16px/600, then a quiet link on the right (`--fs-sm`, `--text-2`, arrow icon).
 - **Rows**: hairline rows (`border-top: 1px solid var(--border)`), 10px vertical and 16px side padding, `--fs-md`. Meta on the right in `--text-2`. Times, counts and ids in `--font-mono`.
-- **Page titles**: large, in `--font-display`, with quiet meta in `--text-2` below. One primary action per screen.
+- **Page titles**: once per screen. A list page has its title in the header (`AppPageHeader heading`), not repeated in the content; an item (document, training) or a settings section shows its own title large, in `--font-display`, with quiet meta in `--text-2` below. One primary action per screen.
 - **States**: designed empty states (short sentence plus the action), loading skeletons (`.skeleton`, themed by `loading.css`), and error, disabled and focus states.
 - **Banned**:
   - hero-metric tiles (big number + small label + icon) as page structure;

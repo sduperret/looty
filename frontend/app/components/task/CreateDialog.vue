@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { useGroups } from '~/composables/useGroups'
-import { Kanban, ChevronRight, CalendarDays, CalendarClock, CalendarRange, Repeat, Tag, UserRound, Users, LockKeyhole, Maximize2, Minimize2 } from 'lucide-vue-next'
+import { Kanban, ChevronRight, CalendarDays, CalendarClock, CalendarRange, Paperclip, Repeat, Tag, UserRound, Users, LockKeyhole, Maximize2, Minimize2 } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useLocalStorage } from '@vueuse/core'
 import type { Board, Priority, TaskRepeat } from '~/types'
 import type { CalEvent } from '~/composables/useCalendar'
 import { isTimed, timeOf } from '~/utils/dates'
-import { useUi } from '~/composables/useUi'
+import { fileSize } from '~/composables/useProjects'
+import { useUi, type CreateTaskDefaults } from '~/composables/useUi'
 import { useWorkspace, links } from '~/composables/useWorkspace'
 import { useBoardActions, columnProgress } from '~/composables/useBoard'
 import { useIssueChoice } from '~/composables/useIssueChoice'
@@ -43,6 +44,9 @@ const repeat = ref<TaskRepeat | null>(null)
 const linkedEvent = ref<CalEvent | null>(null)
 const perPerson = ref(false)
 const requireAll = ref(true)
+/** Tâche créée depuis un mail : pièces jointes à copier (cochées au départ). */
+const mail = ref<CreateTaskDefaults['mail']>()
+const files = ref<number[]>([])
 const createMore = ref(false)
 /** Tâche personnelle : visible de soi seul (d'office dans un tableau personnel). */
 const personal = ref(false)
@@ -100,7 +104,9 @@ watch(createTaskOpen, (v) => {
   const d = createTaskDefaults.value
   if (d.full) full.value = true
   title.value = d.title ?? ''
-  description.value = textToHtml(d.description ?? '')
+  description.value = d.html ?? textToHtml(d.description ?? '')
+  mail.value = d.mail
+  files.value = d.mail?.attachments.map((a) => a.index) ?? []
   priority.value = d.priority ?? 0
   assignees.value = [...(d.assignees ?? [])]
   groupIds.value = []
@@ -123,6 +129,14 @@ watch(boardId, (id, prev) => { if (prev !== undefined && id !== prev) { resetIss
 watch([startDate, dueDate], ([s, d]) => { if (!s && !d) repeat.value = null })
 
 const column = computed(() => board.value?.columns.find((c) => c.id === columnId.value))
+
+async function copyFiles(m: NonNullable<CreateTaskDefaults['mail']>, taskId: string) {
+  try {
+    const r = await api<{ left_out: string[] }>(`/api/mail/accounts/${m.account}/folder/task-attachments`, { method: 'POST', body: { name: m.folder, uid: m.uid, task_id: taskId, indexes: files.value }, silent: true })
+    if (r.left_out.length) toast.error(t('mailIntake.leftOut', { names: r.left_out.join(', ') }))
+    qc.invalidateQueries({ queryKey: ['attachments', taskId] })
+  } catch { toast.error(t('mailIntake.filesFailed')) }
+}
 
 async function submit() {
   if (!title.value.trim() || !columnId.value || saving.value) return
@@ -148,7 +162,9 @@ async function submit() {
     })
     const number = issue.value !== null ? (await createIssue(task.id, issue.value).catch(() => null))?.github?.number : undefined
     toast.success(number ? t('github.taskAndIssueCreated', { number }) : t('task.created'), { action: { label: t('common.open'), run: () => navigateTo(links.task(wsId.value, boardId.value!, task.id)) } })
+    if (mail.value && files.value.length) await copyFiles(mail.value, task.id)
     if (createMore.value) {
+      mail.value = undefined
       title.value = ''
       description.value = ''
       titleInput.value?.focus()
@@ -185,6 +201,11 @@ async function onCreateLabel(name: string, color: string) {
           <div class="ct-desc">
             <EditorLite v-model="description" :placeholder="t('task.descriptionPlaceholder')" submit-on-enter @submit="submit" />
           </div>
+          <p v-if="mail?.removed.length" class="ct-note" role="status">{{ mail.removed.map((r) => t(`mailIntake.removed.${r}`)).join(' ') }}</p>
+          <fieldset v-if="mail?.attachments.length" class="ct-files">
+            <legend>{{ t('mailIntake.files') }}</legend>
+            <label v-for="a in mail.attachments" :key="a.index"><input v-model="files" type="checkbox" :value="a.index"> <Paperclip :size="12" aria-hidden="true" /> <span class="truncate">{{ a.name }}</span> <small>{{ fileSize(a.size) }}</small></label>
+          </fieldset>
 
           <!-- Création rapide : les propriétés en pastilles. -->
           <template v-if="!full">
@@ -367,6 +388,12 @@ async function onCreateLabel(name: string, color: string) {
 /* Propriétés du formulaire complet : lignes fines, libellé à gauche, valeur à droite. */
 .ct-side { display: flex; flex-direction: column; margin: -4px -4px 0 0; padding: 0 0 8px; border-left: 1px solid var(--border); }
 .ct-props { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--border); }
+.ct-files { display: flex; flex-direction: column; margin: 4px 0 0; padding: 0; border: 0; max-height: 132px; overflow-y: auto; }
+.ct-files legend { padding: 0 0 2px; color: var(--text-2); font-size: var(--fs-sm); font-weight: 500; }
+.ct-files label { display: flex; align-items: center; gap: 8px; min-height: 26px; color: var(--text); font-size: var(--fs-sm); cursor: pointer; }
+.ct-files input { flex: none; accent-color: var(--accent); }
+.ct-files svg { flex: none; color: var(--text-2); }
+.ct-files small { flex: none; color: var(--text-2); }
 .ct-note { margin: 4px 0 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; }
 .chip {
   display: inline-flex;

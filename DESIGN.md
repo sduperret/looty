@@ -199,7 +199,7 @@ Each accent overrides `--accent`, `--accent-hover`, `--accent-soft`, `--accent-t
 
 ## Layout
 
-Fixed app frame identical in every theme: sidebar `--sidebar-w` 244px, page header `--header-h` 46px, safe-area insets `--safe-top` / `--safe-bottom`. Controls: buttons 22 / 26 / 30 / 36px (xs/sm/md/lg), inputs 28 / 32 / 38px. Cards pad 10–11px (12px on touch). A theme may tune density through radii and font size only; it does not move, hide or add navigation or controls.
+Fixed app frame identical in every theme: sidebar `--sidebar-w` 244px, page header `--header-h` 46px, safe-area insets `--safe-top` / `--safe-bottom`. Controls: buttons 22 / 26 / 30 / 36px (xs/sm/md/lg), inputs 28 / 32 / 38px. Cards pad 10–11px (12px on touch). Scrolling pages use `.page-body` with one of two centred widths, `.page-read` (760px: feeds, text) or `.page-list` (1040px: lists, cards), and put search and filters in a `.page-bar` at the top; boards, the calendar, mail and My tasks take the full width. The page header adapts to its own width: secondary buttons shrink to their icon (`ph-keep` keeps a label that is a value), the title and the primary action never leave the screen. A theme may tune density through radii and font size only; it does not move, hide or add navigation or controls.
 
 ## Elevation & Depth
 

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { CalendarPlus } from 'lucide-vue-next'
 import type { Board, Task } from '~/types'
-import { columnProgress } from '~/composables/useBoard'
+import { allTasks, columnProgress } from '~/composables/useBoard'
+import { blockersOf, datesConflict, indexTasks } from '~/utils/taskLinks'
 import { useI18n } from '~/composables/useI18n'
 import { useBreakpoint } from '~/composables/useBreakpoint'
 
@@ -56,6 +57,28 @@ function barGeom(tk: Task) {
   if (e < s) [s, e] = [e, s]
   return { left: ((s - range.value.start) / DAY) * dayW.value, width: ((e - s) / DAY + 1) * dayW.value }
 }
+
+// --- Dépendances : de la fin de la bloquante au début de la bloquée ---
+const ROW = 38
+const byId = computed(() => indexTasks(allTasks(props.fullBoard)))
+const arrows = computed(() => {
+  const rows = new Map(scheduled.value.map(({ tk }, i) => [tk.id, i]))
+  return scheduled.value.flatMap(({ tk }, to) => blockersOf(tk, byId.value, props.fullBoard.id).flatMap((b) => {
+    const from = rows.get(b.id)
+    const blocker = byId.value.get(b.id)
+    if (from === undefined || !blocker) return []
+    const a = barGeom(blocker)
+    const x1 = a.left + a.width
+    const x2 = barGeom(tk).left
+    const y1 = from * ROW + ROW / 2
+    const y2 = to * ROW + ROW / 2
+    // Pas la place de passer entre les deux barres : contour par la ligne qui les sépare.
+    const path = x2 - x1 >= 16
+      ? `M${x1} ${y1}H${x1 + 8}V${y2}H${x2 - 5}`
+      : `M${x1} ${y1}H${x1 + 8}V${y2 + (to > from ? -ROW / 2 : ROW / 2)}H${x2 - 12}V${y2}H${x2 - 5}`
+    return [{ key: `${b.id}>${tk.id}`, path, head: `M${x2 - 6} ${y2 - 4}L${x2} ${y2}L${x2 - 6} ${y2 + 4}Z`, late: datesConflict(blocker, tk), done: b.is_completed || tk.is_completed }]
+  }))
+})
 
 function onDown(e: PointerEvent, tk: Task, mode: 'move' | 'start' | 'end') {
   if (!props.canWrite) return
@@ -133,6 +156,9 @@ watch(zoom, () => nextTick(scrollToToday))
         <!-- Lignes -->
         <div class="tl-body">
           <div class="tl-today" :style="{ left: `${nameW + ((today - range.start) / DAY) * dayW + dayW / 2}px` }" />
+          <svg v-if="arrows.length" class="tl-links" aria-hidden="true" :style="{ left: `${nameW}px` }" :width="days.length * dayW" :height="scheduled.length * ROW">
+            <g v-for="a in arrows" :key="a.key" :class="{ late: a.late, done: a.done }"><path class="tl-link" :d="a.path" /><path class="tl-link-head" :d="a.head" /></g>
+          </svg>
           <div v-for="{ tk, col } in scheduled" :key="tk.id" class="tl-row">
             <button class="tl-name" @click="emit('open', tk)">
               <TaskStatusIcon v-bind="tk.is_completed ? { done: true } : columnProgress(fullBoard, col.id)" :size="14" />
@@ -192,6 +218,12 @@ watch(zoom, () => nextTick(scrollToToday))
 .tl-day.today span { background: var(--accent); color: var(--text-on-accent); border-radius: var(--r-xs); padding: 1px 4px; font-weight: 600; }
 .tl-body { position: relative; }
 .tl-today { position: absolute; top: 0; bottom: 0; width: 1.5px; background: var(--accent); z-index: 1; opacity: 0.7; pointer-events: none; }
+.tl-links { position: absolute; top: 0; z-index: 1; pointer-events: none; color: var(--text-2); }
+.tl-links .late { color: var(--red); }
+.tl-links .done { opacity: 0.5; }
+.tl-link { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.tl-links .late .tl-link { stroke-dasharray: 4 3; }
+.tl-link-head { fill: currentColor; }
 .tl-row { display: flex; height: 38px; border-bottom: 1px solid var(--border); }
 .tl-name {
   position: sticky; left: 0; z-index: 2; width: 260px; flex: none; display: flex; align-items: center; gap: 8px;

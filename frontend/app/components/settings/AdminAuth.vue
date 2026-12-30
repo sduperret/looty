@@ -53,8 +53,8 @@ async function toggle(p: Provider, active: boolean) {
         <div class="p-cb mono">{{ callbackBase }}{{ p.id }}</div>
       </template>
       <UiSwitch :model-value="p.is_active" :label="t('settings.auth.active')" @update:model-value="(v) => toggle(p, v)" />
-      <UiButton size="sm" variant="ghost" :icon="Pencil" @click="openEdit(p)" />
-      <UiButton size="sm" variant="ghost" :icon="Trash2" @click="remove(p)" />
+      <UiButton size="sm" variant="ghost" :icon="Pencil" :aria-label="t('common.edit')" @click="openEdit(p)" />
+      <UiButton size="sm" variant="ghost" :icon="Trash2" :aria-label="t('common.delete')" @click="remove(p)" />
     </SettingsRow>
   </SettingsSection>
 

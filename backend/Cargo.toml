@@ -1,6 +1,6 @@
 [package]
 name = "backend"
-version = "0.124.0"
+version = "0.125.0"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -57,6 +57,7 @@ lol_html = "2"
 # Dessins SVG rendus en PNG pour un client MCP : jamais de ressource externe chargée (resources_dir absent).
 resvg = "0.51"
 rmcp = { version = "3.17", default-features = false, features = ["server", "transport-streamable-http-server"] }
+mail-auth = { version = "0.17", default-features = false, features = ["aws-lc-rs"] }
 
 [target.'cfg(not(target_env = "msvc"))'.dependencies]
 mimalloc = { version = "0.1", default-features = false }

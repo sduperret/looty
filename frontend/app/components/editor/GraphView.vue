@@ -359,7 +359,7 @@ const viewOptions = computed(() => [{ value: 'graph', icon: Eye, title: t('graph
 .gr.selected { box-shadow: 0 0 0 1.5px var(--border-focus); }
 .gr.has-who { box-shadow: 0 0 0 1.5px var(--who); }
 .gr-who { display: inline-flex; gap: 3px; }
-.gr-who i { padding: 0 6px; border-radius: 4px; color: #fff; font: 600 10px/15px var(--font); font-style: normal; }
+.gr-who i { padding: 0 6px; border-radius: 4px; color: var(--text-on-accent); font: 600 10px/15px var(--font); font-style: normal; }
 .gr-bar, .gr-full-bar { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--border); background: var(--bg-panel); }
 .gr-full-bar { height: 44px; }
 .gr-title { font-size: var(--fs-xs); font-weight: 500; color: var(--text-2); font-family: var(--font-mono); cursor: grab; }

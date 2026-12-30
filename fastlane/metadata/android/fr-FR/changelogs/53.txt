@@ -1,0 +1,3 @@
+• Tâches par mail : créez une tâche depuis un mail, confirmez les messages en attente depuis la boîte de réception et consultez le mail d’origine sur la tâche.
+• Dépendances entre tâches : voyez ce qui bloque une tâche ou ce qu’elle bloque sur le tableau et la fiche, avec un avertissement avant de terminer une tâche encore bloquée.
+• Extensions de tableau : les tâches créées par un webhook entrant affichent leur origine dans la fiche de la tâche.

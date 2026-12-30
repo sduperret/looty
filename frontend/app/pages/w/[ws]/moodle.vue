@@ -270,10 +270,11 @@ useHead({ title: () => t('moodle.title') })
 <template>
   <div class="page">
     <AppDemoLock>
-    <AppPageHeader :crumbs="[{ label: conn?.site_name || t('moodle.title'), icon: GraduationCap }]">
+    <AppPageHeader heading :crumbs="[{ label: conn?.site_name || t('moodle.title'), icon: GraduationCap }]">
       <template v-if="connected">
+        <span class="md-who muted truncate">{{ conn!.full_name }}</span>
         <UiTooltip :text="t('moodle.refresh')"><UiButton size="sm" variant="ghost" :icon="RefreshCw" :aria-label="t('moodle.refresh')" @click="refreshAll" /></UiTooltip>
-        <UiButton size="sm" :icon="ExternalLink" @click="openSite()">{{ t('moodle.open') }}</UiButton>
+        <UiButton size="sm" :icon="ExternalLink" :title="t('moodle.open')" @click="openSite()">{{ t('moodle.open') }}</UiButton>
         <UiMenu v-model:open="moreOpen" :items="moreItems" placement="bottom-end">
           <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('common.more')" />
         </UiMenu>
@@ -377,10 +378,6 @@ useHead({ title: () => t('moodle.title') })
       </div>
       <MoodleCourse v-if="courseId" :ws="wsId" :course-id="courseId" :course="courses.byId(courseId)" @back="openCourse(null)" @open="openSite" />
       <template v-else>
-      <div class="md-head">
-        <h1 class="md-title">{{ conn?.site_name || t('moodle.title') }}</h1>
-        <span class="md-who muted">{{ conn!.full_name }}</span>
-      </div>
       <div class="md-tabs">
         <UiSegmented v-model="tab" size="md" :options="[
           { value: 'overview', label: t('moodle.tabs.overview') },
@@ -487,10 +484,9 @@ useHead({ title: () => t('moodle.title') })
 .md-banner.warn { background: color-mix(in srgb, var(--orange) 14%, transparent); color: var(--text); }
 .md-banner.info { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text-2); }
 .md-cancel { align-self: flex-start; }
+.md-who { font-size: var(--fs-sm); max-width: 200px; margin-right: 6px; }
+@container page-header (max-width: 700px) { .md-who { display: none; } }
 .md-tabs { display: flex; align-items: center; gap: 12px; }
-.md-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.md-title { margin: 0; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
-.md-who { font-size: var(--fs-sm); }
 .md-tabs > :last-child:not(:first-child) { margin-left: auto; }
 .md-empty { padding: 12px 0; margin: 0; font-size: var(--fs-sm); }
 .md-msgs { flex: 1; min-height: 420px; display: grid; grid-template-columns: 300px 1fr; border-radius: var(--r-md); background: var(--bg-card); border: 1px solid var(--border); box-shadow: var(--shadow-card); overflow: hidden; }
@@ -532,6 +528,5 @@ useHead({ title: () => t('moodle.title') })
   .md-body { padding: 18px 14px 24px; }
   .md-msgs { grid-template-columns: 1fr; }
   .md-msgs.reading .cv-list, .md-msgs:not(.reading) .cv-thread { display: none; }
-  .md-title { font-size: 26px; }
 }
 </style>

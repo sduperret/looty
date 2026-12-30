@@ -37,6 +37,7 @@ object Notifier {
         COMMENT("comments", GROUP_WORK, NotificationManager.IMPORTANCE_DEFAULT, R.string.ch_comments, R.string.ch_comments_hint),
         DUE("due", GROUP_WORK, NotificationManager.IMPORTANCE_HIGH, R.string.ch_due, R.string.ch_due_hint),
         COMPLETED("completed", GROUP_WORK, NotificationManager.IMPORTANCE_LOW, R.string.ch_completed, R.string.ch_completed_hint),
+        UNBLOCKED("unblocked", GROUP_WORK, NotificationManager.IMPORTANCE_DEFAULT, R.string.ch_unblocked, R.string.ch_unblocked_hint),
         MAIL("mail", GROUP_MESSAGES, NotificationManager.IMPORTANCE_DEFAULT, R.string.ch_mail, R.string.ch_mail_hint),
         MOODLE("moodle", GROUP_MESSAGES, NotificationManager.IMPORTANCE_DEFAULT, R.string.ch_moodle, R.string.ch_moodle_hint),
         EVENTS("events", GROUP_MESSAGES, NotificationManager.IMPORTANCE_DEFAULT, R.string.ch_events, R.string.ch_events_hint),
@@ -51,7 +52,8 @@ object Notifier {
                 "task_comment", "comment" -> COMMENT
                 "task_due", "due_soon" -> DUE
                 "task_completed", "completed" -> COMPLETED
-                "mail_received", "mail" -> MAIL
+                "task_unblocked", "unblocked" -> UNBLOCKED
+                "mail_received", "mail", "mail_confirm" -> MAIL
                 "moodle_received", "moodle" -> MOODLE
                 "event_tag" -> EVENTS
                 "update", "app_update" -> UPDATES
@@ -160,6 +162,7 @@ object Notifier {
             "comment" -> ctx.getString(R.string.n_comment, who)
             "due_soon" -> ctx.getString(R.string.n_due_soon)
             "completed" -> ctx.getString(R.string.n_completed, who)
+            "unblocked" -> ctx.getString(R.string.n_unblocked)
             "mail" -> ctx.getString(R.string.n_mail)
             "moodle" -> ctx.getString(R.string.n_moodle)
             "event_tag" -> ctx.getString(R.string.n_event_tag, who)

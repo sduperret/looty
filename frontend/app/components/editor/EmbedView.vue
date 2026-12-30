@@ -41,7 +41,7 @@ const asked = ref(false)
 <style scoped>
 .emb { margin: 1em 0; border-radius: var(--r-lg); overflow: hidden; background: var(--bg-column); box-shadow: var(--shadow-card); }
 .emb.selected { box-shadow: 0 0 0 1.5px var(--border-focus); }
-.emb-frame { width: 100%; background: #000; }
+.emb-frame { width: 100%; background: var(--bg-code); }
 .emb-ask { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; background: var(--bg-card); color: var(--text-2); font-size: var(--fs-md); line-height: 1.4; text-align: center; }
 .emb-frame iframe { width: 100%; height: 100%; border: 0; display: block; }
 .emb-bar { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 12px; font-size: var(--fs-sm); }

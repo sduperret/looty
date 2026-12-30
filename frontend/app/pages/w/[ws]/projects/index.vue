@@ -118,17 +118,15 @@ useHead({ title: () => t('projects.title') })
 
 <template>
   <div class="pl">
-    <AppPageHeader :crumbs="[{ label: t('projects.title'), icon: FolderCode }]">
-      <div class="pl-search">
-        <Search :size="14" />
-        <input v-model="search" :placeholder="t('projects.search')" :aria-label="t('projects.search')" />
-      </div>
-      <UiSegmented v-model="filter" :options="[{ value: 'all', label: t('projects.all') }, { value: 'latex', label: 'LaTeX', icon: Sigma }, { value: 'site', label: t('projects.sites'), icon: Globe }, { value: 'notebook', label: 'Notebooks', icon: NotebookText }]" />
+    <AppPageHeader heading :crumbs="[{ label: t('projects.title'), icon: FolderCode }]">
       <UiButton v-if="canCreate" size="sm" variant="primary" :icon="Plus" @click="startCreate()">{{ t('projects.new') }}</UiButton>
     </AppPageHeader>
 
-    <div class="pl-body">
-      <h1 class="pl-page-title">{{ t('projects.title') }}</h1>
+    <div class="page-body page-list">
+      <div class="page-bar">
+        <UiInput v-model="search" :icon="Search" size="sm" class="page-search" :placeholder="t('projects.search')" :aria-label="t('projects.search')" />
+        <UiSegmented v-model="filter" :options="[{ value: 'all', label: t('projects.all') }, { value: 'latex', label: 'LaTeX', icon: Sigma }, { value: 'site', label: t('projects.sites'), icon: Globe }, { value: 'notebook', label: 'Notebooks', icon: NotebookText }]" />
+      </div>
       <!-- Galerie de modèles -->
       <section v-if="canCreate && !search" class="pl-gallery">
         <header class="pl-ph"><LayoutTemplate :size="15" /><h2>{{ t('projects.startFrom') }}</h2></header>
@@ -197,14 +195,8 @@ useHead({ title: () => t('projects.title') })
 
 <style scoped>
 .pl { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.pl-body { flex: 1; overflow-y: auto; padding: 28px 40px 56px; }
-.pl-body > * { max-width: 1120px; margin-left: auto; margin-right: auto; }
-.pl-page-title { margin: 0 auto 20px; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
-.pl-h { display: flex; align-items: center; gap: 8px; margin: 0 auto 12px; font-family: var(--font-display); font-size: 16px; font-weight: 600; color: var(--text); }
+.pl-h { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-family: var(--font-display); font-size: 16px; font-weight: 600; color: var(--text); }
 .pl-h svg { color: var(--text-2); }
-.pl-search { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: var(--r-md); background: var(--bg-hover); color: var(--text-3); }
-.pl-search input { border: 0; background: transparent; color: var(--text); width: 180px; font-size: var(--fs-sm); }
-.pl-search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 
 /* Galerie : panneau calme, lignes fines */
 .pl-gallery { margin-bottom: 28px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-card); overflow: hidden; }
@@ -259,5 +251,4 @@ useHead({ title: () => t('projects.title') })
 .pc-tpl span, .pc-docs span { display: flex; flex-direction: column; }
 .pc-tpl small, .pc-docs small { color: var(--text-3); font-size: var(--fs-sm); }
 .pc-docs { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; padding: 10px; border-radius: var(--r-md); background: var(--bg-hover); }
-@media (max-width: 639px) { .pl-search input { width: 110px; } .pl-body { padding: 18px 14px 40px; } .pl-page-title { font-size: 26px; } }
 </style>

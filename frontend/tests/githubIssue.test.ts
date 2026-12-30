@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { branchName, matchesIssue, proposedRepo } from '../app/utils/githubIssue.ts'
+import { branchName, matchesIssue, proposedRepo, repoFrom } from '../app/utils/githubIssue.ts'
 
-const task = { github: { number: 142, url: '', repo: 'Acme/site', state_by: null } }
+const task = { github: { number: 142, url: '', repo: 'Acme/site', state_by: null, followed: false, state: 'open' as const } }
 
 test('an issue is found by its number, with or without the repository', () => {
   for (const q of ['142', '#142', '#14', ' #142 ', 'site#142', 'acme/site#142']) assert.equal(matchesIssue(task, q), true, q)
@@ -11,11 +11,19 @@ test('an issue is found by its number, with or without the repository', () => {
 })
 
 test('an issue is only proposed to someone who can create it, in the repository of the board', () => {
-  const repos = [{ repo_id: 1, imported: true, new_tasks: false }, { repo_id: 2, imported: true, new_tasks: true }]
+  const repos = [{ repo_id: 1, imported: true, new_tasks: false, followed: false }, { repo_id: 2, imported: true, new_tasks: true, followed: false }]
   assert.equal(proposedRepo(repos, { broken: false }), 2)
   for (const account of [undefined, null, { broken: true }]) assert.equal(proposedRepo(repos, account), null)
   assert.equal(proposedRepo([repos[0]!], { broken: false }), null)
-  assert.equal(proposedRepo([{ repo_id: 2, imported: false, new_tasks: true }], { broken: false }), null)
+  assert.equal(proposedRepo([{ repo_id: 2, imported: false, new_tasks: true, followed: false }], { broken: false }), null)
+  const followed = [{ repo_id: 3, imported: true, new_tasks: true, followed: true }]
+  assert.equal(proposedRepo(followed, { broken: false }), null)
+  assert.equal(proposedRepo(followed, { broken: false, public_token: true }), 3)
+})
+
+test('a repository is recognized by its name or by the address of one of its pages', () => {
+  for (const s of ['acme/site', ' https://github.com/acme/site ', 'https://github.com/acme/site/issues?q=is%3Aopen', 'github.com/acme/site/issues/12#issuecomment-1', 'https://github.com/acme/site.git']) assert.equal(repoFrom(s), 'acme/site', s)
+  for (const s of ['', 'acme', 'acme/', 'https://gitlab.com/acme/site', 'a b/c', 'https://github.com/acme']) assert.equal(repoFrom(s), '', s)
 })
 
 test('a branch name is readable and safe for git', () => {

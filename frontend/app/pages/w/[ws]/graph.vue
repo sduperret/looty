@@ -100,10 +100,10 @@ useHead({ title: () => t('graph.title') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('graph.title'), icon: Waypoints }]">
+    <AppPageHeader heading :crumbs="[{ label: t('graph.title'), icon: Waypoints }]">
       <UiInput v-model="search" :icon="Search" size="sm" class="gr-search" :placeholder="t('graph.search')" />
       <UiPopover :width="260" placement="bottom-end">
-        <template #trigger><UiButton size="sm" variant="ghost" :icon="SlidersHorizontal">{{ t('graph.filters') }}</UiButton></template>
+        <template #trigger><UiButton size="sm" variant="ghost" :icon="SlidersHorizontal" :title="t('graph.filters')">{{ t('graph.filters') }}</UiButton></template>
         <div class="gr-opts">
           <label v-for="k in (['tasks', 'done', 'boards', 'hierarchy', 'orphans', 'local'] as const)" :key="k" class="gr-opt">
             <span>{{ t(`graph.opt.${k}`) }}</span><UiSwitch v-model="opts[k]" :disabled="k === 'done' && !opts.tasks" />

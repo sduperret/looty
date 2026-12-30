@@ -60,6 +60,16 @@ export interface BoardAutomation {
   auto_validate_on_move?: boolean
 }
 
+/** Module d'un tableau ; `blocked` : pourquoi il ne peut pas être activé. */
+export interface BoardExtension {
+  key: 'github' | 'email' | 'webhook'
+  active: boolean
+  blocked?: 'not_configured' | 'admins_only'
+  count?: number
+  last_activity_at?: string | null
+  error?: string | null
+}
+
 export interface BoardSummary {
   id: string
   workspace_id: string
@@ -67,6 +77,7 @@ export interface BoardSummary {
   /** Élément personnel : seule cette personne le voit (GLOSSARY). */
   private_to?: string | null
   automations?: BoardAutomation
+  extensions?: BoardExtension['key'][]
   created_at?: string
   updated_at?: string
 }
@@ -89,6 +100,8 @@ export interface BoardGithub {
   labels: string[]
   /** Une issue y est proposée pour chaque nouvelle tâche (un dépôt au plus par tableau). */
   new_tasks: boolean
+  /** Dépôt public suivi sans l'application : seules les issues et réponses qu'on y publie quittent Looty. */
+  followed: boolean
 }
 
 export interface Column {
@@ -100,6 +113,9 @@ export interface Column {
 }
 
 export type Priority = 0 | 1 | 2 | 3 | 4
+
+/** L'autre bout d'une dépendance, parfois dans un autre tableau. */
+export interface TaskRef { id: string; title: string; is_completed: boolean; board_id: string }
 
 export interface Task {
   id: string
@@ -124,6 +140,9 @@ export interface Task {
   wont_do?: string[]
   /** Groupes reliés : la tâche suit leurs membres. */
   groups?: string[]
+  /** Dépendances (GLOSSARY) : à lire avec `utils/taskLinks`. */
+  blocked_by?: TaskRef[]
+  blocks?: TaskRef[]
   /** Élément personnel : seule cette personne la voit (GLOSSARY). */
   private_to?: string | null
   previous_column_id?: string | null
@@ -131,7 +150,11 @@ export interface Task {
   repeat?: TaskRepeat | null
   /** Rappels avant l'échéance : absent = rappel par défaut de chaque personne, [] = aucun. */
   reminders?: TaskReminder[] | null
-  github?: { number: number; url: string; repo: string; state_by: string | null; parent?: string | null }
+  github?: { number: number; url: string; repo: string; state_by: string | null; parent?: string | null; followed: boolean; state: 'open' | 'closed' }
+  /** Nom du webhook entrant qui a créé la tâche. */
+  webhook?: string
+  /** Tâche créée depuis un mail. */
+  from_mail?: boolean
   created_at?: string
   updated_at?: string
 }
@@ -239,6 +262,8 @@ export interface MyTask {
   assigned_to_me: boolean
   /** Tâche individuelle : ma part est faite, d'autres n'ont pas fini. */
   done_by_me: boolean
+  /** Attend une autre tâche encore ouverte. */
+  is_blocked: boolean
   assignees: string[]
   labels: { id: string; name: string; color: string }[]
 }

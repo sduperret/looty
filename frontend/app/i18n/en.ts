@@ -14,6 +14,7 @@ export default {
     provider_error: 'The sign-in provider can’t be reached or isn’t set up correctly. The administrator will find details in the Looty server logs.',
     generic: 'Something went wrong', forbidden: 'You don’t have permission to do that', not_found: 'Not found',
     unauthorized: 'Session expired', invalid_name: 'Invalid name', last_owner: 'Not possible: this is the last owner',
+    invalid_blocker: 'These two tasks cannot be linked', personal_blocker: 'A shared task cannot wait for a personal one', blocker_family: 'A task cannot be linked to its own parent or sub-task', blocker_loop: 'These tasks would block each other', too_many_blockers: 'This task already waits for 50 others', extension_unavailable: 'This extension is not set up on this instance', extension_off: 'This extension is not active on this board',
     open_subtasks: 'Complete your sub-tasks first', update_check_locked: 'Set by the server (LOOTY_UPDATE_CHECK)', use_toggle_validation: 'Use per-person validation',
     label_not_in_board: 'This label belongs to another board', not_a_member: 'This person is not a member',
     invalid_role: 'Invalid role', invalid_parent: 'Can’t move it there', title_too_long: 'Title is too long',
@@ -67,7 +68,7 @@ export default {
   errorPage: { notFoundTitle: 'Page not found', notFoundText: 'This page doesn’t exist or has moved.', title: 'Something went wrong', text: 'An unexpected error stopped this page. Try again from the home page.' },
   public: { notFound: 'Page not found', notFoundHint: 'This link doesn’t exist or is no longer shared.' },
   home: {
-    today: 'Today', recentDocs: 'Recent documents', seeCalendar: 'Calendar', seeAll: 'See all', lateSince: 'Overdue since {date}', nothingToday: 'Nothing planned today',
+    recentDocs: 'Recent documents', seeCalendar: 'Calendar', seeAll: 'See all', lateSince: 'Overdue since {date}',
     goodMorning: 'Good morning, {name}', goodAfternoon: 'Good afternoon, {name}', goodEvening: 'Good evening, {name}', goodNight: 'Good night, {name}',
     stats: { assigned: 'Assigned to me', overdue: 'Overdue', dueWeek: 'Due this week', completedWeek: 'Completed this week' },
     myTasks: 'My upcoming tasks', noTasks: 'Nothing to do right now 🎉', recentlyViewed: 'Recently viewed',
@@ -120,7 +121,8 @@ export default {
   priority: { 0: 'No priority', 1: 'Urgent', 2: 'High', 3: 'Medium', 4: 'Low' },
   command: {
     placeholder: 'Search, #keyword or command…', darkTheme: 'Switch to dark theme', lightTheme: 'Switch to light theme',
-    groups: { navigation: 'Navigation', actions: 'Actions', preferences: 'Preferences', tasks: 'Tasks', content: 'Document content', events: 'Events', files: 'Drive files', boards: 'Boards', projects: 'Projects' },
+    groups: { navigation: 'Navigation', actions: 'Actions', preferences: 'Preferences', board: 'This board', tasks: 'Tasks', content: 'Document content', events: 'Events', files: 'Drive files', boards: 'Boards', projects: 'Projects' },
+    boardFilterOrigin: 'Filter by origin: {origin}',
   },
   shortcuts: {
     general: 'General', navigation: 'Navigation', board: 'Board', editor: 'Editor', commandPalette: 'Command palette',

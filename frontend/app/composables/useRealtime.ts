@@ -8,6 +8,7 @@ import { toast } from './useToast'
 import { translate } from './useI18n'
 import { pushActiveHere } from './usePush'
 import { isPane } from './usePane'
+import { intakeKeys } from './useMailIntake'
 
 /** Base ws(s):// : même origine en production, configurable en développement. */
 export function socketBase(override?: string) {
@@ -145,7 +146,15 @@ function handleEvent(qc: QueryClient, wsId: string, ev: any, selfId: string | un
       break
     case 'BOARD_UPDATED':
       qc.invalidateQueries({ queryKey: wsKeys.boards(wsId) })
-      patchBoard(qc, ev.board.id, (b) => { b.name = ev.board.name; b.automations = ev.board.automations })
+      patchBoard(qc, ev.board.id, (b) => {
+        b.name = ev.board.name
+        b.automations = ev.board.automations
+        if (ev.board.extensions && String(ev.board.extensions) !== String(b.extensions ?? [])) {
+          b.extensions = ev.board.extensions
+          qc.invalidateQueries({ queryKey: ['board-extensions', ev.board.id] })
+          qc.invalidateQueries({ queryKey: intakeKeys.board(ev.board.id) })
+        }
+      })
       break
 
     case 'BOARD_GITHUB_UPDATED':
@@ -338,6 +347,12 @@ function handleEvent(qc: QueryClient, wsId: string, ev: any, selfId: string | un
 
     case 'DRIVE_CHANGED':
       qc.invalidateQueries({ queryKey: ['drive', wsId] })
+      break
+
+    // Mails envoyés à Looty : la liste à confirmer et sa notification (mise à jour sur place) ont changé.
+    case 'MAIL_PENDING':
+      qc.invalidateQueries({ queryKey: intakeKeys.pending })
+      qc.invalidateQueries({ queryKey: wsKeys.notifications(wsId) })
       break
 
     case 'NOTIFICATION': {

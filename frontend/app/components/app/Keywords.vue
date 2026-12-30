@@ -67,7 +67,7 @@ const search = (k: string) => openCommand(`#${k}`)
       @update:model-value="onPick"
       @create="onCreate"
     >
-      <button class="kw-add" :class="{ empty: !keywords.length }">
+      <button class="kw-add" :class="{ empty: !keywords.length }" :aria-label="t('keywords.add')">
         <Plus v-if="keywords.length" :size="12" />
         <template v-else><Hash :size="13" /> {{ t('keywords.add') }}</template>
       </button>

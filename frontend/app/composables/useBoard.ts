@@ -1,8 +1,9 @@
 import { clone } from '~/utils/clone'
 import { computed, toRaw, type Ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import type { Board, Column, Label, Task, Priority, WorkspaceMember } from '~/types'
-import { togglesOnlyMine } from '~/utils/taskState'
+import type { Board, Column, Label, Task, TaskRef, Priority, WorkspaceMember } from '~/types'
+import { doneFor, togglesOnlyMine } from '~/utils/taskState'
+import { indexTasks, openBlockers } from '~/utils/taskLinks'
 import { api, errorMessage } from './api'
 import { boardKey, taskKey, upsertTaskInBoards, removeTaskFromBoards } from './useRealtime'
 import { confirmDialog } from './useConfirm'
@@ -37,6 +38,18 @@ export function columnProgress(board: Board | null | undefined, columnId: string
   return { progress: Math.min(0.85, idx / Math.max(1, lastOpen + 1)), done: false, backlog: false }
 }
 
+/** Terminer une tâche bloquée reste possible, après un avertissement. */
+export async function confirmBlocked(blockers: Pick<TaskRef, 'title'>[]): Promise<boolean> {
+  if (!blockers.length) return true
+  return confirmDialog({ title: translate('taskLinks.confirmTitle'), message: translate('taskLinks.confirmMessage', { titles: blockers.map((b) => b.title).join(', ') }), confirmLabel: translate('taskLinks.confirmLabel') })
+}
+
+/** Même avertissement là où le tableau n'est pas chargé. */
+export async function confirmBlockedTask(id: string): Promise<boolean> {
+  const { task } = await api<{ task: Task }>(`/api/boards/tasks/${id}`)
+  return confirmBlocked((task.blocked_by ?? []).filter((b) => !b.is_completed))
+}
+
 /** Position fractionnaire entre deux voisins. */
 export function positionBetween(before?: number, after?: number): number {
   if (before == null && after == null) return 65536
@@ -69,6 +82,12 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
   }
   function findTask(id: string): Task | undefined {
     return allTasks(qc.getQueryData<Board>(boardKey(boardId.value || ''))).find((t) => t.id === id)
+  }
+
+  function blockersNow(id: string) {
+    const b = qc.getQueryData<Board>(boardKey(boardId.value || ''))
+    const t = findTask(id)
+    return b && t ? openBlockers(t, indexTasks(allTasks(b)), b.id) : []
   }
 
   async function withRollback<T>(mutate: () => void, request: () => Promise<T>): Promise<T> {
@@ -156,7 +175,14 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
     return t
   }
 
+  /** `undefined` : la personne a renoncé (tâche encore bloquée). */
   async function moveTask(id: string, columnId: string, position: number) {
+    const auto = qc.getQueryData<Board>(boardKey(boardId.value || ''))?.automations
+    if (auto?.auto_validate_on_move && auto.on_complete_move_to === columnId && findTask(id)?.column_id !== columnId && !(await confirmBlocked(blockersNow(id)))) {
+      // La carte déjà déposée retourne à sa place.
+      patch(() => {})
+      return
+    }
     const t = await withRollback(
       () => patch((b) => {
         let task: Task | undefined
@@ -179,6 +205,8 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
   }
 
   async function toggleDone(id: string, selfId?: string) {
+    const before = findTask(id)
+    if (before && !doneFor(before, selfId) && !(await confirmBlocked(blockersNow(id)))) return
     const t = await withRollback(
       () => patch((b) => {
         for (const c of b.columns) for (const t of c.tasks) {
@@ -283,6 +311,14 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
     warnGithub(r, 'github.parentNotSent', '')
   }
 
+  /** `task` attend `blocker`, ou ne l'attend plus. Le serveur renvoie l'autre tâche à tous. */
+  async function setBlocker(task: string, blocker: string, on: boolean) {
+    const t = await api<Task>(`/api/boards/tasks/${task}/blockers/${blocker}`, { method: on ? 'PUT' : 'DELETE' })
+    if (findTask(t.id)) upsertTaskInBoards(qc, t)
+    else if (boardId.value) qc.invalidateQueries({ queryKey: boardKey(boardId.value) })
+    qc.invalidateQueries({ queryKey: ['activities', task] })
+  }
+
   // ---- Colonnes ----
   async function createColumn(name: string) {
     const c = await api<Column>(`/api/boards/${boardId.value}/columns`, { method: 'POST', body: { name } })
@@ -341,7 +377,7 @@ export function useBoardActions(boardId: Ref<string | null | undefined>) {
 
   return {
     board, findTask,
-    createTask, addTasks, updateTask, createIssue, moveTask, toggleDone, toggleWontDo, deleteTask, setLabel, setLabels, setAssignee, setAssignees, setGroups, createSubtask, setParent,
+    createTask, addTasks, updateTask, createIssue, moveTask, toggleDone, toggleWontDo, deleteTask, setLabel, setLabels, setAssignee, setAssignees, setGroups, createSubtask, setParent, setBlocker,
     createColumn, renameColumn, moveColumn, deleteColumn,
     createLabel, updateLabel, deleteLabel, saveAutomations,
   }

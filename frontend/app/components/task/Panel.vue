@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { useAppHandoff } from '~/composables/useAppHandoff'
-import { X, ChevronUp, ChevronDown, ChevronRight, Link2, MoreHorizontal, Trash2, CalendarDays, CalendarClock, UserRound, Tag, Users, Kanban, CornerLeftUp, Copy, LockKeyhole, ListTree } from 'lucide-vue-next'
+import { X, ChevronUp, ChevronDown, ChevronRight, Link2, MoreHorizontal, Trash2, CalendarDays, CalendarClock, UserRound, Tag, Users, Kanban, CornerLeftUp, Copy, LockKeyhole, ListTree, Hourglass, CircleCheck, Plus } from 'lucide-vue-next'
 import { useDebounceFn, onClickOutside } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
-import { CalendarSync, CalendarRange, CircleDot, ExternalLink, GitBranch, Repeat } from 'lucide-vue-next'
+import { CalendarSync, CalendarRange, CircleDot, ExternalLink, GitBranch, Repeat, Webhook } from 'lucide-vue-next'
 import type { CalEvent, EventDetail } from '~/composables/useCalendar'
 import { isTimed, timeOf } from '~/utils/dates'
 import { api, errorMessage } from '~/composables/api'
-import type { Board, Task, Priority, TaskRepeat, TaskReminder } from '~/types'
+import type { Board, Task, TaskRef, Priority, TaskRepeat, TaskReminder } from '~/types'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { useBoardActions, columnProgress, allTasks } from '~/composables/useBoard'
 import { useWorkspace, links } from '~/composables/useWorkspace'
@@ -20,6 +20,7 @@ import { motion } from '~/composables/useMotion'
 import { toast } from '~/composables/useToast'
 import { awaitedOn, validatedBy } from '~/utils/taskState'
 import { ancestors, childrenOf } from '~/utils/taskTree'
+import { blockedBy, blockersOf, datesConflict, indexTasks } from '~/utils/taskLinks'
 import { branchName } from '~/utils/githubIssue'
 import { useGroups } from '~/composables/useGroups'
 import { usePersonal } from '~/composables/usePersonalItems'
@@ -204,7 +205,7 @@ async function moveToBoard(dest: { id: string; name: string }) {
   if (!col) { toast.error(t('task.boardHasNoColumn')); return }
   const max = col.tasks.reduce((m, x) => Math.max(m, x.position), 0)
   const id = task.value.id
-  await actions.moveTask(id, col.id, max + 65536)
+  if (!(await actions.moveTask(id, col.id, max + 65536))) return
   close()
   toast.success(t('task.movedToBoard', { name: dest.name }), { action: { label: t('common.open'), run: () => navigateTo(links.task(wsId.value, dest.id, id)) } })
 }
@@ -223,8 +224,8 @@ const canCreateIssue = computed(() => {
 const creatingIssue = ref(false)
 async function createIssue(repoId: number) {
   const id = props.taskId
-  const { repo, private: hidden } = issueRepos.value.find((g) => g.repo_id === repoId)!
-  if (!(await confirmDialog({ title: t('github.createIssueTitle', { repo }), message: `${t('github.createIssueMessage')}${hidden ? '' : ` ${t('github.publicRepo')}`}`, confirmLabel: t('github.createIssue') }))) return
+  const { repo, private: hidden, followed } = issueRepos.value.find((g) => g.repo_id === repoId)!
+  if (!(await confirmDialog({ title: t('github.createIssueTitle', { repo }), message: `${t(followed ? 'github.createIssueFollowed' : 'github.createIssueMessage')}${hidden ? '' : ` ${t(followed ? 'github.publicFollowed' : 'github.publicRepo')}`}`, confirmLabel: t('github.createIssue') }))) return
   creatingIssue.value = true
   try {
     // Le texte ne se modifie plus dans Looty ensuite : la frappe en cours doit partir avec l'issue.
@@ -236,6 +237,26 @@ async function createIssue(repoId: number) {
 }
 
 const parentModel = computed({ get: () => task.value?.parent_id ?? '', set: (id: string) => { if (task.value && id !== (task.value.parent_id ?? '')) actions.setParent(task.value.id, id || null) } })
+// --- Dépendances ---
+const byId = computed(() => indexTasks(allTasks(props.board)))
+const deps = computed(() => {
+  const tk = task.value
+  if (!tk) return []
+  const late = (a?: Task, b?: Task) => !!a && !!b && datesConflict(a, b)
+  return [
+    { side: 'blockedBy' as const, list: blockersOf(tk, byId.value, props.board.id).map((r) => ({ ...r, late: late(byId.value.get(r.id), tk) })) },
+    { side: 'blocks' as const, list: blockedBy(tk, byId.value, props.board.id).map((r) => ({ ...r, late: late(tk, byId.value.get(r.id)) })) },
+  ]
+})
+function setDep(side: 'blockedBy' | 'blocks', other: string, on: boolean) {
+  const [waiting, blocker] = side === 'blockedBy' ? [props.taskId, other] : [other, props.taskId]
+  actions.setBlocker(waiting, blocker, on).catch(() => { /* `api` a déjà affiché l'erreur */ })
+}
+function openDep(r: TaskRef) {
+  if (r.board_id === props.board.id) emit('navigate', r.id)
+  else navigateTo(links.task(wsId.value, r.board_id, r.id))
+}
+
 async function createSubtask(name: string, asIssue: boolean) {
   const made = await actions.createSubtask(props.taskId, name)
   if (!asIssue || !linkedRepo.value) return
@@ -285,7 +306,7 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
       <UiTooltip :text="t('shortcuts.prevTask')" shortcut="k"><UiButton size="sm" variant="ghost" :icon="ChevronUp" :disabled="!prevId" @click="prevId && emit('navigate', prevId)" /></UiTooltip>
       <UiTooltip :text="t('shortcuts.nextTask')" shortcut="j"><UiButton size="sm" variant="ghost" :icon="ChevronDown" :disabled="!nextId" @click="nextId && emit('navigate', nextId)" /></UiTooltip>
       <UiTooltip :text="t('common.copyLink')"><UiButton size="sm" variant="ghost" :icon="Link2" @click="copyLink" /></UiTooltip>
-      <UiMenu v-model:open="menuOpen" :items="menu" placement="bottom-end"><UiButton size="sm" variant="ghost" :icon="MoreHorizontal" /></UiMenu>
+      <UiMenu v-model:open="menuOpen" :items="menu" placement="bottom-end"><UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('common.more')" /></UiMenu>
       <UiTooltip :text="t('common.close')" shortcut="esc"><UiButton size="sm" variant="ghost" :icon="X" @click="close" /></UiTooltip>
     </header>
 
@@ -320,6 +341,8 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
           <p v-if="awaited" class="mine-note" role="status"><Users :size="13" aria-hidden="true" /> {{ t('task.validatedForMe', { names: awaited }) }}</p>
 
           <TaskIssueBanner v-if="task.github" :issue="task.github" :closed="task.is_completed" :has-parent="!!parent" @copy-branch="copyBranch" />
+
+          <p v-if="task.webhook" class="mine-note"><Webhook :size="13" aria-hidden="true" /> {{ t('boardHooks.from', { name: task.webhook }) }}</p>
 
           <div class="desc" @focusin="descFocused = true" @focusout="descFocused = false; saveDesc()">
             <EditorLite v-model="description" :editable="canWriteText" :placeholder="t(task.github ? 'github.noDescription' : 'task.descriptionPlaceholder')" />
@@ -361,6 +384,22 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
             <TaskParentPicker v-model="parentModel" :board="board" :task="task">
               <button class="prop-val" :disabled="!canWrite"><ListTree :size="14" class="faint" /> <span class="truncate" :class="{ faint: !parent }">{{ parent?.title ?? t('task.noParent') }}</span></button>
             </TaskParentPicker>
+          </div>
+          <div v-for="d in deps" :key="d.side" class="prop" :data-deps="d.side">
+            <span class="prop-label">{{ t(`taskLinks.${d.side}`) }}</span>
+            <div class="deps">
+              <div v-for="r in d.list" :key="r.id" class="dep">
+                <button type="button" class="prop-val" :title="r.late ? t('taskLinks.datesConflict') : undefined" @click="openDep(r)">
+                  <CircleCheck v-if="r.is_completed" :size="14" class="dep-ic done" :aria-label="t('taskLinks.done')" /><Hourglass v-else :size="14" class="dep-ic" aria-hidden="true" />
+                  <span class="dep-title"><span class="truncate">{{ r.title }}</span><span v-if="r.late" class="dep-late">{{ t('taskLinks.datesConflict') }}</span></span>
+                </button>
+                <button v-if="canWrite" type="button" class="dep-x" :aria-label="t('taskLinks.remove', { title: r.title })" @click="setDep(d.side, r.id, false)"><X :size="13" /></button>
+              </div>
+              <TaskBlockerPicker v-if="canWrite" :board="board" :task="task" :side="d.side" :linked="d.list" @toggle="(id, on) => setDep(d.side, id, on)">
+                <button type="button" class="prop-val"><Plus :size="14" class="faint" /> <span class="faint">{{ t('taskLinks.add') }}</span></button>
+              </TaskBlockerPicker>
+              <span v-else-if="!d.list.length" class="prop-val static faint">{{ t('task.noParent') }}</span>
+            </div>
           </div>
           <div class="prop">
             <span class="prop-label">{{ t('task.priority') }}</span>
@@ -538,6 +577,16 @@ a.crumb:hover { color: var(--text); }
 .prop-val:disabled, .prop-val.static { cursor: default; }
 .prop-val.static:hover { background: none; }
 .prop-val.overdue { color: var(--red); }
+.deps { min-width: 0; }
+.dep { display: flex; align-items: center; }
+.dep .prop-val { flex: 1; min-width: 0; }
+.dep-ic { flex: none; color: var(--text-2); }
+.dep-ic.done { color: var(--green); }
+.dep-title { display: flex; flex-direction: column; min-width: 0; }
+.dep-late { color: color-mix(in srgb, var(--red) 60%, var(--text)); font-size: var(--fs-xs); font-weight: 400; }
+.dep-x { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-xs); color: var(--text-2); }
+.dep-x:hover { background: var(--bg-hover); color: var(--text); }
+.dep-x:focus-visible { outline: 2px solid var(--border-focus); }
 .avatars { display: flex; }
 .avatars > * + * { margin-left: -5px; }
 .lbl { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: var(--r-full); border: 1px solid var(--border); font-size: var(--fs-sm); }

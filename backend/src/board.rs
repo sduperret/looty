@@ -32,6 +32,9 @@ pub struct Board {
     /// Tableau personnel : seule cette personne le voit, ses tâches comprises (GLOSSARY).
     #[sqlx(default)]
     pub private_to: Option<Uuid>,
+    /// Modules actifs (GLOSSARY : extension).
+    #[serde(default)]
+    pub extensions: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, sqlx::FromRow, Clone)]
@@ -128,8 +131,17 @@ pub struct TaskWithEnrichment {
     pub wont_do: Vec<String>,
     /// Groupes reliés (GLOSSARY) : la tâche suit leurs membres.
     pub groups: Vec<Uuid>,
+    /// Tâches à terminer avant celle-ci, et celles qui l'attendent (GLOSSARY : dépendance).
+    pub blocked_by: Vec<crate::dependencies::TaskRef>,
+    pub blocks: Vec<crate::dependencies::TaskRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub github: Option<crate::github_sync::IssueRef>,
+    /// Nom du webhook entrant qui a créé la tâche.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webhook: Option<String>,
+    /// Tâche créée depuis un mail (GLOSSARY : adresse de l'instance).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub from_mail: bool,
 }
 
 #[derive(Serialize)]
@@ -145,6 +157,7 @@ pub struct BoardFull {
     pub workspace_id: Uuid,
     pub name: String,
     pub automations: serde_json::Value,
+    pub extensions: Vec<String>,
     pub columns: Vec<ColumnWithTasks>,
     pub labels: Vec<Label>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -203,6 +216,7 @@ pub fn routes() -> Router<AppState> {
         .route("/tasks/{task_id}/groups/{group_id}", post(crate::group_links::add_task_group).delete(crate::group_links::remove_task_group))
         .route("/tasks/{task_id}/subtasks", post(create_subtask))
         .route("/tasks/{task_id}/parent", put(set_task_parent))
+        .route("/tasks/{task_id}/blockers/{blocker_id}", put(crate::dependencies::add_blocker).delete(crate::dependencies::remove_blocker))
         .route("/tasks/{task_id}/toggle_validation", put(toggle_task_validation))
         .route("/tasks/{task_id}/toggle_wont_do", put(toggle_task_wont_do))
         .route("/tasks/{task_id}/attachments", get(get_task_attachments).post(upload_attachment))
@@ -273,7 +287,10 @@ pub async fn load_task_enriched(pool: &PgPool, task_id: Uuid) -> ApiResult<TaskW
         .await?;
     let groups: Vec<Uuid> = sqlx::query_scalar("SELECT group_id FROM task_groups WHERE task_id = $1").bind(task_id).fetch_all(pool).await?;
     let github = crate::github_sync::issue_of(pool, task_id).await?;
-    Ok(TaskWithEnrichment { task, labels, assignees, validations, wont_do, groups, github })
+    let crate::dependencies::Links { blocked_by, blocks } = crate::dependencies::links_of(pool, task_id).await?;
+    let webhook = crate::board_hooks::source_of(pool, task_id).await?;
+    let from_mail: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM task_activities WHERE task_id = $1 AND activity_type = 'from_mail')").bind(task_id).fetch_one(pool).await?;
+    Ok(TaskWithEnrichment { task, labels, assignees, validations, wont_do, groups, blocked_by, blocks, github, webhook, from_mail })
 }
 
 pub(crate) async fn emit_task(state: &AppState, workspace_id: Uuid, kind: &str, task_id: Uuid) {
@@ -319,11 +336,17 @@ async fn notify_completed(state: &AppState, task_id: Uuid, actor: Option<Uuid>, 
 }
 
 /// Nom à afficher quand l'action vient de GitHub et que son auteur n'est pas membre de l'espace.
-fn signed_by(mut data: serde_json::Value, actor: Option<Uuid>, login: Option<&str>) -> serde_json::Value {
+pub(crate) fn signed_by(mut data: serde_json::Value, actor: Option<Uuid>, login: Option<&str>) -> serde_json::Value {
     if actor.is_none() {
         data["actor"] = login.unwrap_or("GitHub").into();
     }
     data
+}
+
+async fn repeat_if_needed(state: &AppState, task_id: Uuid, actor: Option<Uuid>) {
+    if let Some(Err(e)) = crate::bg::guard("next occurrence", spawn_next_occurrence(state, task_id, actor)).await {
+        tracing::warn!("next occurrence of {task_id}: {e:?}");
+    }
 }
 
 /// Une tâche vient d'être terminée : prévenir, puis créer l'occurrence suivante si elle se répète.
@@ -332,9 +355,8 @@ async fn task_completed(state: &AppState, task_id: Uuid, actor: Uuid) {
     // Sous-tâche : sa parente attendait peut-être ce dernier « fait » (voir `complete_waiting_parent`), et ainsi de suite.
     for _ in 0..20 {
         notify_completed(state, done, Some(actor), None).await;
-        if let Some(Err(e)) = crate::bg::guard("next occurrence", spawn_next_occurrence(state, done, actor)).await {
-            tracing::warn!("next occurrence of {done}: {e:?}");
-        }
+        after_completion(state, done, true, Some(actor), None).await;
+        repeat_if_needed(state, done, Some(actor)).await;
         match complete_waiting_parent(state, done, actor).await {
             Ok(Some(parent)) => done = parent,
             Ok(None) => break,
@@ -343,6 +365,13 @@ async fn task_completed(state: &AppState, task_id: Uuid, actor: Uuid) {
                 break;
             }
         }
+    }
+}
+
+/// Les tâches qui attendaient celle-ci sont débloquées, ou de nouveau bloquées.
+async fn after_completion(state: &AppState, task_id: Uuid, done: bool, actor: Option<Uuid>, login: Option<&str>) {
+    if let Ok(ctx) = task_ctx(&state.pool, task_id).await {
+        crate::dependencies::completion_changed(state, ctx.workspace_id, task_id, done, actor, login).await;
     }
 }
 
@@ -430,7 +459,7 @@ async fn clear_parent_validation(state: &AppState, ws: Uuid, task: &Task, me: Op
 /// Crée la prochaine occurrence d'une tâche récurrente terminée : même tableau (dans sa
 /// colonne d'avant « terminé »), mêmes contenu, priorité, étiquettes, personnes et
 /// répétition, dates décalées. Une seule par tâche (`repeat_next_id`).
-async fn spawn_next_occurrence(state: &AppState, task_id: Uuid, actor: Uuid) -> ApiResult<()> {
+async fn spawn_next_occurrence(state: &AppState, task_id: Uuid, actor: Option<Uuid>) -> ApiResult<()> {
     let pool = &state.pool;
     let task = fetch_task(pool, task_id).await?;
     let Some(repeat) = task.repeat.as_deref().filter(|r| crate::recurrence::is_valid(r)) else { return Ok(()) };
@@ -513,7 +542,9 @@ async fn spawn_next_occurrence(state: &AppState, task_id: Uuid, actor: Uuid) -> 
     sqlx::query("UPDATE tasks SET reminders = $2 WHERE id = $1").bind(next_id).bind(&next_reminders).execute(&mut *tx).await?;
     tx.commit().await?;
 
-    log_activity(pool, next_id, actor, "create", None, Some(serde_json::json!({ "title": task.title, "repeat_of": task_id }))).await;
+    if let Some(a) = actor {
+        log_activity(pool, next_id, a, "create", None, Some(serde_json::json!({ "title": task.title, "repeat_of": task_id }))).await;
+    }
     emit_task(state, ctx.workspace_id, "TASK_CREATED", next_id).await;
     Ok(())
 }
@@ -596,10 +627,15 @@ pub(crate) async fn set_completed_externally(state: &AppState, board_id: Uuid, t
     if done {
         match actor {
             Some(a) => task_completed(state, task_id, a).await,
-            None => notify_completed(state, task_id, None, login).await,
+            None => {
+                notify_completed(state, task_id, None, login).await;
+                after_completion(state, task_id, true, None, login).await;
+                repeat_if_needed(state, task_id, None).await;
+            }
         }
         return Ok(());
     }
+    after_completion(state, task_id, false, actor, login).await;
     // Rouverte alors qu'on ne sait plus d'où elle venait : elle ne reste pas dans « terminé ».
     let done_column = board_automations(pool, board_id).await?.done_column();
     if done_column == Some(fetch_task(pool, task_id).await?.column_id) {
@@ -634,7 +670,7 @@ async fn list_boards(
     }
     Ok(Json(
         sqlx::query_as(
-            "SELECT id, workspace_id, name, automations, created_at, updated_at, private_to FROM boards
+            "SELECT id, workspace_id, name, automations, created_at, updated_at, private_to, extensions FROM boards
              WHERE workspace_id = $1 AND (private_to IS NULL OR private_to = $2) ORDER BY created_at ASC",
         )
         .bind(workspace_id)
@@ -656,7 +692,7 @@ pub struct CreateBoardReq {
     pub template_id: Option<String>,
 }
 
-async fn create_board(
+pub(crate) async fn create_board(
     State(state): State<AppState>,
     user: AuthUser,
     Path(workspace_id): Path<Uuid>,
@@ -667,7 +703,7 @@ async fn create_board(
     let mut tx = state.pool.begin().await?;
     let mut board: Board = sqlx::query_as(
         "INSERT INTO boards (workspace_id, name, created_by, private_to) VALUES ($1, $2, $3, $4)
-         RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to",
+         RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to, extensions",
     )
     .bind(workspace_id)
     .bind(name)
@@ -687,6 +723,8 @@ async fn create_board(
             board.automations = serde_json::json!({ "on_complete_move_to": done.to_string(), "apply_to_subtasks": false, "auto_validate_on_move": true });
             sqlx::query("UPDATE boards SET automations = $1 WHERE id = $2").bind(&board.automations).bind(board.id).execute(&mut *tx).await?;
         }
+        board.extensions = crate::extensions::for_template(&tpl.extensions);
+        sqlx::query("UPDATE boards SET extensions = $1 WHERE id = $2").bind(&board.extensions).bind(board.id).execute(&mut *tx).await?;
     } else if req.with_default_columns.unwrap_or(true) {
         let mut done_id = None;
         for (i, col) in ["Backlog", "À faire", "En cours", "Terminé"].iter().enumerate() {
@@ -726,7 +764,7 @@ pub(crate) async fn get_board(
     Path(board_id): Path<Uuid>,
 ) -> ApiResult<Json<BoardFull>> {
     let board: Board = sqlx::query_as(
-        "SELECT id, workspace_id, name, automations, created_at, updated_at, private_to FROM boards WHERE id = $1",
+        "SELECT id, workspace_id, name, automations, created_at, updated_at, private_to, extensions FROM boards WHERE id = $1",
     )
     .bind(board_id)
     .fetch_optional(&pool)
@@ -737,49 +775,107 @@ pub(crate) async fn get_board(
         return Err(ApiError::NotFound);
     }
 
-    let columns: Vec<BoardColumn> = sqlx::query_as(
-        "SELECT id, board_id, name, position, created_at, updated_at FROM board_columns
-         WHERE board_id = $1 ORDER BY position ASC",
-    )
-    .bind(board_id)
-    .fetch_all(&pool)
-    .await?;
-    let labels: Vec<Label> =
-        sqlx::query_as("SELECT id, board_id, name, color, created_at FROM labels WHERE board_id = $1 ORDER BY name")
-            .bind(board_id)
-            .fetch_all(&pool)
-            .await?;
-    let tasks: Vec<Task> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    // Vague 1 (4 connexions max sur les 16 du pool).
+    let tasks_sql = sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM tasks t WHERE t.column_id IN (SELECT id FROM board_columns WHERE board_id = $1)
            AND (t.private_to IS NULL OR t.private_to = $2)
          ORDER BY t.position ASC",
         TASK_COLUMNS.split(", ").map(|c| format!("t.{c}")).collect::<Vec<_>>().join(", ")
-    )))
-    .bind(board_id)
-    .bind(user.id)
-    .fetch_all(&pool)
-    .await?;
+    ));
+    let (columns, labels, tasks, github) = tokio::try_join!(
+        async {
+            let rows: Vec<BoardColumn> = sqlx::query_as(
+                "SELECT id, board_id, name, position, created_at, updated_at FROM board_columns
+                 WHERE board_id = $1 ORDER BY position ASC",
+            )
+            .bind(board_id)
+            .fetch_all(&pool)
+            .await?;
+            Ok::<_, ApiError>(rows)
+        },
+        async {
+            let rows: Vec<Label> = sqlx::query_as("SELECT id, board_id, name, color, created_at FROM labels WHERE board_id = $1 ORDER BY name")
+                .bind(board_id)
+                .fetch_all(&pool)
+                .await?;
+            Ok::<_, ApiError>(rows)
+        },
+        async {
+            let rows: Vec<Task> = sqlx::query_as(tasks_sql).bind(board_id).bind(user.id).fetch_all(&pool).await?;
+            Ok::<_, ApiError>(rows)
+        },
+        crate::github_sync::board_links(&pool, board_id),
+    )?;
 
-    let task_labels: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT tl.task_id, tl.label_id FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE l.board_id = $1",
-    )
-    .bind(board_id)
-    .fetch_all(&pool)
-    .await?;
-    let assignees: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT ta.task_id, ta.user_id FROM task_assignees ta JOIN tasks t ON ta.task_id = t.id
-         JOIN board_columns c ON t.column_id = c.id WHERE c.board_id = $1",
-    )
-    .bind(board_id)
-    .fetch_all(&pool)
-    .await?;
-    let validations: Vec<(Uuid, String, bool)> = sqlx::query_as(
-        "SELECT v.task_id, v.user_id, v.wont_do FROM task_validations v JOIN tasks t ON v.task_id = t.id
-         JOIN board_columns c ON t.column_id = c.id WHERE c.board_id = $1",
-    )
-    .bind(board_id)
-    .fetch_all(&pool)
-    .await?;
+    if tasks.is_empty() {
+        let columns = columns.into_iter().map(|column| ColumnWithTasks { column, tasks: Vec::new() }).collect();
+        return Ok(Json(BoardFull {
+            id: board.id,
+            workspace_id: board.workspace_id,
+            name: board.name,
+            automations: board.automations,
+            extensions: board.extensions,
+            columns,
+            labels,
+            github,
+        }));
+    }
+
+    // Vague 2 : 4 branches parallèles (2 requêtes max chacune, 4 connexions max sur le pool).
+    let task_ids: Vec<Uuid> = tasks.iter().map(|t| t.id).collect();
+    let has_github = !github.is_empty();
+    let ((task_labels, task_groups), (assignees, validations), (issues_list, hooks_list), (mail_list, mut links)) = tokio::try_join!(
+        async {
+            let tl: Vec<(Uuid, Uuid)> = sqlx::query_as(
+                "SELECT tl.task_id, tl.label_id FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE l.board_id = $1",
+            )
+            .bind(board_id)
+            .fetch_all(&pool)
+            .await?;
+            let tg: Vec<(Uuid, Uuid)> = sqlx::query_as(
+                "SELECT tg.task_id, tg.group_id FROM task_groups tg JOIN tasks t ON tg.task_id = t.id
+                 JOIN board_columns c ON t.column_id = c.id WHERE c.board_id = $1",
+            )
+            .bind(board_id)
+            .fetch_all(&pool)
+            .await?;
+            Ok::<_, ApiError>((tl, tg))
+        },
+        async {
+            let ta: Vec<(Uuid, String)> = sqlx::query_as(
+                "SELECT ta.task_id, ta.user_id FROM task_assignees ta JOIN tasks t ON ta.task_id = t.id
+                 JOIN board_columns c ON t.column_id = c.id WHERE c.board_id = $1",
+            )
+            .bind(board_id)
+            .fetch_all(&pool)
+            .await?;
+            let tv: Vec<(Uuid, String, bool)> = sqlx::query_as(
+                "SELECT v.task_id, v.user_id, v.wont_do FROM task_validations v JOIN tasks t ON v.task_id = t.id
+                 JOIN board_columns c ON t.column_id = c.id WHERE c.board_id = $1",
+            )
+            .bind(board_id)
+            .fetch_all(&pool)
+            .await?;
+            Ok::<_, ApiError>((ta, tv))
+        },
+        async {
+            let gi: Vec<crate::github_sync::IssueRef> = if has_github {
+                crate::github_sync::issues_of_board(&pool, board_id).await?
+            } else {
+                Vec::new()
+            };
+            let bh = crate::board_hooks::sources_of_board(&pool, board_id).await?;
+            Ok::<_, ApiError>((gi, bh))
+        },
+        async {
+            let mt: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT task_id FROM task_activities WHERE task_id = ANY($1) AND activity_type = 'from_mail'")
+                .bind(&task_ids)
+                .fetch_all(&pool)
+                .await?;
+            let dl = crate::dependencies::links_of_board(&pool, board_id, user.id).await?;
+            Ok::<_, ApiError>((mt, dl))
+        },
+    )?;
 
     let label_by_id: HashMap<Uuid, &Label> = labels.iter().map(|l| (l.id, l)).collect();
     let mut labels_of: HashMap<Uuid, Vec<Label>> = HashMap::new();
@@ -792,13 +888,6 @@ pub(crate) async fn get_board(
     for (t, u) in assignees {
         assignees_of.entry(t).or_default().push(u);
     }
-    let task_groups: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT tg.task_id, tg.group_id FROM task_groups tg JOIN tasks t ON tg.task_id = t.id
-         JOIN board_columns c ON t.column_id = c.id WHERE c.board_id = $1",
-    )
-    .bind(board_id)
-    .fetch_all(&pool)
-    .await?;
     let mut groups_of: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     for (t, g) in task_groups {
         groups_of.entry(t).or_default().push(g);
@@ -811,15 +900,13 @@ pub(crate) async fn get_board(
         }
         validations_of.entry(t).or_default().push(u);
     }
-
-    let github = crate::github_sync::board_links(&pool, board_id).await?;
-    let mut issues: HashMap<Uuid, crate::github_sync::IssueRef> = match github.is_empty() {
-        true => HashMap::new(),
-        false => crate::github_sync::issues_of_board(&pool, board_id).await?.into_iter().map(|i| (i.task_id, i)).collect(),
-    };
+    let mut issues: HashMap<Uuid, crate::github_sync::IssueRef> = issues_list.into_iter().map(|i| (i.task_id, i)).collect();
+    let mut hooks: HashMap<Uuid, String> = hooks_list.into_iter().collect();
+    let mail_tasks: std::collections::HashSet<Uuid> = mail_list.into_iter().collect();
     let mut tasks_of: HashMap<Uuid, Vec<TaskWithEnrichment>> = HashMap::new();
     for task in tasks {
         let id = task.id;
+        let crate::dependencies::Links { blocked_by, blocks } = links.remove(&id).unwrap_or_default();
         tasks_of.entry(task.column_id).or_default().push(TaskWithEnrichment {
             task,
             labels: labels_of.remove(&id).unwrap_or_default(),
@@ -827,7 +914,11 @@ pub(crate) async fn get_board(
             validations: validations_of.remove(&id).unwrap_or_default(),
             wont_do: wont_do_of.remove(&id).unwrap_or_default(),
             groups: groups_of.remove(&id).unwrap_or_default(),
+            blocked_by,
+            blocks,
             github: issues.remove(&id),
+            webhook: hooks.remove(&id),
+            from_mail: mail_tasks.contains(&id),
         });
     }
     let columns = columns
@@ -843,6 +934,7 @@ pub(crate) async fn get_board(
         workspace_id: board.workspace_id,
         name: board.name,
         automations: board.automations,
+        extensions: board.extensions,
         columns,
         labels,
         github,
@@ -871,7 +963,7 @@ async fn update_board(
     }
     let board: Board = sqlx::query_as(
         "UPDATE boards SET name = COALESCE($1, name), automations = COALESCE($2, automations), updated_at = NOW()
-         WHERE id = $3 RETURNING id, workspace_id, name, automations, created_at, updated_at",
+         WHERE id = $3 RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to, extensions",
     )
     .bind(name)
     .bind(req.automations)
@@ -1354,6 +1446,8 @@ pub(crate) async fn update_task(
         apply_completion_automation(pool, ctx.board_id, &task).await?;
         if task.is_completed {
             task_completed(&state, task_id, user.id).await;
+        } else {
+            after_completion(&state, task_id, false, Some(user.id), None).await;
         }
     }
 
@@ -1508,11 +1602,17 @@ pub(crate) async fn move_task(
                         .execute(pool)
                         .await?;
                     sqlx::query("DELETE FROM task_validations WHERE task_id = $1").bind(task_id).execute(pool).await?;
+                    after_completion(&state, task_id, false, Some(user.id), None).await;
                 }
             }
         }
     }
 
+    if other_board {
+        let moved: Vec<Uuid> = moved_subtasks.iter().copied().chain([task_id]).collect();
+        let linked = crate::dependencies::neighbours(pool, &moved).await;
+        crate::dependencies::refresh(&state, ctx.workspace_id, &linked).await;
+    }
     let t = load_task_enriched(pool, task_id).await?;
     state.emit(ctx.workspace_id, serde_json::json!({ "type": "TASK_MOVED", "task": &t, "from_column_id": old.column_id })).await;
     for sub in moved_subtasks {
@@ -1772,6 +1872,8 @@ async fn toggle_task_validation(
         apply_completion_automation(pool, ctx.board_id, &task).await?;
         if task.is_completed {
             task_completed(&state, task_id, user.id).await;
+        } else {
+            after_completion(&state, task_id, false, Some(user.id), None).await;
         }
     }
 
@@ -1936,6 +2038,8 @@ async fn toggle_task_wont_do(
         apply_completion_automation(pool, ctx.board_id, &task).await?;
         if task.is_completed {
             task_completed(&state, task_id, user.id).await;
+        } else {
+            after_completion(&state, task_id, false, Some(user.id), None).await;
         }
     }
     let t = load_task_enriched(pool, task_id).await?;
@@ -1965,40 +2069,51 @@ async fn get_task_attachments(
     ))
 }
 
+pub(crate) async fn require_task_edit(pool: &PgPool, user: &AuthUser, task_id: Uuid) -> ApiResult<crate::access::TaskCtx> {
+    let ctx = crate::access::task_ctx_for(pool, user, task_id).await?;
+    crate::access::require_perm(pool, user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
+    Ok(ctx)
+}
+
+/// Rattache à la tâche un fichier déjà enregistré.
+pub(crate) async fn attach_saved(state: &AppState, user: &AuthUser, task_id: Uuid, saved: crate::upload::SavedFile) -> ApiResult<TaskAttachment> {
+    let pool = &state.pool;
+    let ctx = require_task_edit(pool, user, task_id).await?;
+    crate::file_access::register(pool, saved.name(), user.id, "task", crate::file_access::Binding { workspace_id: Some(ctx.workspace_id), page_id: None, task_id: Some(task_id) }).await?;
+    let att: TaskAttachment = sqlx::query_as(
+        "INSERT INTO task_attachments (task_id, uploaded_by, filename, file_path, mime_type, size_bytes)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, task_id, uploaded_by, filename, file_path, mime_type, size_bytes, created_at",
+    )
+    .bind(task_id)
+    .bind(user.id)
+    .bind(&saved.original_name)
+    .bind(&saved.path)
+    .bind(&saved.mime)
+    .bind(saved.size as i64)
+    .fetch_one(pool)
+    .await?;
+    log_activity(pool, task_id, user.id, "upload_attachment", None, Some(serde_json::json!({ "filename": att.filename }))).await;
+    state
+        .emit(ctx.workspace_id, serde_json::json!({ "type": "TASK_ATTACHMENTS_UPDATED", "task_id": task_id }))
+        .await;
+    Ok(att)
+}
+
 async fn upload_attachment(
     State(state): State<AppState>,
     user: AuthUser,
     Path(task_id): Path<Uuid>,
     mut multipart: Multipart,
 ) -> ApiResult<Json<TaskAttachment>> {
-    let pool = &state.pool;
-    let ctx = crate::access::task_ctx_for(pool, &user, task_id).await?;
-    crate::access::require_perm(pool, &user, ctx.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
+    require_task_edit(&state.pool, &user, task_id).await?;
 
     while let Some(field) = multipart.next_field().await.map_err(|e| ApiError::BadRequest(e.to_string()))? {
         if field.name() != Some("file") {
             continue;
         }
         let saved = crate::upload::save_field(field).await?;
-        crate::file_access::register(pool, saved.name(), user.id, "task", crate::file_access::Binding { workspace_id: Some(ctx.workspace_id), page_id: None, task_id: Some(task_id) }).await?;
-        let att: TaskAttachment = sqlx::query_as(
-            "INSERT INTO task_attachments (task_id, uploaded_by, filename, file_path, mime_type, size_bytes)
-             VALUES ($1, $2, $3, $4, $5, $6)
-             RETURNING id, task_id, uploaded_by, filename, file_path, mime_type, size_bytes, created_at",
-        )
-        .bind(task_id)
-        .bind(user.id)
-        .bind(&saved.original_name)
-        .bind(&saved.path)
-        .bind(&saved.mime)
-        .bind(saved.size as i64)
-        .fetch_one(pool)
-        .await?;
-        log_activity(pool, task_id, user.id, "upload_attachment", None, Some(serde_json::json!({ "filename": att.filename }))).await;
-        state
-            .emit(ctx.workspace_id, serde_json::json!({ "type": "TASK_ATTACHMENTS_UPDATED", "task_id": task_id }))
-            .await;
-        return Ok(Json(att));
+        return Ok(Json(attach_saved(&state, &user, task_id, saved).await?));
     }
     Err(ApiError::bad_request("no_file"))
 }
@@ -2479,6 +2594,8 @@ pub async fn sync_apply_remote(state: &AppState, task_id: Uuid, user_id: Uuid, m
             apply_completion_automation(pool, ctx.board_id, &task).await?;
             if task.is_completed {
                 task_completed(state, task_id, user_id).await;
+            } else {
+                after_completion(state, task_id, false, Some(user_id), None).await;
             }
         }
     }

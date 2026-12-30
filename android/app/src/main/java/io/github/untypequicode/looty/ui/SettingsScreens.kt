@@ -355,7 +355,8 @@ private fun LookSettings(state: AppState) {
 private val EVENT_LABELS = mapOf(
     "task_assigned" to R.string.ev_task_assigned, "task_mention" to R.string.ev_task_mention, "doc_mention" to R.string.ev_doc_mention,
     "task_comment" to R.string.ev_task_comment, "task_due" to R.string.ev_task_due, "task_completed" to R.string.ev_task_completed,
-    "mail_received" to R.string.ev_mail_received, "moodle_received" to R.string.ev_moodle_received,
+    "task_unblocked" to R.string.ev_task_unblocked,
+    "mail_received" to R.string.ev_mail_received, "mail_confirm" to R.string.ev_mail_confirm, "moodle_received" to R.string.ev_moodle_received,
 )
 
 @Composable

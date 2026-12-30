@@ -8,6 +8,7 @@ import { columnProgress, positionBetween, allTasks } from '~/composables/useBoar
 import { useBreakpoint } from '~/composables/useBreakpoint'
 import { useI18n } from '~/composables/useI18n'
 import { childrenOf } from '~/utils/taskTree'
+import { openBlockers } from '~/utils/taskLinks'
 
 const props = defineProps<{
   board: Board
@@ -17,11 +18,12 @@ const props = defineProps<{
   canManage?: boolean
   canValidate?: boolean
   focusedId?: string | null
+  selectedIds?: Set<string>
   /** Tri actif : on ne réordonne plus dans une colonne, une carte déplacée va en bas de sa nouvelle colonne. */
   sorted?: boolean
 }>()
 const emit = defineEmits<{
-  (e: 'open', t: Task): void
+  (e: 'open', t: Task, ev?: MouseEvent): void
   (e: 'toggle', t: Task, ev: MouseEvent): void
   (e: 'menu', t: Task, ev: MouseEvent): void
   (e: 'move', taskId: string, columnId: string, position: number): void
@@ -199,12 +201,14 @@ const sortableOpts = computed(() => ({
               :key="tk.id"
               :task="tk"
               :children="children"
+              :blockers="openBlockers(tk, byId, fullBoard.id)"
               :parent="tk.parent_id ? byId.get(tk.parent_id) : undefined"
               :focused="focusedId === tk.id"
+              :selected="selectedIds?.has(tk.id)"
               :can-write="canWrite"
               :can-validate="canValidate"
               :show-repo="(fullBoard.github?.length ?? 0) > 1"
-              @open="emit('open', $event)"
+              @open="(t, ev) => emit('open', t, ev)"
               @toggle="(task, ev) => emit('toggle', task, ev)"
               @menu="(task, ev) => emit('menu', task, ev)"
             />
@@ -232,6 +236,7 @@ const sortableOpts = computed(() => ({
   overflow-y: hidden;
   padding: 6px 20px 0;
   scroll-snap-type: x proximity;
+  scroll-padding-inline: 20px;
 }
 .kanban-cols, .kanban-sortable { display: flex; gap: 14px; height: 100%; align-items: flex-start; }
 .kanban-cols { width: max-content; padding-right: 16px; }
@@ -290,7 +295,7 @@ const sortableOpts = computed(() => ({
   .col-act { opacity: 1; }
 }
 @media (max-width: 639px) {
-  .kanban { padding: 8px 10px 0; scroll-snap-type: x mandatory; }
+  .kanban { padding: 8px 10px 0; scroll-snap-type: x mandatory; scroll-padding-inline: 10px; }
   .col { width: calc(100vw - 44px); }
 }
 </style>

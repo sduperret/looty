@@ -73,7 +73,9 @@
     <string name="n_comment">%1$s a commenté</string>
     <string name="n_due_soon">Échéance proche</string>
     <string name="n_completed">%1$s a terminé une tâche</string>
+    <string name="n_unblocked">Une de vos tâches n’est plus bloquée</string>
     <string name="n_mail">Nouveau message</string>
+    <string name="n_mail_confirm">Des mails attendent votre confirmation</string>
     <string name="n_other">Nouvelle activité</string>
     <!-- Appels -->
     <string name="call_channel">Appels</string>
@@ -105,6 +107,8 @@
     <string name="ch_due_hint">Une tâche arrive à échéance</string>
     <string name="ch_completed">Tâches terminées</string>
     <string name="ch_completed_hint">Une tâche qui vous est assignée est terminée</string>
+    <string name="ch_unblocked">Tâches débloquées</string>
+    <string name="ch_unblocked_hint">La dernière tâche qui bloquait l’une des vôtres est terminée</string>
     <string name="ch_mail">E-mail</string>
     <string name="ch_mail_hint">Nouveaux messages dans vos boîtes mail</string>
     <string name="ch_moodle">Moodle</string>
@@ -178,6 +182,10 @@
     <string name="labels">Étiquettes</string>
     <string name="description">Description</string>
     <string name="subtasks">Sous-tâches</string>
+    <string name="task_blocked">Bloquée</string>
+    <string name="task_blocked_by">Bloquée par</string>
+    <string name="task_blocks">Bloque</string>
+    <string name="task_link_done">Terminée</string>
     <string name="add_subtask">Ajouter une sous-tâche</string>
     <string name="attachments">Pièces jointes</string>
     <string name="comments">Commentaires</string>
@@ -413,6 +421,8 @@
     <string name="history_unassigned">a retiré %s</string>
     <string name="history_label_added">a ajouté l’étiquette %s</string>
     <string name="history_label_removed">a retiré l’étiquette %s</string>
+    <string name="history_blocker_added">fait attendre la tâche après « %s »</string>
+    <string name="history_blocker_removed">ne fait plus attendre la tâche après « %s »</string>
     <string name="history_attached">a joint %s</string>
     <string name="history_renamed">l’a renommée « %s »</string>
     <string name="history_description">a modifié la description</string>
@@ -553,6 +563,21 @@
     <string name="err_mail_invalid_folder">Nom de dossier invalide.</string>
     <string name="err_mail_folder_failed">Le serveur de messagerie a refusé cette modification du dossier.</string>
     <string name="err_mail_move_failed">Le message n’a pas pu être déplacé.</string>
+    <string name="mail_create_task">Créer une tâche</string>
+    <string name="mail_task_column">Colonne</string>
+    <string name="mail_task_files">Pièces jointes à copier sur la tâche</string>
+    <string name="mail_task_files_failed">Tâche créée, mais des pièces jointes n’ont pas pu être copiées.</string>
+    <string name="mail_task_no_images">Les images du texte n’ont pas été reprises.</string>
+    <string name="mail_task_cut">Le texte, trop long, a été coupé.</string>
+    <plurals name="mail_to_confirm">
+        <item quantity="one">%1$d mail à confirmer</item>
+        <item quantity="other">%1$d mails à confirmer</item>
+    </plurals>
+    <string name="mail_confirm_hint">Envoyés avec votre adresse, mais Looty n’a pas pu s’assurer qu’ils viennent de vous. Sans réponse, ils quittent cette liste après 14 jours.</string>
+    <string name="mail_confirm_create_n">Créer les tâches (%1$d)</string>
+    <string name="mail_confirm_ignore">Ignorer</string>
+    <string name="mail_confirm_failed">Des mails n’ont pas pu devenir des tâches : ils restent dans la liste.</string>
+    <string name="mail_confirm_default_board">tableau par défaut</string>
     <!-- N3 : documents -->
     <string name="open">Ouvrir</string>
     <string name="recent">Récents</string>
@@ -876,7 +901,9 @@
     <string name="ev_task_comment">Commentaires sur mes tâches</string>
     <string name="ev_task_due">Rappels d’échéance</string>
     <string name="ev_task_completed">Mes tâches terminées par quelqu’un d’autre</string>
+    <string name="ev_task_unblocked">Mes tâches débloquées</string>
     <string name="ev_mail_received">Nouvel e-mail</string>
+    <string name="ev_mail_confirm">Mails à confirmer</string>
     <string name="ev_moodle_received">Nouveau message Moodle</string>
     <string name="linked_accounts">Comptes de connexion</string>
     <string name="linked_accounts_hint">Les fournisseurs avec lesquels vous pouvez vous connecter.</string>

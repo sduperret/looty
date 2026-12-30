@@ -5,8 +5,10 @@ import { promptDialog } from './useConfirm'
 import { translate } from './useI18n'
 import { toast } from './useToast'
 
+import type { BoardExtension } from '~/types'
+
 /** Modèle de tableau ou de document (GLOSSARY : Modèle) : fourni, ou enregistré par un administrateur de l'espace. */
-export interface Template { id: string; kind: 'board' | 'page'; name: string; builtin: boolean; columns?: string[] }
+export interface Template { id: string; kind: 'board' | 'page'; name: string; builtin: boolean; columns?: string[]; extensions?: BoardExtension['key'][] }
 
 export const templatesKey = (ws: string) => ['ws', ws, 'templates'] as const
 
@@ -21,8 +23,13 @@ export function useTemplates(wsId: Ref<string>, enabled: Ref<boolean> | (() => b
 }
 
 /** Enregistre un tableau ou un document comme modèle de l'espace (administrateurs). */
-export async function saveAsTemplate(wsId: string, kind: 'board' | 'page', sourceId: string, defaultName: string): Promise<boolean> {
-  const name = await promptDialog({ title: translate('tpl.saveAs'), message: translate(kind === 'board' ? 'tpl.saveBoardHint' : 'tpl.savePageHint'), initial: defaultName, placeholder: translate('tpl.saveName'), confirmLabel: translate('common.save') })
+export async function saveAsTemplate(wsId: string, kind: 'board' | 'page', sourceId: string, defaultName: string, extensions?: BoardExtension['key'][]): Promise<boolean> {
+  const included = (extensions ?? []).filter((k) => k !== 'github')
+  const baseHint = translate(kind === 'board' ? 'tpl.saveBoardHint' : 'tpl.savePageHint')
+  const message = kind === 'board' && included.length
+    ? `${baseHint} ${translate('tpl.includesExtensions', { list: included.map((k) => translate(`extensions.${k}.name`)).join(', ') })}`
+    : baseHint
+  const name = await promptDialog({ title: translate('tpl.saveAs'), message, initial: defaultName, placeholder: translate('tpl.saveName'), confirmLabel: translate('common.save') })
   if (!name?.trim()) return false
   await api(`/api/workspaces/${wsId}/templates`, { method: 'POST', body: { kind, source_id: sourceId, name: name.trim() } })
   toast.success(translate('tpl.saved'))

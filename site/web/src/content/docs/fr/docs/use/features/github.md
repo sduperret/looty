@@ -23,30 +23,40 @@ Les pull requests ne sont pas importées.
 
 Looty ne demande accès qu’aux issues, jamais au code.
 
-GitHub annonce les changements à `https://votre-adresse/api/github/webhook`. Si un proxy filtre l’accès à Looty, laissez passer cette adresse. Sans elle, Looty relève les changements toutes les cinq minutes. *Administration > Diagnostic* signale un problème avec l’application ou avec ces messages.
+GitHub annonce les changements à `https://votre-adresse/api/hooks/github` (`/api/github/webhook` pour une application créée avant la 0.123.0). Si un proxy filtre l’accès à Looty, [laissez passer cette adresse](/fr/docs/host/install/#adresses-appelées-par-dautres-services). Sans elle, Looty relève les changements toutes les cinq minutes. *Administration > Diagnostic* signale un problème avec l’application ou avec ces messages.
 
 Pour une application créée avant que Looty ne ramène les personnes après l’installation, ajoutez `https://votre-adresse/api/github/installed` comme *Setup URL* dans les réglages de l’application sur GitHub, et cochez *Redirect on update*. Il peut aussi manquer des événements à une application créée par une version précédente, comme *Sub issues* ou *Issue comment* : *Administration > GitHub* indique lesquels cocher et mène à la page. Sans eux, ces changements arrivent avec le relevé suivant, toutes les heures.
 
 ## Créer ou relier un tableau (administrateur de l’espace)
 
 - **Nouveau tableau** : choisissez *Dépôt GitHub* parmi les modèles. Le tableau prend le nom du dépôt, avec les colonnes *À trier, À faire, En cours, En revue, Terminé*.
-- **Tableau existant** : *Paramètres du tableau > GitHub*, puis choisissez la colonne des issues ouvertes et celle des issues fermées.
+- **Tableau existant** : dans *Paramètres du tableau > Extensions*, activez **GitHub**, puis choisissez la colonne des issues ouvertes et celle des issues fermées.
 
 Il faut pouvoir écrire dans le dépôt sur GitHub. Une étiquette facultative limite l’import aux issues qui la portent. Si le dépôt est privé, toutes les personnes qui voient le tableau verront ses issues.
 
 Un dépôt manque dans la liste ? L’application n’y est pas installée. Un fork a ses issues désactivées par défaut : activez-les dans ses réglages sur GitHub.
 
+### Suivre un dépôt public qui n’est pas à vous
+
+Dans le choix du dépôt, prenez *Dépôt public* et collez son adresse. Il n’est pas nécessaire d’y avoir des droits ni d’y installer l’application ; elle doit seulement être installée sur au moins un dépôt, à vous par exemple. Un dépôt privé ne peut pas être suivi.
+
+- Looty relève les changements toutes les cinq minutes environ.
+- Terminer, renommer, étiqueter ou assigner une tâche **reste dans Looty** : vous pouvez la passer en revue ou la terminer sans attendre. Quand l’issue est fermée ou rouverte sur GitHub, la tâche suit. L’encart de la tâche indique l’état de l’issue.
+- Pour **créer une issue ou répondre**, ajoutez un *jeton personnel* dans *Paramètres > Sécurité*. Créez sur GitHub un jeton classique avec le seul droit `public_repo`, depuis le compte connecté à Looty. Ce droit permet aussi de modifier le code de vos dépôts publics : GitHub n’en propose pas de plus étroit. Looty garde le jeton chiffré et ne s’en sert que pour ces deux actions.
+
+Certaines organisations refusent les jetons classiques : Looty l’indique alors au moment de publier.
+
 ### Plusieurs dépôts sur un tableau
 
-Dans *Paramètres du tableau > GitHub*, choisissez *Ajouter un dépôt*. Chaque dépôt a son propre filtre par étiquette et sa propre colonne d’issues ouvertes ; la colonne des issues fermées est commune. Les cartes affichent alors le nom du dépôt devant le numéro de l’issue, et Looty demande quel dépôt utiliser quand vous créez une issue. Une étiquette de même nom dans deux dépôts n’apparaît qu’une fois.
+Dans *Paramètres du tableau > Extensions*, sous GitHub, choisissez *Ajouter un dépôt*. Chaque dépôt a son propre filtre par étiquette et sa propre colonne d’issues ouvertes ; la colonne des issues fermées est commune. Les cartes affichent alors le nom du dépôt devant le numéro de l’issue, et Looty demande quel dépôt utiliser quand vous créez une issue. Une étiquette de même nom dans deux dépôts n’apparaît qu’une fois.
 
-Délier un dépôt garde ses tâches, qui deviennent ordinaires, et ne touche pas aux autres.
+Délier un dépôt garde ses tâches, qui deviennent ordinaires, et ne touche pas aux autres. Désactiver l’extension GitHub les délie tous.
 
 ## Créer une issue depuis une tâche
 
 Ajouter une tâche à un tableau relié n’envoie rien sur GitHub. Pour en publier une, ouvrez-la et choisissez *Créer l’issue*, ou activez *Issue dans …* en créant la tâche, y compris depuis une colonne. Il faut pouvoir modifier les tableaux et avoir connecté son compte GitHub.
 
-Si la plupart des tâches du tableau doivent devenir des issues, un administrateur de l’espace peut choisir un dépôt dans les paramètres du tableau, onglet *GitHub*, *Nouvelles tâches*. L’issue est alors cochée d’avance pour les personnes dont le compte GitHub est connecté, et chacune peut la décocher. Elle ne l’est jamais pour une tâche personnelle ou répétée, ni dans la colonne des issues fermées. Quand l’issue est cochée, seule la touche <kbd>Entrée</kbd> crée la tâche : quitter le champ ne publie rien. Si vous collez plusieurs lignes, Looty demande confirmation avant de créer plusieurs issues.
+Si la plupart des tâches du tableau doivent devenir des issues, un administrateur de l’espace peut choisir un dépôt dans les paramètres du tableau, onglet *Extensions*, sous GitHub : *Nouvelles tâches*. L’issue est alors cochée d’avance pour les personnes dont le compte GitHub est connecté, et chacune peut la décocher. Elle ne l’est jamais pour une tâche personnelle ou répétée, ni dans la colonne des issues fermées. Quand l’issue est cochée, seule la touche <kbd>Entrée</kbd> crée la tâche : quitter le champ ne publie rien. Si vous collez plusieurs lignes, Looty demande confirmation avant de créer plusieurs issues.
 
 L’issue reçoit le titre, la description, les étiquettes du dépôt et les personnes assignées. Les images et les commentaires restent dans Looty. La description se modifie ensuite sur GitHub. Si le dépôt est public, tout le monde peut lire l’issue et voir le compte GitHub des personnes assignées.
 

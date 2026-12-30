@@ -3,6 +3,7 @@ import {
   Mail, MailOpen, RefreshCw, ExternalLink, Plus, MoreHorizontal, Pencil, Trash2, Paperclip, AlertTriangle, ArrowLeft, Image, Star,
   Inbox, Send, FileText, Archive, ShieldAlert, Folder, FolderPlus, ChevronRight, Reply, ReplyAll, Forward, FolderInput, Search, X,
   CornerUpLeft, PenSquare, Eraser, CheckCheck, PanelLeft, Download, CirclePlus,
+  MailPlus,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { useQueryClient, type InfiniteData } from '@tanstack/vue-query'
@@ -12,13 +13,16 @@ import { useAppHandoff } from '~/composables/useAppHandoff'
 import { api, errorMessage } from '~/composables/api'
 import { useI18n } from '~/composables/useI18n'
 import { useBreakpoint } from '~/composables/useBreakpoint'
-import { useWorkspace } from '~/composables/useWorkspace'
+import { useUi } from '~/composables/useUi'
 import { confirmDialog, promptDialog } from '~/composables/useConfirm'
 import { toast } from '~/composables/useToast'
 import {
   useMailAccounts, useMailFolders, useMailFolder, useFolderMessage, useMailInvalidate, useComposeDraft, useComposeDirty, mailDoc, mailKeys, mailActions, attachmentUrl,
   type MailAccount, type MailFolder, type FolderSummary, type MailAddress, type MailFilter, type FolderRole, type ComposeDraft,
 } from '~/composables/useMail'
+import { useMyIntake } from '~/composables/useMailIntake'
+import { attachmentPreviewMime } from '~/utils/mailAttachment'
+import type { PreviewItem } from '~/composables/useProjects'
 
 definePageMeta({ layout: 'workspace' })
 
@@ -347,6 +351,8 @@ const bulkMoveOpen = ref(false)
 // --- Comptes : actions ---
 const dialogOpen = ref(false)
 const editing = ref<MailAccount | null>(null)
+const { data: intake } = useMyIntake()
+const taskMailOpen = ref(false)
 function addAccount() { editing.value = null; dialogOpen.value = true }
 function onSaved(a: MailAccount) { if (!editing.value) go(a.id) }
 const refreshing = ref(false)
@@ -386,31 +392,42 @@ const readMoreOpen = ref(false)
 
 // Actions rapides sous l'en-tête : archiver (dossier d'archives du compte) et créer une tâche à partir du message.
 const archiveFolder = computed(() => folders.value.find((f) => f.role === 'archive' && f.selectable) ?? null)
-const { boards, wsId } = useWorkspace()
-const taskOpen = ref(false)
-async function createTask(boardId: string) {
+const { openCreateTask } = useUi()
+const drafting = ref(false)
+/** Ouvre « Nouvelle tâche » remplie d'après le message : rien n'est créé avant validation. */
+async function createTask() {
   const m = message.value
-  if (!m) return
+  const a = account.value
+  if (!m || !a || drafting.value) return
+  drafting.value = true
   try {
-    const board = await api<{ name: string; columns: { id: string; position: number }[] }>(`/api/boards/${boardId}`)
-    const col = [...board.columns].sort((a, b) => a.position - b.position)[0]
-    if (!col) return
-    await api(`/api/boards/columns/${col.id}/tasks`, { method: 'POST', body: { title: m.subject || current.value?.subject || t('mail.noSubject') } })
-    qc.invalidateQueries({ queryKey: ['board', boardId] })
-    qc.invalidateQueries({ queryKey: ['ws', wsId.value, 'my-tasks'] })
-    toast.success(t('mail.taskCreated', { board: board.name }))
-  } catch (e) { toast.error(errorMessage(e)) }
+    const d = await api<{ title: string; description: string; removed: string[]; attachments: { index: number; name: string; size: number }[] }>(`/api/mail/accounts/${a.id}/folder/task-draft?${new URLSearchParams({ name: m.folder, uid: String(m.uid) })}`)
+    if (selected.value !== m.uid) return
+    openCreateTask({ title: d.title || t('mail.noSubject'), html: d.description, mail: { account: a.id, folder: m.folder, uid: m.uid, attachments: d.attachments, removed: d.removed } })
+  } catch { /* `api` a déjà affiché l'erreur */ } finally { drafting.value = false }
 }
-const taskItems = computed<MenuItem[]>(() => (boards.data.value ?? []).length
-  ? (boards.data.value ?? []).map((b) => ({ label: b.name, onSelect: () => createTask(b.id) }))
-  : [{ label: t('mail.taskNoBoard'), disabled: true, onSelect: () => {} }])
 function openWebmail(a: MailAccount | null) { if (a?.webmail_url) window.open(a.webmail_url, '_blank', 'noopener') }
 
+// --- Aperçu des pièces jointes ---
+type AttachmentItem = PreviewItem & { url: string }
+const previewItems = ref<AttachmentItem[]>([])
+const previewing = ref<AttachmentItem | null>(null)
+const attUrl = (index: number) => attachmentUrl(account.value!.id, message.value!.folder, message.value!.uid, index)
+function previewAttachment(index: number) {
+  previewItems.value = (message.value?.attachments ?? []).flatMap((a) => {
+    const mime = attachmentPreviewMime(a)
+    return mime ? [{ id: String(a.index), name: a.name, is_dir: false, mime, size: a.size, url: attUrl(a.index) }] : []
+  })
+  previewing.value = previewItems.value.find((i) => i.id === String(index)) ?? null
+}
+/** `inline` ne sert qu'aux images : le serveur sert tout le reste sans son type. */
+const previewHref = (i: AttachmentItem, inline: boolean) => (inline && i.mime?.startsWith('image/') ? `${i.url}&inline=1` : i.url)
+
 // --- Raccourcis clavier ---
-const searchInput = ref<HTMLInputElement | null>(null)
+const searchInput = ref<{ focus: () => void } | null>(null)
 function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement
-  if (draft.value || e.ctrlKey || e.metaKey || e.altKey || el.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return
+  if (draft.value || previewing.value || e.ctrlKey || e.metaKey || e.altKey || el.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return
   const i = messages.value.findIndex((m) => m.uid === selected.value)
   const cur = current.value
   const actions: Record<string, () => void> = {
@@ -439,7 +456,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 <template>
   <div ref="pageEl" class="page">
     <AppDemoLock>
-    <AppPageHeader :crumbs="[{ label: t('mail.title'), icon: Mail }, ...(account && accounts!.length > 1 ? [{ label: account.label }] : []), ...(account && folder ? [{ label: folderLabel(folder) }] : [])]">
+    <AppPageHeader heading :crumbs="[{ label: t('mail.title'), icon: Mail }, ...(account && accounts!.length > 1 ? [{ label: account.label }] : []), ...(account && folder ? [{ label: folderLabel(folder) }] : [])]">
       <template v-if="account">
         <UiTooltip :text="t('mail.refresh')">
           <UiButton size="sm" variant="ghost" :icon="RefreshCw" :loading="refreshing" :aria-label="t('mail.refresh')" @click="refresh" />
@@ -454,6 +471,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
     <div v-if="loadingAccounts" class="mail-empty"><UiSpinner /></div>
     <UiEmpty v-else-if="!account" class="mail-empty" :icon="Mail" :title="t('mail.emptyTitle')" :description="t('mail.emptyHint')">
       <UiButton variant="primary" :icon="Plus" @click="addAccount">{{ t('mail.addAccount') }}</UiButton>
+      <UiButton v-if="intake?.enabled" variant="ghost" :icon="MailPlus" @click="taskMailOpen = true">{{ t('mailIntake.open') }}</UiButton>
     </UiEmpty>
 
     <div v-else class="mail" :class="{ reading: selected != null, docked, 'folders-open': paneVisible }">
@@ -493,6 +511,7 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
           </span>
         </div>
         <button v-if="folders.length" class="n-new" @click="newFolder()"><FolderPlus :size="13" /> {{ t('mail.newFolder') }}</button>
+        <button v-if="intake?.enabled" class="n-new n-tasks" @click="taskMailOpen = true"><MailPlus :size="13" /> {{ t('mailIntake.open') }}</button>
       </nav>
       <div v-if="foldersOpen && !docked" class="m-nav-backdrop" @click="foldersOpen = false" />
 
@@ -502,11 +521,9 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
           <UiTooltip :text="t('mail.foldersTitle')">
             <UiButton class="l-pane" size="sm" variant="ghost" :icon="PanelLeft" :aria-label="t('mail.foldersTitle')" :aria-expanded="paneVisible" @click="togglePane" />
           </UiTooltip>
-          <div class="l-search">
-            <Search :size="14" />
-            <input ref="searchInput" v-model="search" :placeholder="t('mail.searchIn', { folder: folderLabel(folder) || 'INBOX' })" @keydown.esc="search = ''; ($event.target as HTMLInputElement).blur()" />
-            <button v-if="search" :aria-label="t('common.clear')" @click="search = ''"><X :size="13" /></button>
-          </div>
+          <UiInput ref="searchInput" v-model="search" :icon="Search" size="sm" class="l-search" :placeholder="t('mail.searchIn', { folder: folderLabel(folder) || 'INBOX' })" :aria-label="t('mail.searchIn', { folder: folderLabel(folder) || 'INBOX' })" @keydown.esc="search = ''; ($event.target as HTMLInputElement).blur()">
+            <template v-if="search" #right><button class="l-search-clear" :aria-label="t('common.clear')" @click="search = ''"><X :size="13" /></button></template>
+          </UiInput>
           <UiSegmented v-model="filter" :options="[{ value: 'all', label: t('mail.all') }, { value: 'unread', label: t('mail.unread') }, { value: 'flagged', icon: Star, title: t('mail.flagged') }]" />
         </div>
         <div v-if="selection.size" class="l-bulk">
@@ -576,17 +593,21 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
               <time class="r-date">{{ fullDate(message?.date || current?.sent_at) }}</time>
             </div>
             <div v-if="message?.attachments.length || hasRemoteImages" class="r-extra">
-              <a v-for="a in message?.attachments" :key="a.index" class="r-att" :href="attachmentUrl(account.id, message!.folder, message!.uid, a.index)" :download="a.name">
-                <Paperclip :size="12" />{{ a.name }} <small>{{ size(a.size) }}</small><Download :size="12" class="r-att-dl" />
-              </a>
+              <template v-for="a in message?.attachments" :key="a.index">
+                <span v-if="attachmentPreviewMime(a)" class="r-att split">
+                  <button type="button" class="r-att-open" @click="previewAttachment(a.index)"><Paperclip :size="12" />{{ a.name }} <small>{{ size(a.size) }}</small></button>
+                  <a class="r-att-save" :href="attUrl(a.index)" :download="a.name" :title="t('drive.download')" :aria-label="`${t('drive.download')} ${a.name}`"><Download :size="12" /></a>
+                </span>
+                <a v-else class="r-att" :href="attUrl(a.index)" :download="a.name">
+                  <Paperclip :size="12" />{{ a.name }} <small>{{ size(a.size) }}</small><Download :size="12" class="r-att-dl" />
+                </a>
+              </template>
               <UiButton v-if="hasRemoteImages && !showImages" size="xs" variant="ghost" :icon="Image" @click="showImages = true">{{ t('mail.showImages') }}</UiButton>
             </div>
           </header>
           <div class="r-acts" role="toolbar" :aria-label="t('mail.actions')">
             <UiButton v-if="isMobile" size="sm" variant="ghost" :icon="ArrowLeft" :aria-label="t('common.close')" @click="selected = null" />
-            <UiMenu v-model:open="taskOpen" :items="taskItems" placement="bottom-start">
-              <UiButton size="sm" variant="primary" :icon="CirclePlus" :disabled="!message">{{ t('mail.createTask') }}</UiButton>
-            </UiMenu>
+            <UiButton size="sm" variant="primary" :icon="CirclePlus" :disabled="!message" :loading="drafting" @click="createTask">{{ t('mail.createTask') }}</UiButton>
             <UiTooltip :text="t('mail.reply')" shortcut="R"><UiButton size="sm" variant="ghost" :icon="Reply" :disabled="!message" @click="reply(false)">{{ t('mail.reply') }}</UiButton></UiTooltip>
             <UiButton v-if="archiveFolder && current && folderName !== archiveFolder.name" size="sm" variant="ghost" :icon="Archive" @click="moveTo([current], archiveFolder.name)">{{ t('mail.archiveAction') }}</UiButton>
             <span class="l-spacer" />
@@ -617,15 +638,17 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
       </section>
     </div>
 
+    <MailTaskByMail v-if="intake?.enabled" v-model:open="taskMailOpen" />
     <MailAccountDialog v-model:open="dialogOpen" :account="editing" @saved="onSaved" />
     <MailCompose />
+    <DrivePreview v-model="previewing" :items="previewItems" :ws="String(route.params.ws)" :href="previewHref" />
     </AppDemoLock>
   </div>
 </template>
 
 <style scoped>
 .page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.mail-empty { flex: 1; display: grid; place-items: center; }
+.mail-empty { flex: 1; display: grid; place-items: center; align-content: center; }
 .mail { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 380px) 1fr; position: relative; }
 
 .m-nav { overflow-y: auto; border-right: 1px solid var(--border); padding: 8px 6px; display: flex; flex-direction: column; gap: 1px; background: var(--bg-panel); position: absolute; inset: 0 auto 0 0; width: 260px; z-index: 20; transform: translateX(-100%); visibility: hidden; transition: transform .18s, visibility 0s .18s; box-shadow: var(--shadow-lg); }
@@ -662,16 +685,15 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 .n-more:hover { background: var(--bg-active); color: var(--text); }
 @media (hover: none) { .n-more { opacity: 1; } }
 .n-new { flex: none; display: flex; align-items: center; gap: 6px; padding: 5px 8px; margin-top: 4px; font-size: var(--fs-sm); color: var(--text-3); border-radius: var(--r-sm); text-align: left; }
+.n-tasks { margin-top: auto; }
 .n-new:hover { background: var(--bg-hover); color: var(--text-2); }
 .n-error { margin: 4px 8px; font-size: var(--fs-sm); color: var(--red); }
 
 .m-list { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); }
 .l-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px; }
 .l-pane { flex: none; }
-.l-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border-radius: var(--r-md); background: var(--bg-input); border: 1px solid var(--border); color: var(--text-3); }
-.l-search:focus-within { border-color: var(--accent); }
-.l-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); }
-.l-search button { display: grid; place-items: center; color: var(--text-3); }
+.input.l-search { flex: 1; width: auto; min-width: 0; }
+.l-search-clear { display: grid; place-items: center; color: var(--text-3); }
 .l-bulk { display: flex; align-items: center; gap: 2px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--border); background: var(--accent-soft); }
 .l-bulk-n { font-size: var(--fs-sm); font-weight: 500; margin: 0 8px 0 6px; }
 .l-spacer { flex: 1; }
@@ -719,7 +741,10 @@ useHead({ title: () => (folder.value ? `${folderLabel(folder.value)} · ${t('mai
 .r-date { flex: none; color: var(--text-3); font-size: var(--fs-sm); }
 .r-extra { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .r-att { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: var(--r-full); background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); font-size: var(--fs-sm); color: var(--text); text-decoration: none; }
-.r-att:hover { background: var(--bg-hover); }
+.r-att:not(.split):hover, .r-att-open:hover, .r-att-save:hover { background: var(--bg-hover); }
+.r-att.split { padding: 0; gap: 0; }
+.r-att-open { display: inline-flex; align-items: center; gap: 5px; padding: 4px 6px 4px 10px; border-radius: var(--r-full) 0 0 var(--r-full); font-size: inherit; color: inherit; }
+.r-att-save { display: grid; place-items: center; align-self: stretch; padding: 0 10px 0 6px; border-radius: 0 var(--r-full) var(--r-full) 0; color: var(--text-3); }
 .r-att small { color: var(--text-3); }
 .r-att-dl { color: var(--text-3); }
 .r-loading, .r-failed { flex: 1; display: grid; place-items: center; color: var(--text-3); }

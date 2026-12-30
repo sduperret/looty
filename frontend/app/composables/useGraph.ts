@@ -35,7 +35,7 @@ export function useGraph(ws: Ref<string>) {
 export function useRelated(ws: Ref<string>, id: Ref<string | null>) {
   return useQuery({
     queryKey: computed(() => graphKeys.related(ws.value, id.value ?? '')),
-    queryFn: () => api<{ items: RelatedItem[] }>(`/api/workspaces/${ws.value}/graph/related?id=${id.value}`),
+    queryFn: () => api<{ items: RelatedItem[] }>(`/api/workspaces/${ws.value}/graph/related?id=${id.value}`, { silent: true }),
     enabled: computed(() => !!ws.value && !!id.value),
     staleTime: 15_000,
   })

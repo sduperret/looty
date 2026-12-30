@@ -5,12 +5,14 @@
 // sur les documents de `fixtureDocs()` sans passer par le disque.
 import JSZip from 'jszip'
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import * as Y from 'yjs'
 import { importMarkdown } from '../../../app/slides/markdown.ts'
 import { addElement, addFreeConnector, createSlide, listSlides, readTable, setCell, setSlideBackground, slidesOf } from '../../../app/slides/model.ts'
 import { PNG, X, foreignPptx, fresh } from './build.ts'
 
-export const FIXTURE_DIR = new URL('.', import.meta.url).pathname
+export const FIXTURE_DIR = fileURLToPath(new URL('.', import.meta.url))
 export const loadPng = async () => ({ data: PNG, mime: 'image/png' })
 
 const slideIds = (doc: Y.Doc) => listSlides(doc).map((s) => s.id)
@@ -136,9 +138,9 @@ if (process.argv[1] && process.argv[1].endsWith('generate.ts')) {
     const tmp = mkdtempSync(`${tmpdir()}/looty-lo-`)
     try {
       for (const n of ['rich', 'shapes', 'unicode']) {
-        const r = spawnSync('soffice', ['--headless', `-env:UserInstallation=file://${tmp}/profile`, '--convert-to', 'odp', '--outdir', tmp, `${FIXTURE_DIR}${n}.pptx`], { encoding: 'utf8', timeout: 240000 })
+        const r = spawnSync('soffice', ['--headless', `-env:UserInstallation=file://${tmp}/profile`, '--convert-to', 'odp', '--outdir', tmp, join(FIXTURE_DIR, `${n}.pptx`)], { encoding: 'utf8', timeout: 240000 })
         if (r.status !== 0) throw new Error(r.stderr)
-        copyFileSync(`${tmp}/${n}.odp`, `${FIXTURE_DIR}libreoffice-${n}.odp`)
+        copyFileSync(join(tmp, `${n}.odp`), join(FIXTURE_DIR, `libreoffice-${n}.odp`))
         names.push(`libreoffice-${n}.odp`)
       }
     } finally { rmSync(tmp, { recursive: true, force: true }) }

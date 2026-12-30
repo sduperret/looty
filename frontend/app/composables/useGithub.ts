@@ -3,7 +3,7 @@ import { api, errorMessage } from './api'
 import { isDesktop } from './useDesktop'
 import { toast } from './useToast'
 
-export interface GithubAccount { login: string; broken: boolean }
+export interface GithubAccount { login: string; broken: boolean; public_token?: boolean }
 export interface GithubMe { available: boolean; install_url: string | null; account: GithubAccount | null }
 export type GithubReturn = 'settings' | 'board'
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, CircleDot, Plus, ListTree, Repeat } from 'lucide-vue-next'
+import { ChevronRight, CircleDot, Hourglass, Plus, ListTree, Repeat, Mail, Webhook } from 'lucide-vue-next'
 import type { Board, Task } from '~/types'
 import { columnProgress, allTasks } from '~/composables/useBoard'
 import { useWorkspace } from '~/composables/useWorkspace'
@@ -7,10 +7,11 @@ import { useI18n } from '~/composables/useI18n'
 import { useAuth } from '~/composables/useAuth'
 import { doneFor } from '~/utils/taskState'
 import { childrenOf } from '~/utils/taskTree'
+import { indexTasks, openBlockers } from '~/utils/taskLinks'
 
-const props = defineProps<{ board: Board; fullBoard: Board; canWrite: boolean; canValidate?: boolean; focusedId?: string | null }>()
+const props = defineProps<{ board: Board; fullBoard: Board; canWrite: boolean; canValidate?: boolean; focusedId?: string | null; selectedIds?: Set<string> }>()
 const emit = defineEmits<{
-  (e: 'open', t: Task): void
+  (e: 'open', t: Task, ev?: MouseEvent): void
   (e: 'toggle', t: Task, ev: MouseEvent): void
   (e: 'menu', t: Task, ev: MouseEvent): void
   (e: 'create', columnId: string, titles: string[], atTop: boolean, issue: number | null): void
@@ -25,6 +26,8 @@ const adding = ref<string | null>(null)
 
 const children = computed(() => childrenOf(allTasks(props.fullBoard)))
 const parents = computed(() => new Map(allTasks(props.fullBoard).map((x) => [x.id, x.title])))
+const byId = computed(() => indexTasks(allTasks(props.fullBoard)))
+const waits = (tk: Task) => openBlockers(tk, byId.value, props.fullBoard.id).map((b) => b.title).join(', ')
 const subCount = (id: string) => {
   const list = children.value.get(id)
   return list ? `${list.filter((x) => doneFor(x, user.value?.id)).length}/${list.length}` : ''
@@ -59,9 +62,9 @@ function dueTone(tk: Task) {
         <template v-for="tk in col.tasks" :key="tk.id">
         <div
           class="lv-row"
-          :class="{ focused: focusedId === tk.id, done: tk.is_completed }"
+          :class="{ focused: focusedId === tk.id, selected: selectedIds?.has(tk.id), done: tk.is_completed }"
           :data-task-id="tk.id"
-          @click="emit('open', tk)"
+          @click="emit('open', tk, $event)"
           @contextmenu.prevent="emit('menu', tk, $event)"
         >
           <span class="lv-prio"><TaskPriorityIcon :priority="tk.priority" :size="14" /></span>
@@ -71,6 +74,9 @@ function dueTone(tk: Task) {
           <span class="lv-title truncate">{{ tk.title }}<span v-if="tk.parent_id && parents.get(tk.parent_id)" class="lv-parent"> · {{ parents.get(tk.parent_id) }}</span></span>
           <button v-if="children.get(tk.id)" type="button" class="lv-sub" :aria-expanded="!!unfolded[tk.id]" :aria-label="$t('task.showSubtasksOf', { count: subCount(tk.id) })" @click.stop="unfolded[tk.id] = !unfolded[tk.id]"><ListTree :size="12" aria-hidden="true" />{{ subCount(tk.id) }}<ChevronRight :size="12" class="lv-sub-chev" aria-hidden="true" /></button>
           <span v-if="tk.github" class="lv-issue" :title="`${tk.github.repo}#${tk.github.number}`"><CircleDot :size="12" aria-hidden="true" /><span v-if="manyRepos" class="truncate">{{ tk.github.repo.split('/').pop() }}</span>#{{ tk.github.number }}</span>
+          <span v-if="tk.webhook && !tk.github" class="lv-origin" data-origin="webhook" :title="$t('boardHooks.from', { name: tk.webhook })"><Webhook :size="12" aria-hidden="true" /><span class="truncate">{{ tk.webhook }}</span></span>
+          <span v-if="tk.from_mail && !tk.github && !tk.webhook" class="lv-origin" data-origin="mail" :title="$t('filters.originValues.mail')"><Mail :size="12" aria-hidden="true" /><span class="truncate">{{ $t('filters.originValues.mail') }}</span></span>
+          <span v-if="waits(tk)" class="lv-blocked" :title="$t('taskLinks.waitsFor', { titles: waits(tk) })"><Hourglass :size="12" aria-hidden="true" />{{ $t('taskLinks.blocked') }}</span>
           <span class="lv-labels">
             <span v-for="l in tk.labels.slice(0, 3)" :key="l.id" class="lv-label" :style="{ '--label': l.color }"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>
           </span>
@@ -89,6 +95,7 @@ function dueTone(tk: Task) {
 </template>
 
 <style scoped>
+.lv-blocked { display: inline-flex; align-items: center; gap: 4px; flex: none; color: color-mix(in srgb, var(--orange) 60%, var(--text)); font-size: var(--fs-sm); }
 .list-view { flex: 1; overflow-y: auto; padding: 4px 20px 48px; }
 .lv-group + .lv-group { margin-top: 2px; }
 .lv-head {
@@ -123,6 +130,7 @@ function dueTone(tk: Task) {
 }
 .lv-row:hover { background: var(--bg-hover); }
 .lv-row.focused { background: var(--bg-selected); box-shadow: inset 2px 0 0 var(--accent); }
+.lv-row.selected { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .lv-row.done .lv-title { color: var(--text-3); }
 .lv-prio { flex: none; display: grid; }
 .lv-status { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; }
@@ -137,6 +145,8 @@ function dueTone(tk: Task) {
 .lv-subs { padding: 4px 8px 4px 58px; border-bottom: 1px solid var(--border); }
 .lv-issue { display: inline-flex; align-items: center; flex: none; max-width: 150px; color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .lv-issue svg { flex: none; margin-right: 4px; }
+.lv-origin { display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 140px; color: var(--text-2); font-size: var(--fs-sm); }
+.lv-origin svg { flex: none; }
 .lv-labels { display: flex; gap: 4px; flex: none; width: 120px; overflow: hidden; }
 .lv-label {
   display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: var(--r-full);

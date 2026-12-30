@@ -69,6 +69,8 @@ pub struct BoardTpl {
     #[serde(default)]
     pub labels: Vec<LabelTpl>,
     pub columns: Vec<ColumnTpl>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
@@ -107,7 +109,7 @@ fn label(fr: bool, f: &str, e: &str, color: &str) -> LabelTpl {
 
 pub(crate) fn github_board(fr: bool) -> BoardTpl {
     let names = [("À trier", "To triage"), ("À faire", "To do"), ("En cours", "In progress"), ("En revue", "In review"), ("Terminé", "Done")];
-    BoardTpl { labels: vec![], columns: names.iter().enumerate().map(|(i, (f, e))| col(fr, f, e, i == 4, vec![])).collect() }
+    BoardTpl { labels: vec![], extensions: vec![], columns: names.iter().enumerate().map(|(i, (f, e))| col(fr, f, e, i == 4, vec![])).collect() }
 }
 
 /// (identifiant, genre, nom) des modèles fournis.
@@ -126,6 +128,7 @@ fn builtin(id: &str, fr: bool) -> Option<Chosen> {
         "project-tracking" => {
             let feature = pick(fr, "Fonctionnalité", "Feature");
             Chosen::Board(BoardTpl {
+                extensions: vec![],
                 labels: vec![label(fr, "Bug", "Bug", "#ef4444"), label(fr, "Fonctionnalité", "Feature", "#3b82f6"), label(fr, "Amélioration", "Improvement", "#22c55e")],
                 columns: vec![
                     col(fr, "Backlog", "Backlog", false, vec![task(fr, "Lister les idées et les besoins", "List ideas and needs", 0, &[])]),
@@ -137,6 +140,7 @@ fn builtin(id: &str, fr: bool) -> Option<Chosen> {
             })
         }
         "retrospective" => Chosen::Board(BoardTpl {
+            extensions: vec![],
             labels: vec![],
             columns: vec![
                 col(fr, "Ce qui a bien marché", "What went well", false, vec![task(fr, "Exemple : une réussite à répéter", "Example: a win to repeat", 0, &[])]),
@@ -277,6 +281,9 @@ struct TemplateDto {
     /// Modèle de tableau : noms des colonnes (aperçu).
     #[serde(skip_serializing_if = "Option::is_none")]
     columns: Option<Vec<String>>,
+    /// Modèle de tableau : extensions actives transmises (hors GitHub).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    extensions: Option<Vec<String>>,
 }
 
 async fn list(State(state): State<AppState>, user: AuthUser, Path(ws): Path<Uuid>) -> ApiResult<Json<Vec<TemplateDto>>> {
@@ -292,15 +299,26 @@ async fn list(State(state): State<AppState>, user: AuthUser, Path(ws): Path<Uuid
             Some(Chosen::Board(b)) => Some(b.columns.iter().map(|c| c.name.clone()).collect()),
             _ => None,
         };
-        out.push(TemplateDto { id: id.into(), kind: kind.into(), name, builtin: true, columns });
+        out.push(TemplateDto { id: id.into(), kind: kind.into(), name, builtin: true, columns, extensions: None });
     }
     let rows: Vec<(Uuid, String, String, serde_json::Value)> = sqlx::query_as("SELECT id, kind, name, data FROM workspace_templates WHERE workspace_id = $1 ORDER BY name").bind(ws).fetch_all(&state.pool).await?;
     for (id, kind, name, data) in rows {
         if (kind == "board" && !boards) || (kind == "page" && !pages) {
             continue;
         }
-        let columns = (kind == "board").then(|| serde_json::from_value::<BoardTpl>(data).map(|b| b.columns.into_iter().map(|c| c.name).collect()).unwrap_or_default());
-        out.push(TemplateDto { id: id.to_string(), kind, name, builtin: false, columns });
+        let (columns, extensions) = if kind == "board" {
+            match serde_json::from_value::<BoardTpl>(data) {
+                Ok(b) => {
+                    let cols = b.columns.into_iter().map(|c| c.name).collect();
+                    let exts = (!b.extensions.is_empty()).then_some(b.extensions);
+                    (Some(cols), exts)
+                }
+                Err(_) => (Some(Vec::new()), None),
+            }
+        } else {
+            (None, None)
+        };
+        out.push(TemplateDto { id: id.to_string(), kind, name, builtin: false, columns, extensions });
     }
     Ok(Json(out))
 }
@@ -321,12 +339,13 @@ async fn create(State(state): State<AppState>, user: AuthUser, Path(ws): Path<Uu
     }
     let (default_name, data) = match p.kind.as_str() {
         "board" => {
-            let row: Option<(String, Option<Uuid>, serde_json::Value)> = sqlx::query_as("SELECT name, private_to, automations FROM boards WHERE id = $1 AND workspace_id = $2").bind(p.source_id).bind(ws).fetch_optional(pool).await?;
-            let (name, private, automations) = row.ok_or(ApiError::NotFound)?;
+            let row: Option<(String, Option<Uuid>, serde_json::Value, Vec<String>)> = sqlx::query_as("SELECT name, private_to, automations, extensions FROM boards WHERE id = $1 AND workspace_id = $2").bind(p.source_id).bind(ws).fetch_optional(pool).await?;
+            let (name, private, automations, extensions) = row.ok_or(ApiError::NotFound)?;
             if private.is_some() {
                 return Err(ApiError::Forbidden);
             }
-            (name, serde_json::to_value(read_board(pool, p.source_id, &automations).await?).map_err(|e| ApiError::Internal(e.to_string()))?)
+            let tpl = BoardTpl { extensions: crate::extensions::for_template(&extensions), ..read_board(pool, p.source_id, &automations).await? };
+            (name, serde_json::to_value(tpl).map_err(|e| ApiError::Internal(e.to_string()))?)
         }
         "page" => {
             let row: Option<(String, Option<String>, Option<String>, Option<Vec<u8>>, Option<Uuid>)> =
@@ -381,6 +400,7 @@ async fn read_board(pool: &sqlx::PgPool, board: Uuid, automations: &serde_json::
     let subs: Vec<(Uuid, String)> = sqlx::query_as("SELECT parent_id, title FROM tasks WHERE parent_id = ANY($1) AND private_to IS NULL ORDER BY position").bind(&ids).fetch_all(pool).await?;
     let label_name = |id: &Uuid| labels.iter().find(|l| l.0 == *id).map(|l| l.1.clone());
     Ok(BoardTpl {
+        extensions: vec![],
         labels: labels.iter().map(|l| LabelTpl { name: l.1.clone(), color: l.2.clone() }).collect(),
         columns: columns
             .into_iter()

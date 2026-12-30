@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Ligne de réglage : libellé et aide à gauche, contrôle à droite (ou dessous quand `stacked`). */
-defineProps<{ label?: string; hint?: string; stacked?: boolean }>()
+const props = defineProps<{ label?: string; hint?: string; stacked?: boolean }>()
+provide('setting-label', computed(() => props.label))
 </script>
 
 <template>

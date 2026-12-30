@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Search, ListFilter, SlidersHorizontal, X, Check, UserRound, Tag, Signal, CalendarDays, ArrowUpDown, Ban } from 'lucide-vue-next'
-import type { Board } from '~/types'
-import type { DueFilter, BoardFilters } from '~/composables/useBoardFilters'
+import { Search, ListFilter, SlidersHorizontal, X, Check, UserRound, Tag, Signal, CalendarDays, ArrowUpDown, Ban, Hourglass, Github, Mail, Plug, Webhook } from 'lucide-vue-next'
+import type { Board, BoardExtension } from '~/types'
+import type { DueFilter, OriginFilter } from '~/utils/boardFilters'
+import type { BoardFilters } from '~/composables/useBoardFilters'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { useI18n } from '~/composables/useI18n'
 import { PRIORITIES } from '~/composables/useBoard'
@@ -15,8 +16,8 @@ const f = props.filters as BoardFilters
 const filterOpen = ref(false)
 const displayOpen = ref(false)
 const sortOpen = ref(false)
-const tab = ref<'assignee' | 'label' | 'priority' | 'due' | 'wontdo'>('assignee')
-const search = ref<HTMLInputElement | null>(null)
+const tab = ref<'assignee' | 'label' | 'priority' | 'due' | 'origin' | 'blocked' | 'wontdo'>('assignee')
+const search = ref<{ focus: () => void } | null>(null)
 const searchOpen = ref(!!f.q.value)
 
 function toggle(list: { value: string[] }, v: string) {
@@ -28,16 +29,27 @@ const tabs = computed(() => [
   { key: 'label' as const, label: t('task.labels'), icon: Tag, count: f.labels.value.length },
   { key: 'priority' as const, label: t('task.priority'), icon: Signal, count: f.priorities.value.length },
   { key: 'due' as const, label: t('task.dueDate'), icon: CalendarDays, count: f.due.value.length },
+  ...(originOptions.value.length ? [{ key: 'origin' as const, label: t('filters.origin'), icon: Plug, count: f.origins.value.length }] : []),
+  { key: 'blocked' as const, label: t('taskLinks.blockedFilter'), icon: Hourglass, count: f.blocked.value ? 1 : 0 },
   { key: 'wontdo' as const, label: t('task.wontDo'), icon: Ban, count: f.wontDo.value ? 1 : 0 },
 ])
 const dueOptions: DueFilter[] = ['overdue', 'today', 'week', 'none']
+const ORIGINS: { value: OriginFilter; icon: typeof Github; extension: BoardExtension['key'] }[] = [
+  { value: 'github', icon: Github, extension: 'github' },
+  { value: 'mail', icon: Mail, extension: 'email' },
+  { value: 'webhook', icon: Webhook, extension: 'webhook' },
+]
+/** Seulement les extensions actives (ADR 0031), et ce que l'adresse de la page filtre déjà. */
+const originOptions = computed(() => ORIGINS.filter((o) => props.board.extensions?.includes(o.extension) || f.origins.value.includes(o.value)))
 
 const chips = computed<{ key: string; label: string; color?: string; remove: () => void }[]>(() => [
   ...f.assignees.value.map((a) => ({ key: `a${a}`, label: a === 'none' ? t('filters.unassigned') : member(a)?.name ?? '?', remove: () => toggle(f.assignees, a) })),
   ...f.labels.value.map((l) => ({ key: `l${l}`, label: props.board.labels.find((x) => x.id === l)?.name ?? '?', color: props.board.labels.find((x) => x.id === l)?.color, remove: () => toggle(f.labels, l) })),
   ...f.priorities.value.map((p) => ({ key: `p${p}`, label: t(`priority.${p}`), remove: () => toggle(f.priorities, p) })),
   ...(f.wontDo.value ? [{ key: 'wont', label: t('task.wontDoState'), remove: () => (f.wontDo.value = false) }] : []),
+  ...(f.blocked.value ? [{ key: 'blocked', label: t('taskLinks.blockedFilter'), remove: () => (f.blocked.value = false) }] : []),
   ...f.due.value.map((d) => ({ key: `d${d}`, label: t(`filters.due.${d}`), remove: () => toggle(f.due as any, d) })),
+  ...f.origins.value.map((o) => ({ key: `o${o}`, label: t(`filters.originValues.${o}`), remove: () => toggle(f.origins as any, o) })),
 ])
 
 // Libellés du sens selon le type de valeur triée.
@@ -91,6 +103,19 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
                 <TaskPriorityIcon :priority="p" :size="15" /> {{ t(`priority.${p}`) }}
               </button>
             </template>
+            <template v-else-if="tab === 'blocked'">
+              <button class="fm-opt" data-filter="blocked" @click="f.blocked.value = !f.blocked.value">
+                <span class="fm-check" :class="{ on: f.blocked.value }"><Check :size="11" :stroke-width="3" /></span>
+                {{ t('taskLinks.blockedFilter') }}
+              </button>
+              <p class="faint fm-empty">{{ t('taskLinks.blockedFilterHint') }}</p>
+            </template>
+            <template v-else-if="tab === 'origin'">
+              <button v-for="o in originOptions" :key="o.value" class="fm-opt" :data-filter-origin="o.value" @click="toggle(f.origins as any, o.value)">
+                <span class="fm-check" :class="{ on: f.origins.value.includes(o.value) }"><Check :size="11" :stroke-width="3" /></span>
+                <component :is="o.icon" :size="14" /> {{ t(`filters.originValues.${o.value}`) }}
+              </button>
+            </template>
             <template v-else-if="tab === 'wontdo'">
               <button class="fm-opt" data-filter="wontdo" @click="f.wontDo.value = !f.wontDo.value">
                 <span class="fm-check" :class="{ on: f.wontDo.value }"><Check :size="11" :stroke-width="3" /></span>
@@ -130,11 +155,12 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
         </div>
       </UiPopover>
 
-      <div v-if="searchOpen" class="tb-search">
-        <Search :size="14" class="faint" />
-        <input ref="search" v-model="f.q.value" :placeholder="t(board.github?.length ? 'filters.searchIssues' : 'filters.searchTasks')" @keydown.esc="f.q.value = ''; searchOpen = false; ($event.target as HTMLElement).blur()" @blur="!f.q.value && (searchOpen = false)" />
-        <button v-if="f.q.value" @click="f.q.value = ''"><X :size="13" /></button>
-      </div>
+      <UiInput
+        v-if="searchOpen" ref="search" v-model="f.q.value" :icon="Search" size="sm" class="tb-search" :placeholder="t(board.github?.length ? 'filters.searchIssues' : 'filters.searchTasks')" :aria-label="t(board.github?.length ? 'filters.searchIssues' : 'filters.searchTasks')"
+        @keydown.esc="f.q.value = ''; searchOpen = false; ($event.target as HTMLElement).blur()" @blur="!f.q.value && (searchOpen = false)"
+      >
+        <template v-if="f.q.value" #right><button class="tb-search-clear" :aria-label="t('common.clear')" @click="f.q.value = ''"><X :size="13" /></button></template>
+      </UiInput>
       <UiTooltip v-else :text="t('common.search')" shortcut="f">
         <UiButton size="sm" variant="ghost" :icon="Search" @click="openSearch" />
       </UiTooltip>
@@ -143,7 +169,7 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
         <span v-for="c in chips" :key="c.key" class="tb-chip">
           <span v-if="c.color" class="dot" :style="{ background: c.color }" />
           {{ c.label }}
-          <button @click="c.remove()"><X :size="12" /></button>
+          <button :aria-label="t('common.remove')" @click="c.remove()"><X :size="12" /></button>
         </span>
         <button v-if="chips.length > 1" class="tb-clear" @click="f.clear()">{{ t('filters.clear') }}</button>
       </div>
@@ -171,12 +197,8 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
   margin-left: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
   background: var(--accent); color: var(--text-on-accent); font-size: 10px; display: inline-grid; place-items: center;
 }
-.tb-search {
-  display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; width: 220px;
-  border-radius: var(--r-sm); background: var(--bg-input); box-shadow: 0 0 0 1px var(--border-strong);
-}
-.tb-search input { flex: 1; border: none; outline: none; background: transparent; min-width: 0; font-size: var(--fs-sm); }
-.tb-search button { color: var(--text-3); display: grid; }
+.input.tb-search { width: 220px; }
+.tb-search-clear { color: var(--text-3); display: grid; }
 .tb-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .tb-chip {
   display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 5px 0 9px;
@@ -210,7 +232,7 @@ defineExpose({ openSearch, openFilters: () => (filterOpen.value = true) })
   .fm { flex-direction: column; }
   .fm-tabs { width: auto; flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); }
   .fm-tab { flex: none; }
-  .tb-search { width: 100%; order: 10; }
+  .input.tb-search { width: 100%; order: 10; }
   .tb-count { display: none; }
 }
 </style>

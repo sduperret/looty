@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2, MoreHorizontal, AlertTriangle, MapPin, ExternalLink, CheckCircle2, Circle, PanelLeft, Users, Lock, Pencil, CalendarPlus, Repeat, Share2, MessageSquare, Kanban, Filter, Link2, X } from 'lucide-vue-next'
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2, MoreHorizontal, AlertTriangle, MapPin, ExternalLink, CheckCircle2, Circle, PanelLeft, Users, Lock, Pencil, CalendarPlus, Repeat, Share2, MessageSquare, Kanban, Filter, Link2, X } from 'lucide-vue-next'
 import { useLocalStorage } from '@vueuse/core'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { api } from '~/composables/api'
@@ -40,6 +40,11 @@ const view = useLocalStorage<'month' | 'week' | 'day' | 'agenda'>('looty.calenda
 const cursor = ref(startOfDay(new Date()))
 // Panneau des calendriers : replié par défaut (les maquettes montrent la grille seule), ouvert par le bouton de l'en-tête.
 const sideOpen = ref(false)
+const viewOptions = computed(() => (['day', 'week', 'month', 'agenda'] as const)
+  .filter((v) => !isMobile.value || v === 'month' || v === 'agenda')
+  .map((v) => ({ value: v, label: t(`calendar.${v}`) })))
+const viewOpen = ref(false)
+const viewItems = computed(() => viewOptions.value.map((o) => ({ label: o.label, checked: o.value === view.value, onSelect: () => { view.value = o.value } })))
 const addOpen = ref(false)
 watch(isMobile, (m) => { if (m && (view.value === 'week' || view.value === 'day')) view.value = 'agenda' }, { immediate: true })
 
@@ -163,7 +168,7 @@ const title = computed(() => {
   if (view.value === 'month') return fmt({ month: 'long', year: 'numeric' }, c)
   if (view.value === 'week') {
     const s = startOfWeek(c), e = addDays(s, 6)
-    return s.getMonth() === e.getMonth() ? `${s.getDate()} – ${fmt({ day: 'numeric', month: 'long', year: 'numeric' }, e)}` : `${fmt({ day: 'numeric', month: 'short' }, s)} – ${fmt({ day: 'numeric', month: 'short', year: 'numeric' }, e)}`
+    return s.getMonth() === e.getMonth() ? `${s.getDate()} – ${fmt({ day: 'numeric', month: 'short', year: 'numeric' }, e)}` : `${fmt({ day: 'numeric', month: 'short' }, s)} – ${fmt({ day: 'numeric', month: 'short', year: 'numeric' }, e)}`
   }
   return fmt({ day: 'numeric', month: 'long', year: 'numeric' }, c)
 })
@@ -290,7 +295,7 @@ useHead({ title: () => t('calendar.title') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('calendar.title'), icon: CalendarDays }]">
+    <AppPageHeader heading :crumbs="[{ label: t('calendar.title'), icon: CalendarDays }]">
       <UiButton size="sm" variant="ghost" :icon="PanelLeft" :aria-label="t('calendar.calendars')" @click="sideOpen = !sideOpen" />
       <UiButton size="sm" @click="cursor = startOfDay(new Date())">{{ t('calendar.today') }}</UiButton>
       <UiButton size="sm" variant="ghost" :icon="ChevronLeft" :aria-label="t('calendar.previous')" @click="move(-1)" />
@@ -302,10 +307,13 @@ useHead({ title: () => t('calendar.title') })
         <Filter :size="13" />
         <input v-model="filterText" :placeholder="t('classes.filter')" :aria-label="t('classes.filter')" @keydown.escape="filterText = ''" />
       </label>
-      <UiSegmented v-model="view" :options="[...(isMobile ? [] : [{ value: 'day' as const, label: t('calendar.day') }, { value: 'week' as const, label: t('calendar.week') }]), { value: 'month' as const, label: t('calendar.month') }, { value: 'agenda' as const, label: t('calendar.agenda') }]" />
+      <UiSegmented v-model="view" class="cal-views" :options="viewOptions" />
+      <UiMenu v-model:open="viewOpen" :items="viewItems" placement="bottom-end" :width="160">
+        <UiButton size="sm" class="cal-views-menu ph-keep" :icon-right="ChevronDown">{{ viewOptions.find((o) => o.value === view)?.label }}</UiButton>
+      </UiMenu>
       <UiTooltip :text="t('calendar.addTitle')"><UiButton size="sm" variant="ghost" :icon="CalendarPlus" :aria-label="t('calendar.addTitle')" @click="addOpen = true" /></UiTooltip>
       <AppEditToggle area="calendar" />
-      <UiButton v-if="canWrite" size="sm" variant="primary" :icon="Plus" @click="newEvent()">{{ isMobile ? '' : t('event.new') }}</UiButton>
+      <UiButton v-if="canWrite" size="sm" variant="primary" :icon="Plus" :aria-label="t('event.new')" @click="newEvent()"><span class="cal-new">{{ t('event.new') }}</span></UiButton>
     </AppPageHeader>
 
     <div v-if="filtering" class="cal-selbar">
@@ -330,7 +338,7 @@ useHead({ title: () => t('calendar.title') })
               </button>
               <CalendarColorPicker v-if="canWrite" :color="c.color" @pick="(col) => col && patchLooty(c, { color: col })" />
               <UiMenu v-if="canWrite" :open="lootyMenuOpen[c.id]" :items="lootyMenu(c)" placement="bottom-end" @update:open="(o: boolean) => (lootyMenuOpen[c.id] = o)">
-                <UiButton size="xs" variant="ghost" :icon="MoreHorizontal" class="cs-more" />
+                <UiButton size="xs" variant="ghost" :icon="MoreHorizontal" class="cs-more" :aria-label="t('common.more')" />
               </UiMenu>
             </div>
             <button v-if="canWrite" class="cs-new" @click="newLootyCalendar"><Plus :size="12" /> {{ t('planning.newCalendar') }}</button>
@@ -343,7 +351,7 @@ useHead({ title: () => t('calendar.title') })
             <AlertTriangle v-if="c.last_error" :size="13" class="cs-err" :title="c.last_error" />
             <CalendarColorPicker v-if="c.can_manage" :color="c.color" @pick="(col) => setCalColor(c, col)" />
             <UiMenu v-if="c.can_manage" :open="menuFor === c.id" :items="calMenu(c)" placement="bottom-end" @update:open="(o: boolean) => (menuFor = o ? c.id : null)">
-              <UiButton size="xs" variant="ghost" :icon="MoreHorizontal" class="cs-more" />
+              <UiButton size="xs" variant="ghost" :icon="MoreHorizontal" class="cs-more" :aria-label="t('common.more')" />
             </UiMenu>
           </div>
           <p v-if="!grp.list.length && grp.key !== 'shared'" class="cs-empty">{{ t(`calendar.empty.${grp.key}`) }}</p>
@@ -478,6 +486,7 @@ useHead({ title: () => t('calendar.title') })
 <style scoped>
 .cal-filter { display: inline-flex; align-items: center; gap: 6px; height: 28px; width: 34px; cursor: text; overflow: hidden; padding: 0 8px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--border); color: var(--text-3); transition: width var(--dur-fast); }
 .cal-filter:focus-within, .cal-filter.on { width: 220px; color: var(--text); box-shadow: inset 0 0 0 1.5px var(--border-focus); }
+.cal-filter svg { flex: none; }
 .cal-filter input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; font: inherit; font-size: var(--fs-sm); color: var(--text); }
 .cal-filter:not(:focus-within):not(.on) input { opacity: 0; }
 .cal-selbar { display: flex; align-items: center; gap: 8px; padding: 6px 16px; background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-sm); font-weight: 500; }
@@ -489,6 +498,14 @@ useHead({ title: () => t('calendar.title') })
 .wk-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .ev-ldot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
 .cal-title { font-weight: 600; margin-left: 4px; white-space: nowrap; text-transform: capitalize; }
+.btn.cal-views-menu { display: none; }
+@container page-header (max-width: 860px) {
+  .seg.cal-views { display: none; }
+  .btn.cal-views-menu { display: inline-flex; }
+  .cal-title { margin-left: 0; }
+  .cal-title ~ .grow { display: none; }
+}
+@container page-header (max-width: 639px) { .cal-new { display: none; } }
 .grow { flex: 1; }
 .spin { animation: cs-spin 1s linear infinite; }
 @keyframes cs-spin { to { transform: rotate(360deg); } }

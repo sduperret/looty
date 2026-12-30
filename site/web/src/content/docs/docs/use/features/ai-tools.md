@@ -14,7 +14,7 @@ The tool reads **only the workspaces you choose**, and writes **only while you a
 2. Give it a name (it appears in the history), tick the workspaces it can read, and choose when the connection expires (90 days by default).
 3. Copy the address and the key into the tool, as shown below. The key is displayed once.
 
-The address is always `https://your-instance/api/mcp`. Create one connection per tool: you can then revoke one without touching the others.
+The address is `https://your-instance/api/mcp`, unless your instance uses a separate domain for other tools: copy the one Looty shows. Create one connection per tool: you can then revoke one without touching the others.
 
 ### Claude (claude.ai and the desktop app)
 

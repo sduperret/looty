@@ -673,6 +673,8 @@ pub struct MyTaskResponse {
     pub assigned_to_me: bool,
     /// Ma part est faite (tâche individuelle que j'ai validée), d'autres n'ont pas fini.
     pub done_by_me: bool,
+    /// Attend une autre tâche encore ouverte (GLOSSARY : dépendance).
+    pub is_blocked: bool,
     pub assignees: Vec<String>,
     /// Étiquettes du tableau posées sur la tâche : [{ id, name, color }].
     pub labels: serde_json::Value,
@@ -701,6 +703,7 @@ async fn get_my_tasks(
                 c.name AS column_name, t.updated_at, COALESCE(t.is_per_person, FALSE) AS is_per_person,
                 EXISTS(SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = $1) AS assigned_to_me,
                 EXISTS(SELECT 1 FROM task_validations v WHERE v.task_id = t.id AND v.user_id = $1) AS done_by_me,
+                EXISTS(SELECT 1 FROM live_task_dependencies d JOIN tasks o ON o.id = d.blocker_id WHERE d.task_id = t.id AND NOT o.is_completed) AS is_blocked,
                 ARRAY(SELECT ta.user_id FROM task_assignees ta WHERE ta.task_id = t.id ORDER BY ta.user_id) AS assignees,
                 COALESCE((SELECT json_agg(json_build_object('id', l.id, 'name', l.name, 'color', l.color) ORDER BY l.name)
                           FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE tl.task_id = t.id), '[]'::json) AS labels

@@ -20,11 +20,13 @@ A token acts as you and **never has more rights than you**: if you lose access t
 - **Chosen workspaces**: it can only reach the workspaces you tick; everything else answers `403 token_workspace_scope`. A token limited to workspaces cannot use routes that are not tied to a workspace (mail, settings…).
 - **Expiry**: after the date it answers `401 token_expired`.
 
-A token can never create or revoke tokens, nor ask to delete your account. Revoke a token from the same page: it stops working immediately. Tokens are separate from the app passwords used for CalDAV.
+A token can never create or revoke tokens, manage [incoming webhooks](/docs/use/features/incoming-webhooks/), nor ask to delete your account. Revoke a token from the same page: it stops working immediately. Tokens are separate from the app passwords used for CalDAV.
 
 The token is shown once, at creation: only a fingerprint is stored.
 
 ## Webhooks
+
+These messages go from Looty to your tools. To create tasks from another tool, use an [incoming webhook](/docs/use/features/incoming-webhooks/).
 
 Workspace administrators add webhooks in **Settings > Webhooks**: an `https://` address and the events to send.
 

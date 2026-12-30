@@ -78,14 +78,14 @@ async fn open(a: &Account) -> ApiResult<Imap> {
         tokio::spawn(async {
             loop {
                 tokio::time::sleep(Duration::from_secs(60)).await;
-                let mut p = POOL.lock().unwrap();
+                let mut p = POOL.lock().unwrap_or_else(|e| e.into_inner());
                 p.values_mut().for_each(|v| v.retain(|(_, at)| at.elapsed() < IDLE));
                 p.retain(|_, v| !v.is_empty());
             }
         });
     });
     loop {
-        let idle = POOL.lock().unwrap().get_mut(&a.id).and_then(|v| v.pop());
+        let idle = POOL.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&a.id).and_then(|v| v.pop());
         let Some((mut s, at)) = idle else { break };
         if at.elapsed() < IDLE && matches!(tokio::time::timeout(Duration::from_secs(5), s.noop()).await, Ok(Ok(()))) {
             drain(&s);
@@ -106,7 +106,7 @@ async fn release(id: Uuid, mut s: Imap) {
         _ => return,
     }
     drain(&s);
-    let mut p = POOL.lock().unwrap();
+    let mut p = POOL.lock().unwrap_or_else(|e| e.into_inner());
     let v = p.entry(id).or_default();
     if v.len() < 2 {
         v.push((s, Instant::now()));
@@ -121,7 +121,7 @@ fn drain(s: &Imap) {
 
 /// Oublie les connexions d'un compte (mot de passe changé, compte supprimé).
 pub(crate) fn forget(id: Uuid) {
-    POOL.lock().unwrap().remove(&id);
+    POOL.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
 }
 
 // ---------------------------------------------------------------------------
@@ -552,7 +552,16 @@ struct MsgQuery {
     uid: u32,
 }
 
-async fn fetch_raw(s: &mut Imap, folder: &str, uid: u32, peek: bool) -> ApiResult<Vec<u8>> {
+/// Message brut, sans le marquer comme lu.
+pub(crate) async fn raw_message(state: &AppState, user: &AuthUser, account: Uuid, folder: &str, uid: u32) -> ApiResult<Vec<u8>> {
+    let a = own_account(state, user, account).await?;
+    let mut s = open(&a).await?;
+    let raw = fetch_raw(&mut s, folder, uid, true).await?;
+    release(a.id, s).await;
+    Ok(raw)
+}
+
+pub(crate) async fn fetch_raw(s: &mut Imap, folder: &str, uid: u32, peek: bool) -> ApiResult<Vec<u8>> {
     s.select(folder).await.map_err(imap_err)?;
     // Taille d'abord : on ne télécharge pas un message démesuré en mémoire.
     let sizes: Vec<_> = s.uid_fetch(uid.to_string(), "(UID RFC822.SIZE)").await.map_err(imap_err)?.try_collect().await.map_err(imap_err)?;
@@ -701,7 +710,7 @@ async fn set_flags(State(state): State<AppState>, user: AuthUser, Path(id): Path
 
 /// Déplace des messages (MOVE, sinon COPY + suppression).
 /// Par lots de 50 : chaque message déplacé produit une réponse EXPUNGE non sollicitée.
-async fn move_uids(s: &mut Imap, uids: &[u32], to: &str) -> ApiResult<()> {
+pub(crate) async fn move_uids(s: &mut Imap, uids: &[u32], to: &str) -> ApiResult<()> {
     for chunk in uids.chunks(50) {
         move_chunk(s, &uid_set(chunk)?, to).await?;
         drain(s);
@@ -714,6 +723,19 @@ async fn move_chunk(s: &mut Imap, set: &str, to: &str) -> ApiResult<()> {
         return Ok(());
     }
     s.uid_copy(set, to).await.map_err(|_| ApiError::bad_request("mail_move_failed"))?;
+    delete_set(s, set).await
+}
+
+/// Supprime définitivement des messages du dossier sélectionné.
+pub(crate) async fn delete_uids(s: &mut Imap, uids: &[u32]) -> ApiResult<()> {
+    for chunk in uids.chunks(50) {
+        delete_set(s, &uid_set(chunk)?).await?;
+        drain(s);
+    }
+    Ok(())
+}
+
+async fn delete_set(s: &mut Imap, set: &str) -> ApiResult<()> {
     let _: Vec<_> = s.uid_store(set, "+FLAGS.SILENT (\\Deleted)").await.map_err(imap_err)?.try_collect().await.map_err(imap_err)?;
     // UID EXPUNGE (UIDPLUS) ne touche que ces messages ; sinon EXPUNGE classique.
     let expunged = match s.uid_expunge(set).await {

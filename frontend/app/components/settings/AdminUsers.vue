@@ -73,7 +73,7 @@ function items(u: AdminUser): MenuItem[] {
       <span class="u-meta">{{ t('settings.admin.wsCount', { count: u.workspace_count }) }}</span>
       <span class="u-meta u-date">{{ formatDate(u.created_at) }}</span>
       <UiMenu v-if="u.id !== me?.id" v-model:open="menus[u.id]" :items="items(u)" placement="bottom-end">
-        <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" />
+        <UiButton size="sm" variant="ghost" :icon="MoreHorizontal" :aria-label="t('common.more')" />
       </UiMenu>
       <span v-else class="u-you muted">{{ t('common.you') }}</span>
     </div>

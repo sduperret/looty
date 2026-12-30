@@ -26,6 +26,7 @@ await p.route((u) => u.pathname.startsWith('/api/mail/'), async (route) => {
     return route.fulfill({ json: { sent: true, warning: null } })
   }
   if (path === '/api/mail/accounts') return route.fulfill({ json: accounts })
+  if (path === '/api/mail/intake') return route.fulfill({ json: { enabled: false } })
   if (path === '/api/mail/contacts') return route.fulfill({ json: [] })
   if (path.endsWith('/read-all') || path.endsWith('/flags')) { writes.push({ path, body: route.request().postDataJSON() }); return route.fulfill({ status: 204 }) }
   if (path.endsWith('/folders')) return route.fulfill({ json: { delimiter: '/', folders: [folder('INBOX', 'INBOX', 'inbox', 1), folder('Cours', 'Cours', null, 50)] } })

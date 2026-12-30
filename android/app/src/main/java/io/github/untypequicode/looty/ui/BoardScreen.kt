@@ -252,8 +252,9 @@ private fun TaskRow(state: AppState, board: BoardFull, t: Task, onClick: () -> U
                 Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     textDecoration = if (done) TextDecoration.LineThrough else null, color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
             }
-            if (t.labels.isNotEmpty() || due != null || subtasks.isNotEmpty() || t.private_to != null || t.github != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (t.labels.isNotEmpty() || due != null || subtasks.isNotEmpty() || t.private_to != null || t.github != null || t.isBlocked) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (t.private_to != null) Icon(Icons.Outlined.Lock, stringResource(R.string.personal_badge), Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (t.isBlocked) BlockedBadge(14.dp)
                 t.github?.let { Text("#${it.number}", style = monoStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (due != null) {
                     val overdue = !done && due.isBefore(LocalDate.now())
@@ -271,6 +272,17 @@ private fun TaskRow(state: AppState, board: BoardFull, t: Task, onClick: () -> U
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) { t.assignees.take(3).forEach { a -> Avatar(state.members[a]?.name, 22.dp) } }
+    }
+}
+
+/** « Bloquée » : la tâche en attend une autre, pas encore terminée. */
+@Composable
+private fun BlockedBadge(icon: androidx.compose.ui.unit.Dp) {
+    val tint = MaterialTheme.colorScheme.error
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.HourglassEmpty, null, Modifier.size(icon), tint = tint)
+        Spacer(Modifier.width(3.dp))
+        Text(stringResource(R.string.task_blocked), style = MaterialTheme.typography.labelMedium, color = tint)
     }
 }
 
@@ -360,10 +372,11 @@ fun TaskCard(state: AppState, board: BoardFull, t: Task, onClick: () -> Unit, on
                 Text(t.title, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     color = if (done) colors.onSurfaceVariant else colors.onSurface, textDecoration = if (done) TextDecoration.LineThrough else null, modifier = Modifier.weight(1f))
             }
-            val hasMeta = t.priority != 0 || t.labels.isNotEmpty() || due != null || subtasks.isNotEmpty() || t.private_to != null || t.assignees.isNotEmpty() || t.github != null
+            val hasMeta = t.priority != 0 || t.labels.isNotEmpty() || due != null || subtasks.isNotEmpty() || t.private_to != null || t.assignees.isNotEmpty() || t.github != null || t.isBlocked
             if (hasMeta) Row(verticalAlignment = Alignment.CenterVertically) {
                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     t.github?.let { Text("#${it.number}", style = monoStyle(MaterialTheme.typography.labelMedium), color = colors.onSurfaceVariant) }
+                    if (t.isBlocked) BlockedBadge(12.dp)
                     if (t.priority != 0) PriorityIcon(t.priority)
                     t.labels.take(3).forEach { l -> LabelPill(l) }
                     if (due != null) {

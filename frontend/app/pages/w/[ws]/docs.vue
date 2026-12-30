@@ -45,7 +45,7 @@ useHead({ title: () => t('nav.allDocs') })
 
 <template>
   <div class="page">
-    <AppPageHeader :crumbs="[{ label: t('nav.allDocs'), icon: FileText }]">
+    <AppPageHeader heading :crumbs="[{ label: t('nav.allDocs'), icon: FileText }]">
       <UiSegmented v-model="view" :options="[{ value: 'list', icon: List, title: t('docs.listView') }, { value: 'grid', icon: LayoutGrid, title: t('docs.gridView') }]" />
       <UiTooltip v-if="canWrite" :text="t('transfer.importTitle')"><UiButton size="sm" variant="ghost" :icon="Upload" :aria-label="t('transfer.importTitle')" @click="importOpen = true" /></UiTooltip>
       <UiTooltip :text="t('transfer.exportWorkspace')"><UiButton size="sm" variant="ghost" :icon="Download" :aria-label="t('transfer.exportWorkspace')" @click="exportOpen = true" /></UiTooltip>
@@ -54,10 +54,9 @@ useHead({ title: () => t('nav.allDocs') })
     <DocImportDialog v-model:open="importOpen" />
     <DocExportDialog v-model:open="exportOpen" />
   
-    <div ref="root" class="docs">
-      <h1 class="page-title">{{ t('nav.allDocs') }}</h1>
-      <div class="docs-bar">
-        <UiInput v-model="q" :icon="Search" size="sm" :placeholder="t('docs.filter')" class="docs-search" />
+    <div ref="root" class="page-body page-list">
+      <div class="page-bar">
+        <UiInput v-model="q" :icon="Search" size="sm" :placeholder="t('docs.filter')" :aria-label="t('docs.filter')" class="page-search" />
         <UiButton v-if="canPersonal" size="sm" variant="ghost" :icon="LockKeyhole" :class="{ 'docs-personal-on': onlyPersonal }" :aria-pressed="onlyPersonal" :title="t('personalItem.filterHint')" @click="onlyPersonal = !onlyPersonal">{{ t('personalItem.filter') }}</UiButton>
         <UiSegmented
           v-model="sort"
@@ -88,7 +87,7 @@ useHead({ title: () => t('nav.allDocs') })
           <span v-if="p.default_view !== 'slides'" class="d-row-icon">{{ p.icon }}<FileText v-if="!p.icon" :size="15" /></span>
           <span class="d-row-title truncate">{{ p.title || t('docs.untitled') }}</span>
           <span v-if="parentTitle(p.parent_id)" class="d-row-parent truncate">{{ parentTitle(p.parent_id) }}</span>
-          <button class="d-fav" :class="{ on: p.is_favorite }" @click.prevent.stop="toggleFavorite(p)"><Star :size="14" :fill="p.is_favorite ? 'currentColor' : 'none'" /></button>
+          <button class="d-fav" :class="{ on: p.is_favorite }" :aria-label="p.is_favorite ? t('docs.unfavorite') : t('docs.favorite')" @click.prevent.stop="toggleFavorite(p)"><Star :size="14" :fill="p.is_favorite ? 'currentColor' : 'none'" /></button>
           <span class="d-row-meta">
             <UiAvatar v-if="p.updated_by" :name="member(p.updated_by)?.name" :src="member(p.updated_by)?.avatar_url" :size="16" />
             <span class="stime">{{ relativeTime(p.updated_at) }}</span>
@@ -100,13 +99,8 @@ useHead({ title: () => t('nav.allDocs') })
 </template>
 
 <style scoped>
-.docs { flex: 1; overflow-y: auto; padding: 24px 24px 48px; }
-.docs > * { max-width: 1040px; margin-left: auto; margin-right: auto; }
-.page-title { margin-top: 0; margin-bottom: 16px; font-family: var(--font-display); font-size: 32px; line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
 .spanel { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-card); overflow: hidden; }
 .stime { font-family: var(--font-mono); }
-.docs-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-.docs-search { max-width: 280px; }
 .docs-personal-on { background: var(--bg-active); color: var(--text); }
 .d-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
 .d-card {
@@ -126,13 +120,11 @@ useHead({ title: () => t('nav.allDocs') })
 .d-row-icon { width: 18px; display: grid; place-items: center; color: var(--text-2); flex: none; }
 .d-row-title { font-weight: 500; flex: 1; min-width: 0; }
 .d-row-parent { color: var(--text-2); font-size: var(--fs-sm); max-width: 200px; }
-.d-row-meta { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--fs-sm); flex: none; width: 140px; justify-content: flex-end; }
+.d-row-meta { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--fs-sm); flex: none; width: 176px; justify-content: flex-end; white-space: nowrap; }
 .d-fav { color: var(--text-4); width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-xs); opacity: 0; }
 .d-fav.on { color: var(--yellow); opacity: 1; }
 .d-row:hover .d-fav { opacity: 1; }
 @media (max-width: 639px) {
-  .docs { padding: 16px 12px 32px; }
-  .page-title { font-size: 26px; }
   .d-row { padding: 0 12px; }
   .d-row-parent { display: none; }
   .d-row-meta { width: auto; }

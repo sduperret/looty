@@ -178,8 +178,10 @@ fn unfold(ics: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for raw in ics.split('\n') {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
-        if (line.starts_with(' ') || line.starts_with('\t')) && !out.is_empty() {
-            out.last_mut().unwrap().push_str(&line[1..]);
+        if line.starts_with(' ') || line.starts_with('\t') {
+            if let Some(prev) = out.last_mut() {
+                prev.push_str(&line[1..]);
+            }
         } else if !line.is_empty() {
             out.push(line.to_string());
         }

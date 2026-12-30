@@ -1,0 +1,3 @@
+• Tasks by email: create a task from an email, confirm pending emails from the inbox, and view the original email on tasks created by mail.
+• Task dependencies: see what blocks a task or what it blocks right on the board and in the task screen, with a warning before completing a blocked task.
+• Board extensions: tasks created by incoming webhooks show their source on the task screen.

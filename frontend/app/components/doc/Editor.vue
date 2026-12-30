@@ -384,6 +384,6 @@ defineExpose({ editor, scrollToAnchor, getHTML: () => editor.value?.getHTML() ??
 .collaboration-carets__caret { position: relative; margin: 0 -1px; border-left: 1.5px solid; border-right: none; pointer-events: none; word-break: normal; }
 .collaboration-carets__label {
   position: absolute; top: -1.45em; left: -1.5px; padding: 1px 6px; border-radius: var(--r-xs) var(--r-xs) var(--r-xs) 0;
-  font-family: var(--font); font-size: 11px; font-weight: 600; line-height: 1.4; color: #fff; white-space: nowrap; user-select: none; font-style: normal;
+  font-family: var(--font); font-size: 11px; font-weight: 600; line-height: 1.4; color: var(--text-on-accent); white-space: nowrap; user-select: none; font-style: normal;
 }
 </style>

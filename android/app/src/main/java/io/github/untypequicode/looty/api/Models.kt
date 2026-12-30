@@ -172,6 +172,12 @@ import kotlinx.serialization.json.JsonObject
     val text: String? = null,
     val attachments: List<MailAttachment> = emptyList(),
 )
+/** Tâche proposée d'après un message ; `removed` : ce qui n'a pas été repris (images, text). */
+@Serializable data class MailTaskDraft(val title: String = "", val description: String = "", val removed: List<String> = emptyList(), val attachments: List<MailAttachment> = emptyList())
+@Serializable data class LeftOut(val left_out: List<String> = emptyList())
+/** Mail envoyé à l'adresse de Looty, à confirmer avant d'en faire une tâche. */
+@Serializable data class PendingMail(val id: String, val from_addr: String = "", val subject: String = "", val excerpt: String = "", val board_name: String? = null)
+@Serializable data class DecideResult(val created: List<String> = emptyList(), val failed: Int = 0)
 @Serializable data class Contact(val name: String? = null, val address: String)
 @Serializable data class Uploaded(val url: String, val name: String = "", val mime: String? = null, val size: Long = 0)
 @Serializable data class SendResult(val warning: String? = null)
@@ -191,6 +197,8 @@ import kotlinx.serialization.json.JsonObject
         return Regex(".*#\\d+").matches(q) && "$repo#$number".lowercase().endsWith(q)
     }
 }
+/** L'autre bout d'une dépendance, parfois dans un autre tableau. */
+@Serializable data class TaskRef(val id: String, val title: String = "", val is_completed: Boolean = false, val board_id: String = "")
 @Serializable data class Task(
     val id: String,
     val column_id: String,
@@ -218,7 +226,11 @@ import kotlinx.serialization.json.JsonObject
     val groups: List<String> = emptyList(),
     /** Issue GitHub suivie par la tâche. */
     val github: TaskIssue? = null,
+    /** Tâches à terminer d'abord (un avertissement, jamais un verrou). */
+    val blocked_by: List<TaskRef> = emptyList(),
+    val blocks: List<TaskRef> = emptyList(),
 ) {
+    val isBlocked: Boolean get() = !is_completed && blocked_by.any { !it.is_completed }
     /** Une issue garde sa carte, même rangée sous une autre tâche. */
     val hasOwnCard: Boolean get() = parent_id == null || github != null
 }

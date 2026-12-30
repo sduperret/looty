@@ -107,7 +107,7 @@ watch(() => props.focusId, (id) => {
             <div class="cm-head">
               <UiAvatar :name="name(c)" :src="member(c.user_id ?? '')?.avatar_url ?? c.avatar_url" :size="20" />
               <strong>{{ name(c) }}</strong>
-              <time class="faint" :title="formatDateTime(c.created_at)">{{ relativeTime(c.created_at) }}</time>
+              <time class="faint mono" :title="formatDateTime(c.created_at)">{{ relativeTime(c.created_at) }}</time>
               <span v-if="c.updated_at !== c.created_at" class="faint">· {{ t('comments.edited') }}</span>
               <span class="spacer" />
               <UiTooltip v-if="!c.parent_id && canComment" :text="c.resolved_at ? t('itemComments.reopen') : t('itemComments.resolve')">

@@ -230,6 +230,10 @@ _Avoid_: tâche répétée, routine, modèle
 Copie d'une tâche récurrente créée à sa fin : même tableau, contenu, étiquettes et personnes, dates décalées d'autant de périodes qu'il faut pour tomber dans le futur. Une seule par tâche.
 _Avoid_: clone, duplicata
 
+**Dépendance**:
+Lien entre deux tâches d'un même espace : l'une est *bloquée par* l'autre, qui la *bloque*. Une tâche est « bloquée » tant qu'une de ces tâches est ouverte. Looty avertit quand on la termine quand même, sans l'interdire, et ne change jamais ses dates. À ne pas confondre avec une sous-tâche, qui fait partie de sa tâche parente.
+_Avoid_: prérequis, prédécesseur, tâche liée (réservé aux issues GitHub)
+
 ## Pages
 
 **Diagramme**:
@@ -369,12 +373,36 @@ _Avoid_: validation, accord d'écriture
 Adresse qui reçoit, pour un espace, un message signé (HMAC) à chaque événement choisi (tâche créée, modifiée ou terminée ; document modifié ; événement créé ; annonce publiée). Géré par les administrateurs de l'espace ; les éléments personnels n'y sont jamais envoyés. Chaque livraison est journalisée et réessayée en cas d'échec.
 _Avoid_: callback, notification (réservé aux notifications de la boîte de réception)
 
+**Webhook entrant**:
+Adresse secrète d'un tableau, donnée à un autre outil (supervision, automatisation) pour qu'il y crée des tâches, les mette à jour et les termine. Il n'agit que sur les tâches qu'il a créées et ne lit rien. C'est une *extension*. À l'inverse, un *webhook* tout court envoie des messages hors de Looty.
+_Avoid_: webhook (seul), jeton d'accès, formulaire
+
 **Modèle**:
 Tableau (colonnes, étiquettes, tâches types) ou document enregistré par un administrateur d'un espace, proposé aux membres qui peuvent créer. Looty en fournit quelques-uns (suivi de projet, rétrospective, compte rendu de réunion, notes de cours, compte rendu de TP). Un élément personnel ne devient jamais un modèle. Pour les présentations : cinq modèles fournis (rapport, pitch, cours, réunion, portfolio) et les présentations qu'un administrateur marque « modèle », partagées avec tout l'espace ; la copie ne reprend ni commentaires, ni versions, ni pièces jointes.
 _Avoid_: gabarit, template (en français)
 
+**Extension**:
+Module fourni par Looty qu'on active sur un tableau dans ses paramètres : GitHub, Tâches par mail ou Webhook entrant. Inactive, elle n'affiche rien et ne fait rien ; la désactiver ne supprime aucune tâche, mais celle de GitHub délie les dépôts. À ne pas confondre avec une fonction toujours présente, comme les *dépendances*.
+_Avoid_: power-up, plugin, module complémentaire, greffon
+
+**Origine**:
+Ce qui a créé une tâche quand ce n'est pas une personne dans Looty : une issue GitHub, un mail ou un *webhook entrant*. La carte l'affiche, et un filtre la retrouve tant que l'*extension* correspondante est active.
+_Avoid_: source, provenance
+
+**Adresse de l'instance**:
+Adresse d'une boîte mail réservée à Looty et configurée par l'administrateur de l'instance : un *membre* y écrit pour créer une tâche. Un tableau dont l'*extension* « Tâches par mail » est active en a une variante (`looty+site@example.com`). Elle n'est pas secrète : le droit vient de l'expéditeur.
+_Avoid_: adresse secrète, boîte du tableau
+
+**Adresse reconnue**:
+Adresse e-mail dont Looty sait qu'elle appartient à une personne : déclarée vérifiée par son fournisseur de connexion, vérifiée sur son compte local, ou ajoutée à la main puis confirmée par un lien.
+_Avoid_: alias (réservé au nom du tableau dans son adresse)
+
+**Mail à confirmer**:
+Mail envoyé à l'*adresse de l'instance* depuis une *adresse reconnue*, mais dont la signature ne prouve pas l'auteur. Il attend dans la boîte de réception de la personne, qui crée la tâche ou l'ignore, et la quitte après 14 jours.
+_Avoid_: brouillon, tâche en attente
+
 **Tableau relié**:
-Tableau partagé rattaché à un ou plusieurs dépôts GitHub par un administrateur de l'espace : leurs issues ouvertes y deviennent des tâches. Délier un dépôt garde ses tâches, sans lien.
+Tableau partagé rattaché à un ou plusieurs dépôts GitHub par un administrateur de l'espace : leurs issues ouvertes y deviennent des tâches. Délier un dépôt garde ses tâches, sans lien. Un *dépôt suivi* est un dépôt public où l'application n'est pas installée : terminer ou modifier la tâche n'y change rien, et on n'y publie qu'avec un jeton personnel.
 _Avoid_: tableau synchronisé, miroir
 
 **Tâche liée à une issue**:

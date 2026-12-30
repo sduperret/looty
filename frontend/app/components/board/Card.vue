@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { CalendarDays, ChevronRight, CircleDot, CornerLeftUp, ListTree, Check, X, Users, Repeat, LockKeyhole } from 'lucide-vue-next'
-import type { Task } from '~/types'
+import { CalendarDays, ChevronRight, CircleDot, CornerLeftUp, ListTree, Check, X, Users, Repeat, LockKeyhole, Hourglass, Mail, Webhook } from 'lucide-vue-next'
+import type { Task, TaskRef } from '~/types'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { useAuth } from '~/composables/useAuth'
 import { useI18n } from '~/composables/useI18n'
@@ -12,14 +12,17 @@ const props = defineProps<{
   children: Children
   parent?: Task
   focused?: boolean
+  selected?: boolean
   canWrite?: boolean
   /** Valider / terminer (rôle « valider », possible sans droit de modification). */
   canValidate?: boolean
+  /** Tâches encore ouvertes que celle-ci attend. */
+  blockers?: TaskRef[]
   /** Le tableau suit plusieurs dépôts : le numéro seul ne suffit plus. */
   showRepo?: boolean
 }>()
 const emit = defineEmits<{
-  (e: 'open', t: Task): void
+  (e: 'open', t: Task, ev?: MouseEvent): void
   (e: 'toggle', t: Task, ev: MouseEvent): void
   (e: 'menu', t: Task, ev: MouseEvent): void
 }>()
@@ -65,12 +68,12 @@ const validationText = computed(() => {
 <template>
   <article
     class="card"
-    :class="{ focused, done: task.is_completed }"
+    :class="{ focused, selected, done: task.is_completed }"
     :data-task-id="task.id"
     :data-status="status"
     :data-overdue="due?.tone === 'overdue' ? '' : undefined"
     tabindex="-1"
-    @click="emit('open', task)"
+    @click="emit('open', task, $event)"
     @contextmenu.prevent="emit('menu', task, $event)"
   >
     <span v-if="task.labels.length" class="card-tag" aria-hidden="true" :style="{ '--tag-c': task.labels[0]!.color }">{{ task.labels[0]!.name }}</span>
@@ -100,8 +103,11 @@ const validationText = computed(() => {
         />
       </span>
     </div>
-    <div v-if="task.priority || task.labels.length || due || rel || subtasks.length || validationText || personalMark || task.github" class="card-meta">
+    <div v-if="blockers?.length || task.priority || task.labels.length || due || rel || subtasks.length || validationText || personalMark || task.github || task.webhook || task.from_mail" class="card-meta">
       <span v-if="task.github" class="chip" :title="`${task.github.repo}#${task.github.number}`"><CircleDot :size="12" aria-hidden="true" />{{ showRepo ? task.github.repo.split('/').pop() : '' }}#{{ task.github.number }}</span>
+      <span v-if="task.webhook && !task.github" class="chip origin" data-origin="webhook" :title="$t('boardHooks.from', { name: task.webhook })"><Webhook :size="12" aria-hidden="true" />{{ task.webhook }}</span>
+      <span v-if="task.from_mail && !task.github && !task.webhook" class="chip origin" data-origin="mail" :title="$t('filters.originValues.mail')"><Mail :size="12" aria-hidden="true" />{{ $t('filters.originValues.mail') }}</span>
+      <span v-if="blockers?.length" class="chip blocked" :title="$t('taskLinks.waitsFor', { titles: blockers.map((b) => b.title).join(', ') })"><Hourglass :size="12" aria-hidden="true" />{{ $t('taskLinks.blocked') }}</span>
       <span v-if="personalMark" class="chip icon-only" :title="$t('personalItem.title')"><LockKeyhole :size="12" /></span>
       <span v-if="task.priority" class="chip icon-only" :title="$t(`priority.${task.priority}`)"><TaskPriorityIcon :priority="task.priority" :size="13" /></span>
       <span v-for="l in task.labels.slice(0, 3)" :key="l.id" class="chip label" :style="{ '--label': l.color }"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>
@@ -135,6 +141,7 @@ const validationText = computed(() => {
 }
 .card:hover { background: var(--bg-card-hover); box-shadow: var(--shadow-card), 0 0 0 1px var(--border-strong); }
 .card.focused { box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-card); }
+.card.selected { box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-card); background: var(--accent-soft); }
 .card.done .card-title { color: var(--text-3); }
 .card-parent {
   display: flex; align-items: center; gap: 4px; max-width: 100%; margin: -2px 0 5px; color: var(--text-2); font-size: var(--fs-xs); text-align: left;
@@ -200,6 +207,7 @@ const validationText = computed(() => {
 .chip .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .chip.overdue { color: var(--red); border-color: color-mix(in srgb, var(--red) 30%, transparent); }
 .chip.soon { color: var(--orange); }
+.chip.blocked { color: color-mix(in srgb, var(--orange) 60%, var(--text)); }
 .chip.complete { color: var(--green); }
 .chip-sub:hover { background: var(--bg-hover); }
 .chip-chev { margin-right: -3px; transition: transform var(--dur-fast) var(--ease); }

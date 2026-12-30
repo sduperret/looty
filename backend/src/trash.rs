@@ -53,6 +53,7 @@ pub async fn trash_task(state: &AppState, task_id: Uuid, by: Option<Uuid>) -> Ap
     .bind(task_id)
     .fetch_all(&state.pool)
     .await?;
+    let linked = crate::dependencies::neighbours(&state.pool, &ids).await;
     if retention_days(&state.pool, ctx.workspace_id).await? == 0 {
         purge_tasks(state, &ids).await?;
     } else {
@@ -72,6 +73,7 @@ pub async fn trash_task(state: &AppState, task_id: Uuid, by: Option<Uuid>) -> Ap
             .emit(ctx.workspace_id, serde_json::json!({ "type": "TASK_DELETED", "task_id": id, "column_id": ctx.column_id, "board_id": ctx.board_id }))
             .await;
     }
+    crate::dependencies::refresh(state, ctx.workspace_id, &linked).await;
     Ok(())
 }
 
@@ -370,6 +372,8 @@ async fn restore_task(State(state): State<AppState>, user: AuthUser, Path(id): P
             sqlx::query("UPDATE tasks_all SET parent_id = NULL WHERE id = $1").bind(id).execute(&state.pool).await?;
         }
     }
+    let linked = crate::dependencies::neighbours(&state.pool, &ids).await;
+    crate::dependencies::refresh(&state, e.workspace_id, &linked).await;
     for tid in ids {
         crate::board::emit_task(&state, e.workspace_id, "TASK_CREATED", tid).await;
         crate::github_sync::adopt_sub_issues(&state, tid).await?;

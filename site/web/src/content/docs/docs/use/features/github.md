@@ -23,14 +23,14 @@ Pull requests are not imported.
 
 Looty only asks for access to issues, never to code.
 
-GitHub announces changes to `https://your-address/api/github/webhook`. If you filter access to Looty with a proxy, let this address through. Without it, Looty checks for changes every five minutes. *Administration > Diagnostic* reports a problem with the app or with these messages.
+GitHub announces changes to `https://your-address/api/hooks/github` (`/api/github/webhook` for an app created before 0.123.0). If you filter access to Looty with a proxy, [let this address through](/docs/host/install/#addresses-called-by-other-services). Without it, Looty checks for changes every five minutes. *Administration > Diagnostic* reports a problem with the app or with these messages.
 
 For an app created before Looty sent people back after installation, add `https://your-address/api/github/installed` as the *Setup URL* in the app's settings on GitHub, and tick *Redirect on update*. An app created by an earlier version may also lack events, such as *Sub issues* or *Issue comment*: *Administration > GitHub* says which ones to tick and links to the page. Without them, these changes arrive with the next hourly check.
 
 ## Create or link a board (workspace administrator)
 
 - **New board**: choose *GitHub repository* among the templates. The board is named after the repository, with the columns *To triage, To do, In progress, In review, Done*.
-- **Existing board**: *Board settings > GitHub*, then choose the column for open issues and the one for closed issues.
+- **Existing board**: in *Board settings > Extensions*, turn on **GitHub**, then choose the column for open issues and the one for closed issues.
 
 You need write access to the repository on GitHub. An optional label limits the import to the issues that carry it. If the repository is private, everyone who can see the board will see its issues.
 
@@ -38,15 +38,25 @@ A repository is missing from the list? The app is not installed on it. A fork ha
 
 ### Several repositories on one board
 
-In *Board settings > GitHub*, choose *Add a repository*. Each repository has its own label filter and its own column for open issues; the column for closed issues is shared. Cards then show the repository's name before the issue number, and Looty asks which repository to use when you create an issue. A label with the same name in two repositories appears once on the board.
+In *Board settings > Extensions*, under GitHub, choose *Add a repository*. Each repository has its own label filter and its own column for open issues; the column for closed issues is shared. Cards then show the repository's name before the issue number, and Looty asks which repository to use when you create an issue. A label with the same name in two repositories appears once on the board.
 
-Unlinking a repository keeps its tasks, as ordinary ones, and does not affect the others.
+Unlinking a repository keeps its tasks, as ordinary ones, and does not affect the others. Turning the GitHub extension off unlinks them all.
+
+### Follow a public repository that is not yours
+
+When choosing the repository, pick *Public repository* and paste its address. You need no rights on it and the app does not have to be installed there; it only has to be installed on at least one repository, one of yours for example. A private repository cannot be followed.
+
+- Looty checks for changes about every five minutes.
+- Completing, renaming, labelling or assigning a task **stays in Looty**: you can move it to review or complete it without waiting. When the issue is closed or reopened on GitHub, the task follows. The banner of the task shows the state of the issue.
+- To **create an issue or reply**, add a *personal token* in *Settings > Security*. On GitHub, create a classic token with the `public_repo` scope only, from the account connected to Looty. This scope also allows changing the code of your public repositories: GitHub has no narrower one. Looty stores the token encrypted and only uses it for these two actions.
+
+Some organizations refuse classic tokens: Looty then says so when you publish.
 
 ## Create an issue from a task
 
 Adding a task to a linked board sends nothing to GitHub. To publish one, open it and choose *Create the issue*, or turn on *Issue in …* when you create the task, also when adding it from a column. You need the right to edit boards and a connected GitHub account.
 
-If most tasks of the board should become issues, a workspace administrator can choose a repository in the board settings, *GitHub* tab, *New tasks*. The issue is then ticked in advance for people whose GitHub account is connected, and each of them can untick it. It never is for a personal or repeated task, nor in the column of closed issues. With the issue ticked, only <kbd>Enter</kbd> creates the task: leaving the field publishes nothing. When you paste several lines, Looty asks before creating several issues.
+If most tasks of the board should become issues, a workspace administrator can choose a repository in the board settings, *Extensions* tab, under GitHub: *New tasks*. The issue is then ticked in advance for people whose GitHub account is connected, and each of them can untick it. It never is for a personal or repeated task, nor in the column of closed issues. With the issue ticked, only <kbd>Enter</kbd> creates the task: leaving the field publishes nothing. When you paste several lines, Looty asks before creating several issues.
 
 The issue gets the title, the description, the repository's labels and the people assigned. Images and comments stay in Looty. The description is then edited on GitHub. If the repository is public, anyone can read the issue and see the GitHub accounts of the people assigned.
 

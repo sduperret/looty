@@ -239,7 +239,7 @@ async fn list(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<s
     let publications: Vec<Publication> =
         sqlx::query_as(sqlx::AssertSqlSafe(format!("{PUBLICATION} AND x.status = 'pending' AND x.created_at > NOW() - interval '24 hours' ORDER BY x.created_at DESC"))).bind(user.id).fetch_all(&state.pool).await?;
     let (requests, rest): (Vec<_>, Vec<_>) = all.into_iter().filter(|a| a.status != "expired").partition(|a| a.status == "pending");
-    Ok(Json(json!({ "requests": requests, "active": rest, "publications": publications })))
+    Ok(Json(json!({ "url": format!("{}{}", state.integrations_url, crate::integrations::MCP), "requests": requests, "active": rest, "publications": publications })))
 }
 
 async fn get_agreement(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> ApiResult<Json<Agreement>> {

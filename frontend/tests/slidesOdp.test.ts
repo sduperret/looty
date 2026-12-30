@@ -3,6 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import JSZip from 'jszip'
 import { docToDeck, newReport, type IrDeck, type IrText } from '../app/slides/interchange.ts'
 import { ConvertError } from '../app/slides/interchange.ts'
@@ -14,7 +15,7 @@ import { diffDecks } from './fixtures/slides/compare.ts'
 import { X, fresh } from './fixtures/slides/build.ts'
 import { FIXTURE_DIR, fixtureDocs, googleLikeOdp, loadPng } from './fixtures/slides/generate.ts'
 
-const file = (n: string) => new Uint8Array(readFileSync(`${FIXTURE_DIR}${n}`))
+const file = (n: string) => new Uint8Array(readFileSync(join(FIXTURE_DIR, n)))
 
 test('lengths are read in points whatever the unit', () => {
   assert.equal(odfLength('1in'), 72)
@@ -42,7 +43,7 @@ test('the XML reader keeps the order of text and children and the attribute pref
 test('the committed fixtures stay small and every one of them is read', async () => {
   const names = readdirSync(FIXTURE_DIR).filter((n) => /\.(pptx|odp)$/.test(n))
   assert.ok(names.length >= 9, names.join(','))
-  const total = names.reduce((a, n) => a + statSync(`${FIXTURE_DIR}${n}`).size, 0)
+  const total = names.reduce((a, n) => a + statSync(join(FIXTURE_DIR, n)).size, 0)
   assert.ok(total < 200 * 1024, `fixtures weigh ${total} bytes`)
   for (const n of names) {
     const bytes = file(n)

@@ -389,6 +389,7 @@ fun MessageScreen(state: AppState, uid: Long, folder: String, onBack: () -> Unit
     var images by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var moveSheet by remember { mutableStateOf(false) }
+    var taskSheet by remember { mutableStateOf(false) }
     var opening by remember { mutableStateOf<Int?>(null) }
     val summary = state.mailList.data?.firstOrNull { it.uid == uid }
     LaunchedEffect(uid, folder) { msg = state.readMail(uid, folder); failed = msg == null }
@@ -410,6 +411,7 @@ fun MessageScreen(state: AppState, uid: Long, folder: String, onBack: () -> Unit
                     }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, null) }
                     DropdownMenu(menu, { menu = false }) {
+                        if (m != null && state.canEditBoards) DropdownMenuItem(text = { Text(stringResource(R.string.mail_create_task)) }, leadingIcon = { Icon(Icons.Outlined.AddTask, null) }, onClick = { menu = false; taskSheet = true })
                         if (m != null && canSend) DropdownMenuItem(text = { Text(stringResource(R.string.reply_all)) }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.ReplyAll, null) }, onClick = { menu = false; onCompose("replyAll") })
                         if (m != null) DropdownMenuItem(text = { Text(stringResource(R.string.move_to_folder)) }, leadingIcon = { Icon(Icons.Outlined.DriveFileMove, null) }, onClick = { menu = false; moveSheet = true })
                         DropdownMenuItem(text = { Text(stringResource(R.string.mark_unread)) }, leadingIcon = { Icon(Icons.Outlined.MarkEmailUnread, null) }, onClick = { menu = false; state.setSeen(uid, false, folder); onBack() })
@@ -479,6 +481,7 @@ fun MessageScreen(state: AppState, uid: Long, folder: String, onBack: () -> Unit
             }
         }
     }
+    if (taskSheet && m != null) MailTaskSheet(state, m, onDismiss = { taskSheet = false })
     if (moveSheet) MoveSheet(state, folder, onDismiss = { moveSheet = false }) { to -> moveSheet = false; state.moveMail(uid, folder, to); onBack() }
 }
 

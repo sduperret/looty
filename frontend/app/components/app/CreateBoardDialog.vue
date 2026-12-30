@@ -28,7 +28,7 @@ const github = useGithubMe(() => createBoardOpen.value)
 const canGithub = computed(() => !!github.data.value?.available && isAdmin.value && !createBoardIn.value)
 const fromGithub = computed(() => canGithub.value && createBoardGithub.value)
 const githubReady = computed(() => !!github.data.value?.account && !github.data.value.account.broken)
-const repo = reactive({ name: '', label: '', valid: false })
+const repo = reactive({ name: '', label: '', valid: false, follow: false })
 const ready = computed(() => (fromGithub.value ? githubReady.value && repo.valid : !!name.value.trim()))
 function pick(id: string) { templateId.value = id; createBoardGithub.value = false }
 const connecting = ref(false)
@@ -37,13 +37,13 @@ async function connect() {
   try { await connectGithub('board') } catch { connecting.value = false }
 }
 
-watch(createBoardOpen, (v) => { if (v) { name.value = ''; withColumns.value = true; personal.value = false; templateId.value = ''; Object.assign(repo, { name: '', label: '', valid: false }) } else { createBoardIn.value = ''; createBoardGithub.value = false } }, { immediate: true })
+watch(createBoardOpen, (v) => { if (v) { name.value = ''; withColumns.value = true; personal.value = false; templateId.value = ''; Object.assign(repo, { name: '', label: '', valid: false, follow: false }) } else { createBoardIn.value = ''; createBoardGithub.value = false } }, { immediate: true })
 
 async function submit() {
   if (!ready.value) return
   loading.value = true
   try {
-    if (fromGithub.value) await createFromRepo(repo.name, repo.label.trim())
+    if (fromGithub.value) await createFromRepo(repo.name, repo.label.trim(), repo.follow)
     else await createBoard(name.value.trim(), withColumns.value, createBoardIn.value || undefined, personal.value && canBePersonal.value, templateId.value || undefined)
     createBoardOpen.value = false
   } finally {
@@ -64,14 +64,17 @@ async function submit() {
           <button v-if="canGithub" type="button" class="tpl gh" :class="{ on: fromGithub }" @click="createBoardGithub = true"><Github :size="14" aria-hidden="true" /> {{ t('github.fromRepo') }}</button>
         </div>
         <span v-if="fromGithub" class="opt-hint">{{ t('github.fromRepoHint') }}</span>
-        <span v-else-if="chosen?.columns?.length" class="opt-hint">{{ chosen.columns.join(' · ') }}</span>
+        <template v-else-if="chosen">
+          <span v-if="chosen.columns?.length" class="opt-hint">{{ chosen.columns.join(' · ') }}</span>
+          <span v-if="chosen.extensions?.length" class="opt-hint">{{ t('tpl.includesExtensions', { list: chosen.extensions.map((k) => t(`extensions.${k}.name`)).join(', ') }) }}</span>
+        </template>
       </div>
       <template v-if="fromGithub">
         <template v-if="!githubReady">
           <p class="gh-text">{{ github.data.value?.account ? t('errors.github_reconnect') : t('github.connectFirst') }} {{ t('github.scope') }}</p>
           <div><UiButton variant="primary" :loading="connecting" @click="connect">{{ github.data.value?.account ? t('github.reconnect') : t('github.connect') }}</UiButton></div>
         </template>
-        <BoardGithubRepoPicker v-else v-model:repo="repo.name" v-model:label="repo.label" v-model:valid="repo.valid" :install-url="github.data.value!.install_url!" reopen="board" />
+        <BoardGithubRepoPicker v-else v-model:repo="repo.name" v-model:label="repo.label" v-model:valid="repo.valid" v-model:follow="repo.follow" :install-url="github.data.value!.install_url!" reopen="board" />
       </template>
       <label v-if="!templateId && !fromGithub" class="opt">
         <UiSwitch v-model="withColumns" />

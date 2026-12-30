@@ -15,7 +15,12 @@ export interface Crumb {
   emoji?: string | null
 }
 
-defineProps<{ crumbs?: Crumb[]; title?: string }>()
+defineProps<{
+  crumbs?: Crumb[]
+  title?: string
+  /** Le dernier élément est le titre (h1) de la page : à mettre quand le contenu n’en a pas. */
+  heading?: boolean
+}>()
 const { sidebarOpen, sidebarCollapsed } = useUi()
 // Volet secondaire de l'écran partagé : pas de barre latérale à ouvrir.
 const pane = isPane
@@ -39,7 +44,7 @@ const wsId = useWorkspaceId()
       </template>
       <template v-for="(c, i) in crumbs ?? []" :key="i">
         <ChevronRight v-if="i > 0" :size="13" class="ph-sep" />
-        <component :is="c.to ? NuxtLink : 'span'" :to="c.to" class="ph-crumb" :class="{ last: i === (crumbs?.length ?? 0) - 1 }">
+        <component :is="c.to ? NuxtLink : heading && i === (crumbs?.length ?? 0) - 1 ? 'h1' : 'span'" :to="c.to" class="ph-crumb" :class="{ last: i === (crumbs?.length ?? 0) - 1 }">
           <span v-if="c.emoji" class="ph-emoji">{{ c.emoji }}</span>
           <component :is="c.icon" v-else-if="c.icon" :size="14" class="ph-icon" />
           <span class="truncate">{{ c.label }}</span>
@@ -63,15 +68,17 @@ const wsId = useWorkspaceId()
   flex: none;
   min-width: 0;
   background: var(--bg);
+  container: page-header / inline-size;
 }
 .ph-menu { display: none; margin-left: -6px; }
 .ph-personal { gap: 5px; color: var(--accent-text, var(--accent)); font-weight: 500; flex: none; }
-.ph-crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; overflow: hidden; }
+.ph-crumbs { display: flex; align-items: center; gap: 4px; min-width: 96px; flex: 1; overflow: hidden; }
 .ph-crumb {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+  margin: 0;
   height: 26px;
   padding: 0 6px;
   border-radius: var(--r-sm);
@@ -79,13 +86,24 @@ const wsId = useWorkspaceId()
   font-weight: 500;
   white-space: nowrap;
 }
-.ph-crumb:not(.last) { flex-shrink: 1; max-width: 220px; }
+.ph-crumb:not(.last) { flex-shrink: 4; max-width: 220px; }
 a.ph-crumb:hover { background: var(--bg-hover); color: var(--text); }
 .ph-crumb.last { color: var(--text); flex-shrink: 1; font-family: var(--font-display); font-size: 15px; font-weight: 600; }
 .ph-sep { color: var(--text-4); flex: none; }
 .ph-icon { color: var(--text-3); flex: none; }
 .ph-emoji { flex: none; }
 .ph-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+/* En-tête étroit (petite fenêtre, écran partagé) : les commandes secondaires se réduisent à leur icône, le titre et
+   l’action principale restent lisibles. `ph-keep` : le texte est une valeur, pas un nom. */
+@container page-header (max-width: 1080px) {
+  .ph-actions :deep(.btn:not(.btn-primary, .ph-keep):has(.btn-icon) .btn-label),
+  .ph-actions :deep(.seg-btn:has(svg) span) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .ph-actions :deep(.btn:not(.btn-primary, .ph-keep):has(.btn-icon)) { position: relative; gap: 0; padding: 0 5px; }
+  .ph-actions :deep(.seg-btn:has(svg)) { position: relative; gap: 0; }
+}
+@media (max-width: 639px) { .ph-crumbs { min-width: 0; } }
 @media (max-width: 1023px) {
   .ph-menu { display: inline-flex; }
   .ph-expand { display: none; }

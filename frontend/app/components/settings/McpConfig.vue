@@ -5,12 +5,11 @@ import { MCP_TOOLS, mcpConfig, type McpTool } from '~/composables/useMcp'
 import { toast } from '~/composables/useToast'
 
 /** Adresse et configuration à copier, outil par outil. `token` : la clé qui vient d'être créée, sinon un repère. */
-const props = defineProps<{ token?: string }>()
+const props = defineProps<{ url: string; token?: string }>()
 const { t } = useI18n()
 const NAMES: Record<Exclude<McpTool, 'other'>, string> = { claude: 'Claude', claudeCode: 'Claude Code', vscode: 'VS Code', codex: 'Codex', gemini: 'Gemini CLI' }
 const tool = ref<McpTool>('claude')
-const url = computed(() => `${window.location.origin}/api/mcp`)
-const config = computed(() => mcpConfig(tool.value, url.value, props.token ?? t('mcp.keyPlaceholder')))
+const config = computed(() => mcpConfig(tool.value, props.url, props.token ?? t('mcp.keyPlaceholder')))
 const docs = computed(() => `https://looty.untypequicode.fr${currentLocale() === 'fr' ? '/fr' : ''}/docs/use/features/ai-tools/`)
 async function copy(text: string) {
   await navigator.clipboard.writeText(text)

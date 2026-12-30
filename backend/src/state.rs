@@ -17,6 +17,8 @@ pub struct AppState {
     pub oidc_clients: Arc<DashMap<Uuid, OidcClient>>,
     pub hub: Arc<Hub>,
     pub base_url: String,
+    /// Adresse, sans « / » final, donnée aux services qui appellent Looty (`INTEGRATIONS_BASE_URL`, sinon celle de Looty).
+    pub integrations_url: String,
     /// Réveille la synchronisation CalDAV après une modification de tâche.
     pub caldav_notify: Arc<tokio::sync::Notify>,
     /// Mode démo (`LOOTY_DEMO`) : les routes qui sortent vers l'extérieur sont refusées.
@@ -42,6 +44,7 @@ impl AppState {
             pool,
             oidc_clients: Arc::new(DashMap::new()),
             hub: Arc::new(Hub::new()),
+            integrations_url: crate::integrations::resolve(crate::integrations::configured().as_deref(), &base_url),
             base_url,
             caldav_notify: Arc::new(tokio::sync::Notify::new()),
             demo: crate::demo_mode::enabled(),
