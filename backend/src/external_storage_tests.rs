@@ -4,9 +4,9 @@ use super::*;
 use axum::{
     body::Body,
     extract::Request,
-    http::HeaderMap,
     response::{IntoResponse, Response as Answer},
 };
+use base64::{engine::general_purpose::STANDARD, Engine};
 use sqlx::PgPool;
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
@@ -123,14 +123,15 @@ async fn fake(State(cloud): State<Fake>, req: Request) -> Answer {
         ("GET" | "PROPFIND", "/plain/") => return "not a WebDAV server".into_response(),
         _ => {}
     }
-    let auth = |h: &HeaderMap| h.get("authorization").and_then(|v| v.to_str().ok()).map(String::from);
-    // ana@example.org:old-pw
-    if method == "DELETE" && auth(req.headers()).as_deref() == Some("Basic YW5hQGV4YW1wbGUub3JnOm9sZC1wdw==") {
+    let signed_with = |password: &str| {
+        let expected = format!("Basic {}", STANDARD.encode(format!("ana@example.org:{password}")));
+        req.headers().get("authorization").is_some_and(|v| *v == expected)
+    };
+    if method == "DELETE" && signed_with("old-pw") {
         c.stale = false;
         return code(200);
     }
-    // ana@example.org:app-pw
-    if auth(req.headers()).as_deref() != Some("Basic YW5hQGV4YW1wbGUub3JnOmFwcC1wdw==") || c.revoked {
+    if !signed_with("app-pw") || c.revoked {
         return code(401);
     }
     let xml = |entries: String| (StatusCode::MULTI_STATUS, multistatus(&entries)).into_response();
