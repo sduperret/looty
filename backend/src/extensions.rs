@@ -197,19 +197,19 @@ pub async fn set_workflow(
 ) -> ApiResult<Json<serde_json::Value>> {
     let pool = &state.pool;
     let ctx = board_ctx(pool, &user, board_id).await?;
-    if !is_on(pool, board_id, WORKFLOW).await? {
-        return Err(ApiError::bad_request("extension_off"));
-    }
     let stale_days = validate_stale_days(req.stale_days)?;
     for &limit in req.limits.values() {
         validate_wip_limit(limit)?;
     }
 
     let mut tx = pool.begin().await?;
-    let automations: serde_json::Value = sqlx::query_scalar("SELECT automations FROM boards WHERE id = $1 FOR UPDATE")
+    let (exts, automations): (Vec<String>, serde_json::Value) = sqlx::query_as("SELECT extensions, automations FROM boards WHERE id = $1 FOR UPDATE")
         .bind(board_id)
         .fetch_one(&mut *tx)
         .await?;
+    if !exts.iter().any(|k| k == WORKFLOW) {
+        return Err(ApiError::bad_request("extension_off"));
+    }
     let done_col = automations["on_complete_move_to"].as_str().and_then(|s| Uuid::parse_str(s).ok());
     if let Some(done) = done_col {
         if matches!(req.limits.get(&done), Some(Some(_))) {
@@ -374,11 +374,13 @@ mod workflow_db_tests {
         assert_eq!(w.call("PUT", &format!("/api/boards/{}/extensions/workflow", w.board), json!({ "active": true })).await.0, 200);
 
         // Reject limit on done column.
-        let (s, v) = w.call("PUT", &wf_uri, json!({ "stale_days": 7, "limits": { w.cols[2].to_string(): 5 } })).await;
+        let done_limits = HashMap::from([(w.cols[2].to_string(), 5)]);
+        let (s, v) = w.call("PUT", &wf_uri, json!({ "stale_days": 7, "limits": done_limits })).await;
         assert_eq!((s, v["error"].as_str()), (400, Some("done_column_no_limit")));
 
         // Save valid settings.
-        let (s, _) = w.call("PUT", &wf_uri, json!({ "stale_days": 7, "limits": { w.cols[0].to_string(): 3, w.cols[1].to_string(): 2 } })).await;
+        let valid_limits = HashMap::from([(w.cols[0].to_string(), 3), (w.cols[1].to_string(), 2)]);
+        let (s, _) = w.call("PUT", &wf_uri, json!({ "stale_days": 7, "limits": valid_limits })).await;
         assert_eq!(s, 200);
 
         // Disable and re-enable: settings are preserved.

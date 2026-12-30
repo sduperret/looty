@@ -15,25 +15,27 @@ const { t } = useI18n()
 const qc = useQueryClient()
 
 const doneId = computed(() => doneColumnId(props.board))
-const staleDraft = ref<string>(props.board.stale_days != null ? String(props.board.stale_days) : '')
-const limitDrafts = ref<Record<string, string>>({})
+const staleDraft = ref<string | number>(props.board.stale_days != null ? String(props.board.stale_days) : '')
+const limitDrafts = ref<Record<string, string | number>>({})
 const baseline = ref('')
 const saving = ref(false)
+
+const norm = (raw: string | number | null | undefined) => String(raw ?? '').trim()
 
 function snapshot(): string {
   const limits: Record<string, string> = {}
   for (const c of props.board.columns) {
     if (c.id === doneId.value) continue
-    limits[c.id] = (limitDrafts.value[c.id] ?? '').trim()
+    limits[c.id] = norm(limitDrafts.value[c.id])
   }
-  return JSON.stringify({ stale: staleDraft.value.trim(), limits })
+  return JSON.stringify({ stale: norm(staleDraft.value), limits })
 }
 
 const dirty = computed(() => baseline.value !== '' && snapshot() !== baseline.value)
 
 function syncFromBoard(b: Board) {
   staleDraft.value = b.stale_days != null ? String(b.stale_days) : ''
-  const next: Record<string, string> = {}
+  const next: Record<string, string | number> = {}
   for (const c of b.columns) {
     if (c.id === doneColumnId(b)) continue
     next[c.id] = c.wip_limit != null ? String(c.wip_limit) : ''
@@ -42,9 +44,30 @@ function syncFromBoard(b: Board) {
   baseline.value = snapshot()
 }
 
-// Resynchronise uniquement quand rien n'est en cours de modification (ou au montage).
+function reconcileColumns(b: Board) {
+  const done = doneColumnId(b)
+  const next: Record<string, string | number> = {}
+  const prevBase = baseline.value ? (JSON.parse(baseline.value) as { stale: string; limits: Record<string, string> }) : { stale: norm(staleDraft.value), limits: {} }
+  const nextBaseLimits: Record<string, string> = {}
+  for (const c of b.columns) {
+    if (c.id === done) continue
+    if (c.id in limitDrafts.value) {
+      next[c.id] = limitDrafts.value[c.id]!
+      nextBaseLimits[c.id] = prevBase.limits[c.id] ?? ''
+    } else {
+      const val = c.wip_limit != null ? String(c.wip_limit) : ''
+      next[c.id] = ''
+      nextBaseLimits[c.id] = val
+    }
+  }
+  limitDrafts.value = next
+  baseline.value = JSON.stringify({ stale: prevBase.stale, limits: nextBaseLimits })
+}
+
+// Resynchronise uniquement quand rien n'est en cours de modification (ou réconcilie les colonnes ajoutées/supprimées).
 watch(() => props.board, (b) => {
   if (!dirty.value) syncFromBoard(b)
+  else reconcileColumns(b)
 }, { immediate: true, deep: true })
 
 // Garde contre la fermeture / changement d'onglet avec des modifications non enregistrées.
@@ -58,8 +81,8 @@ const confirmLeave = () => confirmDialog({
 watch(dirty, (v) => setGuard(v ? confirmLeave : null))
 onBeforeUnmount(() => setGuard(null))
 
-function parseOptionalInt(raw: string, min: number, max: number): { ok: true; value: number | null } | { ok: false } {
-  const s = raw.trim()
+function parseOptionalInt(raw: string | number | null | undefined, min: number, max: number): { ok: true; value: number | null } | { ok: false } {
+  const s = norm(raw)
   if (!s) return { ok: true, value: null }
   if (!/^\d+$/.test(s)) return { ok: false }
   const n = Number(s)

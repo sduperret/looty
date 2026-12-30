@@ -52,7 +52,7 @@ function statusParts(e: BoardExtension): string {
     parts.push(props.board.stale_days != null ? t('extensions.staleThreshold', { days: props.board.stale_days }) : t('extensions.staleOff'))
     const exceeded = props.board.columns.filter((c) => columnLimitInfo(props.board, c)?.exceeded).length
     if (exceeded > 0) parts.push(t('extensions.exceededCount', { count: exceeded }))
-    const stale = props.board.columns.flatMap((c) => c.tasks).filter((tk) => taskStaleDays(tk, props.board) !== null).length
+    const stale = props.board.columns.flatMap((c) => c.tasks).filter((tk) => !tk.parent_id && taskStaleDays(tk, props.board) !== null).length
     if (stale > 0) parts.push(t('extensions.staleCount', { count: stale }))
     return parts.join(' · ')
   }
