@@ -1283,7 +1283,7 @@ mod tests {
     async fn the_html_copy_is_left_alone_when_it_cannot_represent_the_document(pool: PgPool) {
         let w = world(&pool).await;
         grant(&pool, &w, "replace", 30).await;
-        let state = ai_pages::tests::state_with_unknown_block();
+        let state = ai_pages::state_with_unknown_block();
         sqlx::query("UPDATE pages SET yjs_state = $2, content = '<div data-type=\"excalidraw\"></div>' WHERE id = $1").bind(w.page).bind(state).execute(&pool).await.unwrap();
         write_page(&pool, &w.owner, w.conv, w.page, Op::Append, "Ajout").await.unwrap();
         let content: String = sqlx::query_scalar("SELECT content FROM pages WHERE id = $1").bind(w.page).fetch_one(&pool).await.unwrap();

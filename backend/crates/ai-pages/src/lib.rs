@@ -1246,8 +1246,21 @@ Page content is Markdown. Supported syntax (anything else is plain text):
 - Diagrams: a ```mermaid fence (flowcharts, sequence, Gantt...) or a ```looty-graph fence for weighted/undirected graphs, one line per node or edge: `s : Source`, `s -> t : 3/5`, `a -- b : 2`, a trailing `*` highlights; positions are optional (`s : Source @ 0 100`).
 - Not supported in the text: images (an MCP client has add_image_to_page), embeds, boards, comments. Existing ones appear as `[bloc non textuel : ...]` when reading: never rewrite them, prefer `append`.";
 
+/// Document avec un bloc que le module ne sait pas écrire en HTML (ici un dessin Excalidraw).
+#[cfg(any(test, feature = "test-helpers"))]
+pub fn state_with_unknown_block() -> Vec<u8> {
+    let doc = new_doc();
+    let frag = doc.get_or_insert_xml_fragment(FRAGMENT);
+    {
+        let mut txn = doc.transact_mut();
+        frag.push_back(&mut txn, XmlElementPrelim::empty("excalidraw"));
+    }
+    let txn = doc.transact();
+    txn.encode_state_as_update_v1(&StateVector::default())
+}
+
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
 
     fn roundtrip(md: &str) -> String {
@@ -1323,18 +1336,6 @@ pub(crate) mod tests {
         let html = state_to_html(&apply_markdown(&[], Op::Replace, md).unwrap()).unwrap();
         let back = blocks_to_state(&html_to_blocks(&html).unwrap_or_else(|e| panic!("{e}: {html}")));
         assert_eq!(state_to_markdown(&back).unwrap(), md, "{html}");
-    }
-
-    /// Document avec un bloc que le module ne sait pas écrire en HTML (ici un dessin Excalidraw).
-    pub fn state_with_unknown_block() -> Vec<u8> {
-        let doc = new_doc();
-        let frag = doc.get_or_insert_xml_fragment(FRAGMENT);
-        {
-            let mut txn = doc.transact_mut();
-            frag.push_back(&mut txn, XmlElementPrelim::empty("excalidraw"));
-        }
-        let txn = doc.transact();
-        txn.encode_state_as_update_v1(&StateVector::default())
     }
 
     #[test]

@@ -2,7 +2,6 @@ mod access;
 mod ai;
 mod ai_files;
 mod ai_moodle;
-mod ai_pages;
 mod ai_provider;
 mod ai_tools;
 mod admin;
@@ -104,6 +103,7 @@ mod workspace;
 mod ws;
 
 // Parties du serveur dans leur propre crate (backend/crates), sous leur nom de module.
+use looty_ai_pages as ai_pages;
 use looty_tunnel_relay as tunnel_relay;
 
 use axum::{
