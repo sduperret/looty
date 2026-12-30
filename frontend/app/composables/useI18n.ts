@@ -70,6 +70,8 @@ import enShare from '~/i18n/en-share'
 
 import frPortal from '~/i18n/fr-portal'
 import enPortal from '~/i18n/en-portal'
+import frShell from '~/i18n/fr-shell'
+import enShell from '~/i18n/en-shell'
 
 export type Locale = 'fr' | 'en'
 type Messages = Record<string, any>
@@ -83,7 +85,7 @@ function merge(...parts: Messages[]): Messages {
   return out
 }
 
-const dictionaries: Record<Locale, Messages> = { fr: merge(frCore, frBoard, frDocs, frSettings, frEmbeds, frCaldav, frTransfer, frNotify, frOffline, frCalendar, frMail, frMoodle, frProjects, frFeatures, frTools, frCanvas, frSlides, frSlidesCollab, frSlidesStyle, frSlidesDiagram, frSlidesSuggest, frPresent, frPersonal, frAnnouncements, frKeywords, frStudy, frAi, frData, frIntegrations, frAccounts, frCalls, frShare, frUpdates, frPortal, frMcp), en: merge(enCore, enBoard, enDocs, enSettings, enEmbeds, enCaldav, enTransfer, enNotify, enOffline, enCalendar, enMail, enMoodle, enProjects, enFeatures, enTools, enCanvas, enSlides, enSlidesCollab, enSlidesStyle, enSlidesDiagram, enSlidesSuggest, enPresent, enPersonal, enAnnouncements, enKeywords, enStudy, enAi, enData, enIntegrations, enAccounts, enCalls, enShare, enUpdates, enPortal, enMcp) }
+const dictionaries: Record<Locale, Messages> = { fr: merge(frCore, frBoard, frDocs, frSettings, frEmbeds, frCaldav, frTransfer, frNotify, frOffline, frCalendar, frMail, frMoodle, frProjects, frFeatures, frTools, frCanvas, frSlides, frSlidesCollab, frSlidesStyle, frSlidesDiagram, frSlidesSuggest, frPresent, frPersonal, frAnnouncements, frKeywords, frStudy, frAi, frData, frIntegrations, frAccounts, frCalls, frShare, frUpdates, frPortal, frMcp, frShell), en: merge(enCore, enBoard, enDocs, enSettings, enEmbeds, enCaldav, enTransfer, enNotify, enOffline, enCalendar, enMail, enMoodle, enProjects, enFeatures, enTools, enCanvas, enSlides, enSlidesCollab, enSlidesStyle, enSlidesDiagram, enSlidesSuggest, enPresent, enPersonal, enAnnouncements, enKeywords, enStudy, enAi, enData, enIntegrations, enAccounts, enCalls, enShare, enUpdates, enPortal, enMcp, enShell) }
 export const LOCALES: { code: Locale; label: string }[] = [
   { code: 'fr', label: 'Français' },
   { code: 'en', label: 'English' },

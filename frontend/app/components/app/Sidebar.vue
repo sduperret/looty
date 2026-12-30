@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {
-  Bot, NotebookPen, Home, Inbox, CircleUserRound, FileText, CalendarDays, Mail, Waypoints, Search, SquarePen, Plus, ChevronRight, Star, Kanban,
-  MoreHorizontal, Pencil, Trash2, Link2, PanelLeftClose, Settings, Keyboard, BookOpen, PencilLine, SquareArrowOutUpRight, History, PanelLeftDashed, Users,
-  GraduationCap, FolderCode, HardDrive, Eye, PenTool, Megaphone, LockKeyhole, UsersRound, BookCheck,
+  NotebookPen, Home, FileText, CalendarDays, Mail, Search, Plus, ChevronRight, Star, Kanban,
+  MoreHorizontal, Pencil, Trash2, Link2, PanelLeftClose, Settings, Keyboard, BookOpen, PencilLine, SquareArrowOutUpRight, PanelLeftDashed,
+  FolderCode, HardDrive, Eye, PenTool, LockKeyhole, UsersRound,
 } from 'lucide-vue-next'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { useWorkspace, links, wsKeys } from '~/composables/useWorkspace'
@@ -13,13 +13,10 @@ import { api } from '~/composables/api'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useAccess } from '~/composables/useAccess'
 import { useSidebarLayout } from '~/composables/useSidebarLayout'
+import { useNavDefs } from '~/composables/useNavDefs'
 import { usePages } from '~/composables/usePages'
 import { useBoards } from '~/composables/useBoards'
-import { useNotifications } from '~/composables/useNotifications'
-import { useAnnouncements } from '~/composables/useAnnouncements'
 import { useReadingMode } from '~/composables/useReadMode'
-import { useMailAccounts, mailUnread } from '~/composables/useMail'
-import { useMoodle } from '~/composables/useMoodle'
 import { useUi, notepadOpen } from '~/composables/useUi'
 import { presence } from '~/composables/useRealtime'
 import { following } from '~/composables/useRealtime'
@@ -28,7 +25,7 @@ import { useAuth } from '~/composables/useAuth'
 import { toast } from '~/composables/useToast'
 import { translate as t } from '~/composables/useI18n'
 
-const { wsId, boards, pages, members, guests, canWriteRole, isGuest, role, workspace } = useWorkspace()
+const { wsId, boards, pages, members, guests, isGuest, workspace } = useWorkspace()
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const isPersonalSpace = computed(() => !!workspace.data.value?.personal)
 const { can } = useAccess(wsId)
@@ -36,39 +33,17 @@ const { can } = useAccess(wsId)
 const seesSomeDocs = computed(() => can.value.seeDocs || isGuest.value || (pages.data.value?.length ?? 0) > 0)
 const { reading, toggleReading, canToggle } = useReadingMode(wsId)
 const canEditDocs = computed(() => can.value.editDocs)
-const canEditTasks = computed(() => can.value.editTasks)
 const canManageBoards = computed(() => can.value.manageBoards)
 
 // --- Barre latérale personnalisable (par espace) ---
-const { items: navItems, sections, customizeOpen } = useSidebarLayout(wsId, {
-  home: { icon: Home, label: () => t('nav.home'), to: () => links.home(wsId.value), exact: true },
-  inbox: { icon: Inbox, label: () => t('nav.inbox'), to: () => links.inbox(wsId.value), badge: () => unread.value || undefined },
-  announcements: { icon: Megaphone, label: () => t('announcements.title'), to: () => links.announcements(wsId.value), badge: () => announcements.unread.value || undefined, when: () => !isGuest.value },
-  myTasks: { icon: CircleUserRound, label: () => t('nav.myTasks'), to: () => links.myTasks(wsId.value), when: () => can.value.seeBoards },
-  calendar: { icon: CalendarDays, label: () => t('calendar.title'), to: () => links.calendar(wsId.value), when: () => !isGuest.value },
-  mail: { icon: Mail, label: () => t('nav.mail'), to: () => links.mail(wsId.value), badge: () => mailUnread(mailAccounts.value) || undefined, when: () => !isGuest.value },
-  moodle: { icon: GraduationCap, label: () => t('nav.moodle'), to: () => links.moodle(wsId.value), when: () => !isGuest.value && !!moodleInfo.value?.url },
-  study: { icon: BookCheck, label: () => t('nav.study'), to: () => links.study(wsId.value), when: () => !isGuest.value },
-  assistant: { icon: Bot, label: () => t('nav.aiAssistant'), to: () => links.assistant(wsId.value), when: () => !isGuest.value },
-  projects: { icon: FolderCode, label: () => t('projects.title'), to: () => `/w/${wsId.value}/projects`, when: () => !isGuest.value && can.value.seeDocs },
-  drive: { icon: HardDrive, label: () => t('drive.title'), to: () => `/w/${wsId.value}/drive`, when: () => !isGuest.value && can.value.seeDocs },
-  docs: { icon: FileText, label: () => t('nav.allDocs'), to: () => links.docs(wsId.value), exact: true, when: () => seesSomeDocs.value },
-  canvas: { icon: PenTool, label: () => t('canvas.section'), to: () => `/w/${wsId.value}/canvas`, when: () => seesSomeDocs.value },
-  graph: { icon: Waypoints, label: () => t('graph.title'), to: () => `/w/${wsId.value}/graph`, when: () => !isGuest.value },
-  activity: { icon: History, label: () => t('feed.title'), to: () => `/w/${wsId.value}/activity`, hiddenByDefault: true, when: () => !isGuest.value },
-  trash: { icon: Trash2, label: () => t('trash.title'), to: () => `/w/${wsId.value}/trash`, hiddenByDefault: true, when: () => !isGuest.value },
-}, { favorites: () => !isGuest.value, boards: () => can.value.seeBoards, docs: () => seesSomeDocs.value })
+const { items: navItems, sections, customizeOpen } = useSidebarLayout(wsId, useNavDefs(wsId), { favorites: () => !isGuest.value, boards: () => can.value.seeBoards, docs: () => seesSomeDocs.value })
 /** Sections visibles, dans l'ordre choisi. */
 const sectionOrder = computed(() => Object.entries(sections.value).filter(([, v]) => v !== undefined).sort((a, b) => a[1]! - b[1]!).map(([k]) => k))
 const { tree, favorites, createAndOpen } = usePages()
 const { renameBoard, deleteBoard } = useBoards()
-const { unread } = useNotifications()
-const announcements = useAnnouncements(wsId, computed(() => role.value != null && !isGuest.value))
-const { data: mailAccounts } = useMailAccounts()
-const { data: moodleInfo } = useMoodle(wsId, computed(() => role.value != null && !isGuest.value))
 const cardFor = ref<string | null>(null)
 const moreOpen = ref(false)
-const { commandOpen, createBoardOpen, createBoardIn, sectionsCollapsed, sidebarCollapsed, sidebarOpen, shortcutsOpen, openCreateTask } = useUi()
+const { commandOpen, createBoardOpen, createBoardIn, sectionsCollapsed, sidebarCollapsed, sidebarOpen, shortcutsOpen } = useUi()
 const { user } = useAuth()
 
 function toggleSection(k: string) {
@@ -200,9 +175,12 @@ async function onRootDrop(e: DragEvent) {
         <UiButton class="collapse-btn" variant="ghost" size="sm" :icon="PanelLeftClose" @click="sidebarCollapsed = true" />
       </UiTooltip>
     </div>
-    <button class="sb-search" @click="commandOpen = true">
-      <Search :size="14" /><span>{{ t('nav.search') }}</span><kbd>{{ isMac ? '⌘ K' : 'Ctrl K' }}</kbd>
-    </button>
+    <div class="sb-find">
+      <button class="sb-search" @click="commandOpen = true">
+        <Search :size="14" /><span>{{ t('nav.search') }}</span><kbd>{{ isMac ? '⌘ K' : 'Ctrl K' }}</kbd>
+      </button>
+      <AppCreateMenu />
+    </div>
 
     <div class="sb-scroll">
       <div class="sb-group">
@@ -470,7 +448,8 @@ async function onRootDrop(e: DragEvent) {
 .sb-top :deep(.ws-trigger .ws-logo), .sb-top :deep(.ws-trigger .avatar) { display: none; }
 .sb-top :deep(.ws-trigger) { gap: 4px; padding: 0 6px; color: var(--text-2); max-width: 120px; }
 .sb-top :deep(.ws-name) { font-size: var(--fs-sm); }
-.sb-search { display: flex; align-items: center; gap: 8px; margin: 6px 10px 10px; padding: 0 10px; height: 32px; border-radius: var(--r-md); background: var(--bg-hover); color: var(--text-3); font-size: var(--fs-md); text-align: left; }
+.sb-find { display: flex; align-items: center; gap: 6px; margin: 6px 10px 10px; }
+.sb-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 32px; border-radius: var(--r-md); background: var(--bg-hover); color: var(--text-3); font-size: var(--fs-md); text-align: left; }
 .sb-search:hover { background: var(--bg-active); color: var(--text-2); }
 .sb-search span { flex: 1; }
 .sb-search kbd { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); background: none; border: 0; }
