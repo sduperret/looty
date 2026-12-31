@@ -31,6 +31,7 @@ const router = useRouter()
 const { t, locale } = useI18n()
 const { wsId, isAdmin, members } = useWorkspace()
 const { openInAppItems } = useAppHandoff()
+const openAside = useOpenAside(wsId)
 // Droits du rôle et mode d'édition personnel (tableaux).
 const { can, allows } = useAccess(wsId)
 const canWrite = computed(() => can.value.editTasks)
@@ -241,6 +242,7 @@ const ctxItems = computed<MenuItem[]>(() => {
   if (!tk) return []
   return [
     { label: t('common.open'), icon: ExternalLink, shortcut: 'enter', onSelect: () => openTask(tk) },
+    ...openAside(links.task(wsId.value, boardId.value, tk.id)),
     ...(canValidate.value ? [{ label: tk.is_completed ? t('task.reopen') : t('task.markDone'), icon: CircleCheck, shortcut: 'x', onSelect: () => onToggle(tk) }] : []),
     ...(canWrite.value ? [
       { divider: true },

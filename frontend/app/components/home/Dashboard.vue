@@ -207,9 +207,9 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
                 <span v-if="e.location" class="smeta truncate">{{ e.location }}</span>
               </NuxtLink>
               <NuxtLink v-for="tk in overdueTasks.slice(0, 3)" :key="tk.id" :to="links.task(wsId, tk.board_id, tk.id)" class="srow late">
-                <span class="stime"><AlertTriangle :size="14" /></span>
+                <span class="stime"><TaskQuickCheck :task="tk" /></span>
                 <span class="stitle truncate">{{ tk.title }}</span>
-                <span class="smeta">{{ t('home.lateSince', { date: formatDate(tk.due_date!) }) }}</span>
+                <TaskQuickDue :task="tk" late class="sdue" />
               </NuxtLink>
               <p v-if="!nextEvents.length && !overdueTasks.length" class="sempty">{{ t('home.noEvents') }}</p>
             </section>
@@ -217,9 +217,9 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
               <header class="spanel-h"><CheckCircle2 :size="15" /><h2>{{ t('nav.myTasks') }}</h2><NuxtLink :to="links.myTasks(wsId)" class="smore">{{ t('home.seeAll') }} <ArrowRight :size="13" /></NuxtLink></header>
               <div v-if="loadingTasks" class="sbody"><div v-for="i in 3" :key="i" class="skeleton row-skel" /></div>
               <NuxtLink v-for="tk in upcoming.slice(0, 6)" v-else :key="tk.id" :to="links.task(wsId, tk.board_id, tk.id)" class="srow" :class="dueClass(tk.due_date)">
-                <span class="scheck" />
+                <TaskQuickCheck :task="tk" />
                 <span class="stitle truncate">{{ tk.title }}</span>
-                <span v-if="tk.due_date" class="sdue"><CalendarDays :size="12" /><UiFlap :text="formatDate(tk.due_date)" /></span>
+                <TaskQuickDue :task="tk" class="sdue" />
               </NuxtLink>
               <p v-if="!loadingTasks && !upcoming.length" class="sempty">{{ t('home.noTasks') }} <AppCreateButton action="task" size="sm" /></p>
             </section>
@@ -326,9 +326,9 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
                 <span v-if="e.location" class="task-board truncate"><MapPin :size="11" /> {{ e.location }}</span>
               </NuxtLink>
               <NuxtLink v-for="tk in overdueTasks.slice(0, 3)" :key="tk.id" :to="links.task(wsId, tk.board_id, tk.id)" class="task-row late">
-                <span class="task-due time"><AlertTriangle :size="13" /></span>
+                <span class="task-due time"><TaskQuickCheck :task="tk" /></span>
                 <span class="task-title truncate">{{ tk.title }}</span>
-                <span class="task-board truncate overdue">{{ formatDate(tk.due_date!) }}</span>
+                <TaskQuickDue :task="tk" late class="task-due overdue" />
               </NuxtLink>
             </div>
           </AppGridPanel>
@@ -341,10 +341,11 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
             </div>
             <div v-else class="panel-body">
               <NuxtLink v-for="tk in (w.i === 'overdue' ? overdueTasks : w.i === 'toApprove' ? toApprove : upcoming)" :key="tk.id" :to="links.task(wsId, tk.board_id, tk.id)" class="task-row">
+                <TaskQuickCheck :task="tk" />
                 <TaskPriorityIcon :priority="tk.priority" :size="14" />
                 <span class="task-title truncate">{{ tk.title }}</span>
                 <span class="task-board truncate">{{ tk.board_name }} · {{ tk.column_name }}</span>
-                <span v-if="tk.due_date" class="task-due" :class="dueClass(tk.due_date)">{{ formatDate(tk.due_date) }}</span>
+                <TaskQuickDue :task="tk" class="task-due" :class="dueClass(tk.due_date)" />
               </NuxtLink>
             </div>
           </AppGridPanel>
@@ -580,7 +581,6 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
 .task-board { color: var(--text-3); font-size: var(--fs-sm); max-width: 40%; }
 .task-due { font-size: var(--fs-sm); color: var(--text-2); font-variant-numeric: tabular-nums; flex: none; }
 .task-due.time { order: -1; flex: none; min-width: 92px; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-xs, 12px); }
-.task-row.late .task-due.time { color: var(--red); }
 .overdue { color: var(--red) !important; }
 .soon { color: var(--orange) !important; }
 .doc-icon { width: 18px; display: grid; place-items: center; color: var(--text-3); flex: none; }
@@ -640,8 +640,7 @@ a.srow:hover { background: var(--bg-hover); }
 .stitle { flex: 1; min-width: 0; }
 .stitle b { font-weight: 600; }
 .smeta { flex: none; margin-left: auto; max-width: 45%; font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.srow.late .stime, .srow.late .smeta { color: var(--red); font-weight: 600; }
-.scheck { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--text-3); }
+.srow.late .sdue { color: var(--red); font-weight: 600; }
 .sdue { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--text-2); }
 .srow.soon .sdue { color: var(--orange); font-weight: 600; }
 .srow.overdue .sdue { color: var(--red); font-weight: 600; }

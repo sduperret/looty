@@ -1,4 +1,5 @@
 export default {
+  quickTask: { done: '“{title}” is done', moved: 'Due date moved to {date}', cleared: 'Due date removed', postpone: 'Change the due date' },
   start: {
     useTitle: 'What do you want to do in Looty?', useHint: 'Your choices shape the sidebar. Everything else stays in Tools, and you can change this at any time.',
     uses: {

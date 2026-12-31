@@ -9,7 +9,7 @@ const step = (page, id) => page.locator(`.home-welcome [data-step=${id}]`)
 // Second espace : le nom, puis de quoi partir.
 await p.goto(`${B}/w/${WS}`, { waitUntil: 'networkidle' })
 await p.locator('.ws-trigger').click()
-await p.locator('.ws-row', { hasText: /Créer un espace|Create a workspace/ }).click()
+await p.locator('.ws-row', { hasText: /Créer un espace|Create workspace/ }).click()
 await p.locator('[role=dialog] input').fill(`Second ${stamp}`)
 await p.locator('[role=dialog] .btn-primary').click()
 await p.waitForURL(/\/start$/)
@@ -74,7 +74,7 @@ await n.reload({ waitUntil: 'networkidle' })
 ok('a hidden card stays hidden', !(await n.locator('.home-welcome').count()))
 await n.goto(`${B}/w/${second}/my-tasks`, { waitUntil: 'networkidle' })
 await n.locator('.empty .btn').click()
-ok('an empty screen offers its action, even while reading', await n.locator('[role=dialog]').isVisible())
+ok('an empty screen offers its action, even while reading', await n.locator('[role=dialog]').waitFor({ timeout: 5000 }).then(() => true, () => false))
 await api(p, `/api/workspaces/${second}/prefs`, 'PATCH', { welcome: null })
 
 // Assistant d'instance : trois étapes, puis ce qui reste sur l'accueil de l'administrateur.

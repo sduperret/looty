@@ -1,5 +1,6 @@
 // Arrivée dans un espace : premiers choix, carte « Bien démarrer », aide à l'import.
 export default {
+  quickTask: { done: '« {title} » est terminée', moved: 'Échéance déplacée au {date}', cleared: 'Échéance retirée', postpone: 'Changer l’échéance' },
   start: {
     useTitle: 'Que voulez-vous faire dans Looty ?', useHint: 'Vos choix adaptent la barre latérale. Tout reste disponible dans Outils, et modifiable à tout moment.',
     uses: {

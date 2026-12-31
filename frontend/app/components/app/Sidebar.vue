@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   NotebookPen, Home, FileText, CalendarDays, Mail, Search, Plus, ChevronRight, Star, Kanban,
-  MoreHorizontal, Pencil, Trash2, Link2, PanelLeftClose, EyeOff, ArrowRight, Settings, Keyboard, BookOpen, PencilLine, SquareArrowOutUpRight, PanelLeftDashed,
+  MoreHorizontal, Pencil, Trash2, Link2, PanelLeftClose, EyeOff, ArrowRight, Settings, Keyboard, BookOpen, PencilLine, PanelLeftDashed,
   FolderCode, HardDrive, Eye, PenTool, LockKeyhole, UsersRound, Wrench, Pin, CircleQuestionMark, Sparkles, LifeBuoy, X,
 } from 'lucide-vue-next'
 import type { MenuItem } from '~/components/ui/Menu.vue'
@@ -20,7 +20,7 @@ import { useReadingMode } from '~/composables/useReadMode'
 import { useUi, notepadOpen } from '~/composables/useUi'
 import { presence } from '~/composables/useRealtime'
 import { following } from '~/composables/useRealtime'
-import { useTabs, tabsEnabled } from '~/composables/useTabs'
+import { useOpenAside } from '~/composables/useOpenAside'
 import { useAuth } from '~/composables/useAuth'
 import { toast } from '~/composables/useToast'
 import { translate as t } from '~/composables/useI18n'
@@ -63,7 +63,7 @@ function withUndo(message: string, change: () => unknown) {
   toast(message, { action: { label: t('trash.undo'), run: () => save(before) } })
 }
 const navMenu = (e: MouseEvent, it: { key: string; label: string; to: string }, inBar: boolean) => openBarMenu(e, [
-  ...(tabsEnabled.value ? [{ label: t('tabs.openInNew'), icon: SquareArrowOutUpRight, onSelect: () => tabsApi.open(it.to) }] : []),
+  ...openAside(it.to),
   inBar
     ? { label: legacy.value ? t('sidebarLayout.hide') : t('shell.toTools'), icon: EyeOff, onSelect: () => withUndo(t(legacy.value ? 'shell.hidden' : 'shell.movedToTools', { name: it.label }), () => movePin(it.key, false)) }
     : { label: t('shell.pin'), icon: Pin, onSelect: () => movePin(it.key, true) },
@@ -118,7 +118,7 @@ async function commitRenameBoard() {
   if (id && b && boardDraft.value.trim() && boardDraft.value.trim() !== b.name) await renameBoard(id, boardDraft.value.trim())
 }
 
-const tabsApi = useTabs(wsId)
+const openAside = useOpenAside(wsId)
 const { setPersonal } = usePersonal()
 function boardMenu(b: { id: string; name: string; private_to?: string | null }): MenuItem[] {
   // Partagé ↔ personnel : l'auteur le rend personnel, le propriétaire le repartage.
@@ -126,7 +126,7 @@ function boardMenu(b: { id: string; name: string; private_to?: string | null }):
     ? [{ label: t('personalItem.makeShared'), icon: UsersRound, onSelect: () => setPersonal('board', b.id, false) }]
     : canManageBoards.value ? [{ label: t('personalItem.makePersonal'), icon: LockKeyhole, onSelect: () => setPersonal('board', b.id, true, b.name) }] : []
   return [
-    ...(tabsEnabled.value ? [{ label: t('tabs.openInNew'), icon: SquareArrowOutUpRight, onSelect: () => tabsApi.open(links.board(wsId.value, b.id)) }] : []),
+    ...openAside(links.board(wsId.value, b.id)),
     { label: t('common.copyLink'), icon: Link2, onSelect: () => { navigator.clipboard.writeText(location.origin + links.board(wsId.value, b.id)); toast.success(t('common.linkCopied')) } },
     ...(canManageBoards.value
       ? [

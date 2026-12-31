@@ -240,6 +240,7 @@ Gently rounded by default (Nocturne `--r-xs` 4 → `--r-xl` 16px, pills at `--r-
 
 ### Arrival
 - Nobody is stopped by a question. Creating a workspace leads to `/w/<id>/start` (uses for the first one, then import, empty or template), and each choice can be skipped. Someone who joins lands on the home page.
+- A task row on the home page is a link with two buttons: the circle ticks (`TaskQuickCheck`), the date postpones (`TaskQuickDue`). Both act in place and offer Undo in the toast. My tasks uses the same circle.
 - `HomeStepsCard` lists actions to do once ("Getting started", "Finish the setup"). At most five, each leads to the real screen, and the card can be hidden for good.
 - An empty screen says what goes there and offers one action, only to people whose role allows it (`AppCreateButton` also works while reading).
 

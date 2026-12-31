@@ -101,9 +101,11 @@ async function addToDocs(p: ProjectSummary) {
   qc.invalidateQueries({ queryKey: wsKeys.pages(wsId.value) })
   navigateTo(links.doc(wsId.value, r.page_id))
 }
+const openAside = useOpenAside(wsId)
 const menuFor = ref<string | null>(null)
 function cardMenu(p: ProjectSummary): MenuItem[] {
   return [
+    ...openAside(openOf(p)),
     { label: t('projects.openFull'), icon: ExternalLink, onSelect: () => navigateTo(`/w/${wsId.value}/projects/${p.id}`) },
     ...(p.page_id
       ? [{ label: t('projects.openInDocs'), icon: FileText, onSelect: () => navigateTo(links.doc(wsId.value, p.page_id!)) }]
