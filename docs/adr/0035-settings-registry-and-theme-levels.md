@@ -1,4 +1,4 @@
-# 0033 - One list of settings, and a theme for the account
+# 0035 - One list of settings, and a theme for the account
 
 Status: accepted (`frontend/app/utils/settingsRegistry.ts`, `backend/src/theme.rs`)
 
