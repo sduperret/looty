@@ -76,5 +76,6 @@ const split = await until(() => p.evaluate((ws) => { const s = JSON.parse(localS
 ok('the sidebar opens a screen to the side', split && at().includes(board.id))
 await p.waitForTimeout(1200)
 await p.screenshot({ path: OUT + 'open-aside.png' })
+await api(`/api/workspaces/${WS}/prefs`, 'PATCH', { modes: { boards: 'read' } })
 ok('no page error', errors.length === 0, errors.join(' / '))
 await browser.close()
