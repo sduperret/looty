@@ -7,7 +7,8 @@
 # Vérifie : routeurs et services de l'API de Traefik (réseau traefik-public), certificat émis par Pebble, interface et
 # API par Traefik, montée en WebSocket (101) sur /collab, noms uniques par APP_NAME (aucune résolution d'une pile à
 # l'autre), et une seule sauvegarde de db-backup au démarrage.
-# Il faut Docker Compose, curl, openssl, jq, et les ports 80, 443 et 8080 (local) libres. LOOTY_VERSION comme stack.sh.
+# Il faut Docker Compose, curl, openssl, jq, et les ports 80, 443 et 8080 libres sur 127.0.0.1 (voir stack.sh).
+# LOOTY_VERSION comme stack.sh.
 set -eu
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -86,8 +87,8 @@ services:
     environment:
       LEGO_CA_CERTIFICATES: /minica.pem
     ports:
-      - "80:80"
-      - "443:443"
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
       - "127.0.0.1:8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro

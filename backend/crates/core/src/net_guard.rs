@@ -7,7 +7,27 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
-use crate::caldav::is_private;
+pub fn is_private(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            v.is_private() || v.is_loopback() || v.is_link_local() || v.is_multicast()
+                || o[0] == 0 || o[0] >= 240 // « ce réseau », réservé et diffusion
+                || o[0] == 100 && (o[1] & 0xC0) == 64 // CGNAT
+                || o[0] == 192 && o[1] == 0 && o[2] == 0
+                || o[0] == 198 && (o[1] & 0xFE) == 18 // bancs d'essai
+        }
+        IpAddr::V6(v) => {
+            let s = v.segments();
+            let embedded = |a: u16, b: u16| is_private(IpAddr::V4(std::net::Ipv4Addr::from((a as u32) << 16 | b as u32)));
+            v.is_loopback() || v.is_unspecified() || v.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
+                // Adresse IPv4 dans une IPv6 : ::a.b.c.d, ::ffff:a.b.c.d, NAT64 (64:ff9b::/96) et 6to4 (2002::/16).
+                || s[..5] == [0; 5] && (s[5] == 0 || s[5] == 0xffff) && embedded(s[6], s[7])
+                || s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && embedded(s[6], s[7])
+                || s[0] == 0x2002 && embedded(s[1], s[2])
+        }
+    }
+}
 
 /// Résolution DNS qui refuse un nom menant au réseau interne, sauf si `allow_private` l'autorise.
 struct PublicOnly {
@@ -29,7 +49,7 @@ impl Resolve for PublicOnly {
 
 /// Client HTTP pour les adresses des utilisateurs. Derrière un proxy sortant (`HTTPS_PROXY`…), c'est lui qui résout les noms :
 /// son adresse, souvent interne, ne doit pas être refusée.
-pub(crate) fn client_builder(allow_private: fn() -> bool) -> reqwest::ClientBuilder {
+pub fn client_builder(allow_private: fn() -> bool) -> reqwest::ClientBuilder {
     let proxied = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"].iter().any(|v| std::env::var_os(v).is_some_and(|p| !p.is_empty()));
     let builder = reqwest::Client::builder();
     if proxied {
@@ -41,7 +61,7 @@ pub(crate) fn client_builder(allow_private: fn() -> bool) -> reqwest::ClientBuil
 
 /// Redirections suivies (`max` au plus) sans quitter https ni viser une adresse interne écrite en chiffres
 /// (un nom passe par `PublicOnly`).
-pub(crate) fn redirects(max: usize, allow_private: fn() -> bool) -> reqwest::redirect::Policy {
+pub fn redirects(max: usize, allow_private: fn() -> bool) -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() > max {
             return attempt.error("too many redirects");
@@ -74,6 +94,17 @@ mod tests {
         let _ = client_builder(|| true).no_proxy().timeout(std::time::Duration::from_secs(2)).build().unwrap().get(&url).send().await;
         reached.abort();
         assert!(reached.await.is_ok_and(|ok| ok), "allowed: the server is reached");
+    }
+
+    #[test]
+    fn internal_addresses_are_recognised() {
+        for ko in ["10.1.2.3", "127.0.0.1", "169.254.169.254", "172.17.0.1", "192.168.1.1", "100.64.0.1", "0.0.0.0", "0.1.2.3", "224.0.0.1", "255.255.255.255", "198.18.0.1",
+            "::1", "::", "fd00::1", "fe80::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "::127.0.0.1", "64:ff9b::a00:1", "2002:7f00:1::"] {
+            assert!(is_private(ko.parse().unwrap()), "{ko}");
+        }
+        for ok in ["8.8.8.8", "1.1.1.1", "192.0.2.1", "100.128.0.1", "2001:4860:4860::8888", "2606:4700:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808"] {
+            assert!(!is_private(ok.parse().unwrap()), "{ok}");
+        }
     }
 
     #[test]

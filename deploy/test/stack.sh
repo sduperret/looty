@@ -2,13 +2,15 @@
 # Démarre la pile produite par deploy/render.sh sur https://localhost, lance deploy/test/smoke.mjs, puis arrête et
 # supprime la pile.
 #   LOOTY_VERSION=latest sh deploy/test/stack.sh caddy|traefik [pocket-id]
-# caddy : le compose rendu tel quel ; certificat de l'AC interne de Caddy.
+# caddy : le compose rendu, ports ouverts en local seulement ; certificat de l'AC interne de Caddy.
 # traefik : le compose rendu ne contient pas Traefik (il est « déjà là » chez la personne) ; le test en ajoute un,
 # sur le réseau de la pile, qui sert les routeurs des étiquettes en HTTPS avec un certificat d'une AC créée ici.
 # Avec pocket-id : le fournisseur OIDC inclus sur https://auth.localhost ; vérifie en plus que pocket-id-init crée le
 # client (et ne change rien relancé), puis le parcours complet de deploy/test/pocket-id.mjs (premier compte, connexion).
 # LOOTY_VERSION choisit les images ghcr.io/untypequicode/looty-* (en CI : celles construites depuis le commit).
-# Il faut Docker Compose, Node ≥ 22, openssl (traefik), et les ports 80 et 443 libres.
+# Il faut Docker Compose, Node ≥ 22, openssl (traefik), et les ports 80 et 443 libres sur
+# 127.0.0.1 (avec traefik, aussi sur la passerelle de Docker). Jamais sur toutes les adresses : certaines machines de
+# GitHub ont déjà un programme sur 127.0.0.2:443, ce qui suffit à faire refuser 0.0.0.0:443.
 set -eu
 
 usage() {
@@ -25,7 +27,7 @@ case $option in '' | pocket-id) ;; *) usage ;; esac
 dir=$(mktemp -d)
 project=looty-$proxy-test
 
-# Réglages propres au test (AC à accepter par Looty), ajoutés au compose rendu ; vide s'il n'y en a pas.
+# Réglages propres au test (ports de Caddy, AC à accepter par Looty), ajoutés au compose rendu ; vide s'il n'y en a pas.
 override=
 compose() {
 	if [ -n "$override" ]; then
@@ -113,6 +115,8 @@ if [ "$proxy" = traefik ]; then
 	chmod 644 "$dir/certs/"*
 	cp "$dir/certs/ca.crt" "$dir/root.crt"
 	mkdir "$dir/traefik"
+	# Looty joint auth.localhost par l'hôte (host-gateway) : c'est l'adresse de la passerelle du réseau « bridge ».
+	gateway=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
 	cat > "$dir/traefik/tls.yml" <<'YAML'
 tls:
   stores:
@@ -137,8 +141,9 @@ services:
       - --entrypoints.websecure.address=:443
       - --entrypoints.websecure.http.tls=true
     ports:
-      - "80:80"
-      - "443:443"
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+      - "$gateway:443:443"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ../certs:/certs:ro
@@ -156,17 +161,25 @@ services:
       - ./certs:/certs:ro
 YAML
 	fi
-elif [ -n "$option" ]; then
-	# Propre au test : le certificat de auth.localhost vient de l'AC interne de Caddy, que Looty doit accepter.
+else
 	override=$dir/test.override.yml
 	cat > "$override" <<'YAML'
 services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+YAML
+	if [ -n "$option" ]; then
+		# Le certificat de auth.localhost vient de l'AC interne de Caddy, que Looty doit accepter.
+		cat >> "$override" <<'YAML'
   backend:
     environment:
       OIDC_CA_FILE: /caddy-data/caddy/pki/authorities/local/root.crt
     volumes:
       - ./data/caddy:/caddy-data:ro
 YAML
+	fi
 fi
 
 compose up -d

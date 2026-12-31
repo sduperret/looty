@@ -140,7 +140,7 @@ async fn is_internal(raw: &str) -> bool {
     let port = url.port_or_known_default().unwrap_or(443);
     let res = tokio::net::lookup_host((host, port)).await;
     match res {
-        Ok(addrs) => addrs.into_iter().any(|a| crate::caldav::is_private(a.ip())),
+        Ok(addrs) => addrs.into_iter().any(|a| crate::net_guard::is_private(a.ip())),
         Err(_) => true,
     }
 }
