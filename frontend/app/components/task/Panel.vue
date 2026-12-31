@@ -24,6 +24,7 @@ import { blockedBy, blockersOf, datesConflict, indexTasks } from '~/utils/taskLi
 import { branchName } from '~/utils/githubIssue'
 import { useGroups } from '~/composables/useGroups'
 import { usePersonal } from '~/composables/usePersonalItems'
+import { columnAgeDays, taskStaleDays } from '~/utils/workflow'
 
 const props = defineProps<{ board: Board; taskId: string; order: string[]; canWrite: boolean; canValidate?: boolean }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'navigate', id: string): void }>()
@@ -55,6 +56,14 @@ const parent = computed(() => parents.value.at(-1))
 const children = computed(() => childrenOf(allTasks(props.board)))
 const subtasks = computed(() => children.value.get(props.taskId) ?? [])
 const column = computed(() => props.board.columns.find((c) => c.id === task.value?.column_id))
+const colAge = computed(() => (task.value ? columnAgeDays(task.value, props.board) : null))
+const isStale = computed(() => (task.value ? taskStaleDays(task.value, props.board) !== null : false))
+const colAgeLabel = computed(() => {
+  if (colAge.value === null) return ''
+  if (colAge.value === 0) return t('workflow.inColumnToday')
+  if (colAge.value === 1) return t('workflow.inColumnYesterday')
+  return t('workflow.inColumnDays', { days: colAge.value })
+})
 
 const canWriteText = computed(() => props.canWrite && !task.value?.github)
 
@@ -507,6 +516,7 @@ watch(() => props.taskId, () => nextTick(() => body.value && motion.stagger(body
           </div>
 
           <div class="prop-sep" />
+          <p v-if="colAge !== null" class="prop-meta" :class="{ stale: isStale }">{{ colAgeLabel }}</p>
           <p class="prop-meta">{{ t('task.createdAgo', { time: relativeTime(task.created_at) }) }}</p>
           <p class="prop-meta">{{ t('task.updatedAgo', { time: relativeTime(task.updated_at) }) }}</p>
         </div>
@@ -603,6 +613,7 @@ a.crumb:hover { color: var(--text); }
 .v-state { font-size: var(--fs-xs); color: var(--text-2); }
 .v-state.ok { color: var(--green); }
 .prop-meta { margin: 0 16px 4px; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2); }
+.prop-meta.stale { color: color-mix(in srgb, var(--orange) 55%, var(--text)); font-weight: 500; }
 @media (max-width: 1023px) {
   .panel-grid { grid-template-columns: 1fr; }
   .panel-props { order: -1; border-left: none; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: 1fr; padding: 4px 0; }

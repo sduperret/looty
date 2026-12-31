@@ -117,7 +117,7 @@ async fn checked_addrs(raw: &str) -> ApiResult<(Url, Vec<SocketAddr>)> {
     if addrs.is_empty() {
         return Err(ApiError::bad_request("jupyter_unreachable"));
     }
-    if !private_ok && addrs.iter().any(|a| crate::caldav::is_private(a.ip())) {
+    if !private_ok && addrs.iter().any(|a| crate::net_guard::is_private(a.ip())) {
         return Err(ApiError::bad_request("jupyter_private_address"));
     }
     Ok((url, addrs))

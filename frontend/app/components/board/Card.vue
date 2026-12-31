@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CalendarDays, ChevronRight, CircleDot, CornerLeftUp, ListTree, Check, X, Users, Repeat, LockKeyhole, Hourglass, Mail, Webhook } from 'lucide-vue-next'
+import { CalendarDays, ChevronRight, CircleDot, Clock, CornerLeftUp, ListTree, Check, X, Users, Repeat, LockKeyhole, Hourglass, Mail, Webhook } from 'lucide-vue-next'
 import type { Task, TaskRef } from '~/types'
 import { useWorkspace } from '~/composables/useWorkspace'
 import { useAuth } from '~/composables/useAuth'
@@ -20,6 +20,8 @@ const props = defineProps<{
   blockers?: TaskRef[]
   /** Le tableau suit plusieurs dépôts : le numéro seul ne suffit plus. */
   showRepo?: boolean
+  /** Jours passés dans la colonne si la tâche est dormante (extension « Flux de travail »). */
+  staleDays?: number | null
 }>()
 const emit = defineEmits<{
   (e: 'open', t: Task, ev?: MouseEvent): void
@@ -103,11 +105,12 @@ const validationText = computed(() => {
         />
       </span>
     </div>
-    <div v-if="blockers?.length || task.priority || task.labels.length || due || rel || subtasks.length || validationText || personalMark || task.github || task.webhook || task.from_mail" class="card-meta">
+    <div v-if="blockers?.length || staleDays || task.priority || task.labels.length || due || rel || subtasks.length || validationText || personalMark || task.github || task.webhook || task.from_mail" class="card-meta">
       <span v-if="task.github" class="chip" :title="`${task.github.repo}#${task.github.number}`"><CircleDot :size="12" aria-hidden="true" />{{ showRepo ? task.github.repo.split('/').pop() : '' }}#{{ task.github.number }}</span>
       <span v-if="task.webhook && !task.github" class="chip origin" data-origin="webhook" :title="$t('boardHooks.from', { name: task.webhook })"><Webhook :size="12" aria-hidden="true" />{{ task.webhook }}</span>
       <span v-if="task.from_mail && !task.github && !task.webhook" class="chip origin" data-origin="mail" :title="$t('filters.originValues.mail')"><Mail :size="12" aria-hidden="true" />{{ $t('filters.originValues.mail') }}</span>
       <span v-if="blockers?.length" class="chip blocked" :title="$t('taskLinks.waitsFor', { titles: blockers.map((b) => b.title).join(', ') })"><Hourglass :size="12" aria-hidden="true" />{{ $t('taskLinks.blocked') }}</span>
+      <span v-if="staleDays" class="chip stale" :title="$t('workflow.staleTooltip', { days: staleDays })"><Clock :size="12" aria-hidden="true" />{{ $t('workflow.staleChip', { days: staleDays }) }}</span>
       <span v-if="personalMark" class="chip icon-only" :title="$t('personalItem.title')"><LockKeyhole :size="12" /></span>
       <span v-if="task.priority" class="chip icon-only" :title="$t(`priority.${task.priority}`)"><TaskPriorityIcon :priority="task.priority" :size="13" /></span>
       <span v-for="l in task.labels.slice(0, 3)" :key="l.id" class="chip label" :style="{ '--label': l.color }"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>
@@ -208,6 +211,7 @@ const validationText = computed(() => {
 .chip.overdue { color: var(--red); border-color: color-mix(in srgb, var(--red) 30%, transparent); }
 .chip.soon { color: var(--orange); }
 .chip.blocked { color: color-mix(in srgb, var(--orange) 60%, var(--text)); }
+.chip.stale { color: var(--text-2); border-color: color-mix(in srgb, var(--orange) 35%, var(--border)); background: color-mix(in srgb, var(--orange) 8%, transparent); }
 .chip.complete { color: var(--green); }
 .chip-sub:hover { background: var(--bg-hover); }
 .chip-chev { margin-right: -3px; transition: transform var(--dur-fast) var(--ease); }

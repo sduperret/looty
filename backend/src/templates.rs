@@ -54,6 +54,8 @@ pub struct ColumnTpl {
     /// Colonne où vont les tâches terminées (automatisation du tableau).
     #[serde(default)]
     pub done: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wip_limit: Option<i32>,
     #[serde(default)]
     pub tasks: Vec<TaskTpl>,
 }
@@ -71,6 +73,8 @@ pub struct BoardTpl {
     pub columns: Vec<ColumnTpl>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_days: Option<i32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
@@ -100,7 +104,7 @@ fn task(fr: bool, f: &str, e: &str, priority: i32, labels: &[&str]) -> TaskTpl {
 }
 
 fn col(fr: bool, f: &str, e: &str, done: bool, tasks: Vec<TaskTpl>) -> ColumnTpl {
-    ColumnTpl { name: pick(fr, f, e), done, tasks }
+    ColumnTpl { name: pick(fr, f, e), done, wip_limit: None, tasks }
 }
 
 fn label(fr: bool, f: &str, e: &str, color: &str) -> LabelTpl {
@@ -109,7 +113,7 @@ fn label(fr: bool, f: &str, e: &str, color: &str) -> LabelTpl {
 
 pub(crate) fn github_board(fr: bool) -> BoardTpl {
     let names = [("À trier", "To triage"), ("À faire", "To do"), ("En cours", "In progress"), ("En revue", "In review"), ("Terminé", "Done")];
-    BoardTpl { labels: vec![], extensions: vec![], columns: names.iter().enumerate().map(|(i, (f, e))| col(fr, f, e, i == 4, vec![])).collect() }
+    BoardTpl { labels: vec![], extensions: vec![], stale_days: None, columns: names.iter().enumerate().map(|(i, (f, e))| col(fr, f, e, i == 4, vec![])).collect() }
 }
 
 /// (identifiant, genre, nom) des modèles fournis.
@@ -129,6 +133,7 @@ fn builtin(id: &str, fr: bool) -> Option<Chosen> {
             let feature = pick(fr, "Fonctionnalité", "Feature");
             Chosen::Board(BoardTpl {
                 extensions: vec![],
+                stale_days: None,
                 labels: vec![label(fr, "Bug", "Bug", "#ef4444"), label(fr, "Fonctionnalité", "Feature", "#3b82f6"), label(fr, "Amélioration", "Improvement", "#22c55e")],
                 columns: vec![
                     col(fr, "Backlog", "Backlog", false, vec![task(fr, "Lister les idées et les besoins", "List ideas and needs", 0, &[])]),
@@ -141,6 +146,7 @@ fn builtin(id: &str, fr: bool) -> Option<Chosen> {
         }
         "retrospective" => Chosen::Board(BoardTpl {
             extensions: vec![],
+            stale_days: None,
             labels: vec![],
             columns: vec![
                 col(fr, "Ce qui a bien marché", "What went well", false, vec![task(fr, "Exemple : une réussite à répéter", "Example: a win to repeat", 0, &[])]),
@@ -226,10 +232,12 @@ pub async fn apply_board(conn: &mut PgConnection, board: Uuid, tpl: &BoardTpl) -
     let mut done = None;
     let mut count = 0;
     for (i, c) in tpl.columns.iter().take(30).enumerate() {
-        let col_id: Uuid = sqlx::query_scalar("INSERT INTO board_columns (board_id, name, position) VALUES ($1, $2, $3) RETURNING id")
+        let limit = if c.done { None } else { c.wip_limit.filter(|&n| (1..=999).contains(&n)) };
+        let col_id: Uuid = sqlx::query_scalar("INSERT INTO board_columns (board_id, name, position, wip_limit) VALUES ($1, $2, $3, $4) RETURNING id")
             .bind(board)
             .bind(&c.name)
             .bind((i as f64 + 1.0) * 65536.0)
+            .bind(limit)
             .fetch_one(&mut *conn)
             .await?;
         if c.done && done.is_none() {
@@ -339,12 +347,18 @@ async fn create(State(state): State<AppState>, user: AuthUser, Path(ws): Path<Uu
     }
     let (default_name, data) = match p.kind.as_str() {
         "board" => {
-            let row: Option<(String, Option<Uuid>, serde_json::Value, Vec<String>)> = sqlx::query_as("SELECT name, private_to, automations, extensions FROM boards WHERE id = $1 AND workspace_id = $2").bind(p.source_id).bind(ws).fetch_optional(pool).await?;
-            let (name, private, automations, extensions) = row.ok_or(ApiError::NotFound)?;
+            let row: Option<(String, Option<Uuid>, serde_json::Value, Vec<String>, Option<i32>)> = sqlx::query_as("SELECT name, private_to, automations, extensions, stale_days FROM boards WHERE id = $1 AND workspace_id = $2").bind(p.source_id).bind(ws).fetch_optional(pool).await?;
+            let (name, private, automations, extensions, stale_days) = row.ok_or(ApiError::NotFound)?;
             if private.is_some() {
                 return Err(ApiError::Forbidden);
             }
-            let tpl = BoardTpl { extensions: crate::extensions::for_template(&extensions), ..read_board(pool, p.source_id, &automations).await? };
+            let kept = crate::extensions::for_template(&extensions);
+            let workflow_on = kept.iter().any(|k| k == crate::extensions::WORKFLOW);
+            let tpl = BoardTpl {
+                stale_days: workflow_on.then_some(stale_days).flatten().filter(|&n| (1..=365).contains(&n)),
+                extensions: kept,
+                ..read_board(pool, p.source_id, &automations, workflow_on).await?
+            };
             (name, serde_json::to_value(tpl).map_err(|e| ApiError::Internal(e.to_string()))?)
         }
         "page" => {
@@ -382,10 +396,10 @@ async fn create(State(state): State<AppState>, user: AuthUser, Path(ws): Path<Uu
     Ok(Json(serde_json::json!({ "id": id })))
 }
 
-async fn read_board(pool: &sqlx::PgPool, board: Uuid, automations: &serde_json::Value) -> ApiResult<BoardTpl> {
+async fn read_board(pool: &sqlx::PgPool, board: Uuid, automations: &serde_json::Value, workflow_on: bool) -> ApiResult<BoardTpl> {
     let done = automations["on_complete_move_to"].as_str().and_then(|s| Uuid::parse_str(s).ok());
     let labels: Vec<(Uuid, String, String)> = sqlx::query_as("SELECT id, name, color FROM labels WHERE board_id = $1 ORDER BY name").bind(board).fetch_all(pool).await?;
-    let columns: Vec<(Uuid, String)> = sqlx::query_as("SELECT id, name FROM board_columns WHERE board_id = $1 ORDER BY position").bind(board).fetch_all(pool).await?;
+    let columns: Vec<(Uuid, String, Option<i32>)> = sqlx::query_as("SELECT id, name, wip_limit FROM board_columns WHERE board_id = $1 ORDER BY position").bind(board).fetch_all(pool).await?;
     // Tâches de tête du tableau : ni personnelles, ni terminées (un modèle ne reprend pas l'avancement).
     let tasks: Vec<(Uuid, Uuid, String, Option<String>, i32)> = sqlx::query_as(
         "SELECT t.id, t.column_id, t.title, t.description, t.priority FROM tasks t JOIN board_columns c ON c.id = t.column_id
@@ -401,23 +415,28 @@ async fn read_board(pool: &sqlx::PgPool, board: Uuid, automations: &serde_json::
     let label_name = |id: &Uuid| labels.iter().find(|l| l.0 == *id).map(|l| l.1.clone());
     Ok(BoardTpl {
         extensions: vec![],
+        stale_days: None,
         labels: labels.iter().map(|l| LabelTpl { name: l.1.clone(), color: l.2.clone() }).collect(),
         columns: columns
             .into_iter()
-            .map(|(id, name)| ColumnTpl {
-                name,
-                done: Some(id) == done,
-                tasks: tasks
-                    .iter()
-                    .filter(|t| t.1 == id)
-                    .map(|t| TaskTpl {
-                        title: t.2.clone(),
-                        description: t.3.clone(),
-                        priority: t.4,
-                        labels: task_labels.iter().filter(|l| l.0 == t.0).filter_map(|l| label_name(&l.1)).collect(),
-                        subtasks: subs.iter().filter(|s| s.0 == t.0).map(|s| s.1.clone()).collect(),
-                    })
-                    .collect(),
+            .map(|(id, name, wip_limit)| {
+                let done_col = Some(id) == done;
+                ColumnTpl {
+                    name,
+                    done: done_col,
+                    wip_limit: if done_col || !workflow_on { None } else { wip_limit },
+                    tasks: tasks
+                        .iter()
+                        .filter(|t| t.1 == id)
+                        .map(|t| TaskTpl {
+                            title: t.2.clone(),
+                            description: t.3.clone(),
+                            priority: t.4,
+                            labels: task_labels.iter().filter(|l| l.0 == t.0).filter_map(|l| label_name(&l.1)).collect(),
+                            subtasks: subs.iter().filter(|s| s.0 == t.0).map(|s| s.1.clone()).collect(),
+                        })
+                        .collect(),
+                }
             })
             .collect(),
     })

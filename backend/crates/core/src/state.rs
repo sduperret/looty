@@ -6,10 +6,21 @@ use openidconnect::{EndpointMaybeSet, EndpointNotSet, EndpointSet};
 /// Client OIDC découvert (point d'autorisation connu ; jeton et profil selon le fournisseur).
 pub type OidcClient = CoreClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointMaybeSet, EndpointMaybeSet>;
 use sqlx::PgPool;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 
-use crate::ws::Hub;
+use crate::hub::Hub;
+use crate::settings;
+
+type EventListener = fn(&AppState, Uuid, &serde_json::Value);
+
+static LISTENER: OnceLock<EventListener> = OnceLock::new();
+
+/// Fonction appelée à chaque `AppState::emit` (les webhooks d'espace). Posée au démarrage, pour que l'état ne dépende
+/// pas des webhooks ; un second appel est ignoré.
+pub fn on_event(listener: EventListener) {
+    let _ = LISTENER.set(listener);
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -23,7 +34,7 @@ pub struct AppState {
     pub caldav_notify: Arc<tokio::sync::Notify>,
     /// Mode démo (`LOOTY_DEMO`) : les routes qui sortent vers l'extérieur sont refusées.
     pub demo: bool,
-    pub demo_limits: crate::demo_mode::DemoLimits,
+    pub demo_limits: settings::DemoLimits,
     /// Comptes locaux (`LOOTY_LOCAL_ACCOUNTS`) : désactivés par défaut.
     pub local_accounts: bool,
     /// Inscription ouverte aux comptes locaux (`LOOTY_LOCAL_SIGNUP=open`), fermée par défaut.
@@ -44,14 +55,14 @@ impl AppState {
             pool,
             oidc_clients: Arc::new(DashMap::new()),
             hub: Arc::new(Hub::new()),
-            integrations_url: crate::integrations::resolve(crate::integrations::configured().as_deref(), &base_url),
+            integrations_url: settings::resolve_integrations_url(settings::integrations_url().as_deref(), &base_url),
             base_url,
             caldav_notify: Arc::new(tokio::sync::Notify::new()),
-            demo: crate::demo_mode::enabled(),
-            demo_limits: crate::demo_mode::DemoLimits::from_env(),
-            local_accounts: crate::local_auth::env_enabled(),
-            local_signup_open: crate::local_auth::env_signup_open(),
-            setup_code: Arc::new(crate::local_auth::new_setup_code()),
+            demo: settings::demo_enabled(),
+            demo_limits: settings::DemoLimits::from_env(),
+            local_accounts: settings::local_accounts_enabled(),
+            local_signup_open: settings::local_signup_open(),
+            setup_code: Arc::new(settings::new_setup_code()),
         }
     }
 
@@ -69,7 +80,9 @@ impl AppState {
         let owner = ["task", "page", "board", "project", "file", "study"]
             .iter()
             .find_map(|k| event.get(*k).and_then(|o| o.get("private_to")).and_then(|v| v.as_str()).and_then(|v| Uuid::parse_str(v).ok()));
-        crate::webhooks::from_realtime(self, workspace_id, &event);
+        if let Some(listener) = LISTENER.get() {
+            listener(self, workspace_id, &event);
+        }
         match owner {
             Some(user) => self.hub.send_to(workspace_id, user, event).await,
             None => self.hub.broadcast(workspace_id, event).await,

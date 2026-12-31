@@ -93,6 +93,7 @@ async function save() {
       <UiSwitch v-model="form.mcp_enabled" data-testid="mcp-enabled" />
     </SettingsRow>
   </SettingsSection>
+  <SettingsAdminGoogleDrive v-if="!setup" />
   <SettingsSection anchor="tunnels-admin" :title="t('settings.instance.tunnels')" :description="t('settings.instance.tunnelsHint')">
     <SettingsRow :label="t('settings.instance.tunnelsEnabled')" :hint="t('settings.instance.tunnelsEnabledHint')">
       <UiSwitch v-model="form.tunnels_enabled" />

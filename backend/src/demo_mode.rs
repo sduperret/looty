@@ -2,11 +2,6 @@
 
 use axum::response::IntoResponse;
 
-/// Le mode démo est-il actif ?
-pub fn enabled() -> bool {
-    std::env::var("LOOTY_DEMO").as_deref() == Ok("true")
-}
-
 /// Cette requête charge le serveur ou sort vers l'extérieur : la démo la refuse (`demo_unavailable`).
 /// Table unique, lue par le middleware ; l'interface affiche « Indisponible dans la démo » pour les mêmes fonctions.
 pub fn unavailable(method: &str, path: &str) -> bool {
@@ -26,7 +21,7 @@ fn api_unavailable(method: &str, seg: &[&str]) -> bool {
         ["auth", "login" | "callback" | "dev-login" | "desktop" | "local", ..] => true,
         ["admin", ..] => true,
         ["mail", ..] => true,
-        ["user", "caldav" | "push" | "notifications" | "github", ..] => true,
+        ["user", "caldav" | "push" | "notifications" | "github" | "external-storage", ..] => true,
         ["github", ..] | ["hooks", ..] | ["boards", _, "github" | "mail" | "hooks", ..] | ["workspaces", _, "github-boards"] => true,
         ["projects", _, "compile" | "output.pdf"] => true,
         ["projects", _, "latex", "packages"] => true,
@@ -134,16 +129,13 @@ use uuid::Uuid;
 
 use crate::access::SESSION_USER_KEY;
 use crate::demo::{Lang, CHARACTERS};
+pub use crate::settings::demo_enabled as enabled;
 use crate::state::AppState;
 
 const SESSION_COPY_KEY: &str = "demo_copy";
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/characters", get(characters)).route("/enter", post(enter))
-}
-
-fn env_i64(name: &str, default: i64) -> i64 {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
 }
 
 /// Les personnages proposés sur la page de connexion de la démo.
@@ -369,35 +361,6 @@ pub fn start_purge_loop(state: AppState) {
     });
 }
 
-/// Limites de la démo : copies simultanées, copies par adresse et par heure, taille des envois.
-#[derive(Clone, Debug)]
-pub struct DemoLimits {
-    pub max_copies: i64,
-    pub copies_per_ip_hour: i64,
-    pub max_file_bytes: i64,
-    pub max_copy_bytes: i64,
-}
-
-impl Default for DemoLimits {
-    fn default() -> Self {
-        DemoLimits { max_copies: 30, copies_per_ip_hour: 5, max_file_bytes: 2 * 1024 * 1024, max_copy_bytes: 20 * 1024 * 1024 }
-    }
-}
-
-impl DemoLimits {
-    /// `LOOTY_DEMO_MAX_COPIES`, `LOOTY_DEMO_COPIES_PER_IP_HOUR`, `LOOTY_DEMO_MAX_FILE_MB`, `LOOTY_DEMO_MAX_COPY_MB`.
-    pub fn from_env() -> Self {
-        let d = DemoLimits::default();
-        let mb = |name: &str, default: i64| env_i64(name, default / (1024 * 1024)) * 1024 * 1024;
-        DemoLimits {
-            max_copies: env_i64("LOOTY_DEMO_MAX_COPIES", d.max_copies),
-            copies_per_ip_hour: env_i64("LOOTY_DEMO_COPIES_PER_IP_HOUR", d.copies_per_ip_hour),
-            max_file_bytes: mb("LOOTY_DEMO_MAX_FILE_MB", d.max_file_bytes),
-            max_copy_bytes: mb("LOOTY_DEMO_MAX_COPY_MB", d.max_copy_bytes),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,6 +396,7 @@ mod tests {
             ("POST", "/api/calendars/5/sync"),
             ("GET", "/api/user/caldav"),
             ("POST", "/api/user/caldav/discover"),
+            ("POST", "/api/user/external-storage/webdav"),
             ("GET", "/api/ics/abc.ics"),
             ("POST", "/api/hooks/board/secret"),
             ("POST", "/api/boards/3/hooks"),
@@ -631,8 +595,8 @@ mod copy_tests {
             let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
             (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
         }
-        fn with(pool: &sqlx::PgPool, f: impl FnOnce(&mut DemoLimits)) -> impl std::future::Future<Output = Visitor> + '_ {
-            let mut limits = DemoLimits::default();
+        fn with(pool: &sqlx::PgPool, f: impl FnOnce(&mut crate::settings::DemoLimits)) -> impl std::future::Future<Output = Visitor> + '_ {
+            let mut limits = crate::settings::DemoLimits::default();
             f(&mut limits);
             async move {
                 let v = Visitor::new(pool).await;

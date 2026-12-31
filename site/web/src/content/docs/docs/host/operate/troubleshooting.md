@@ -22,4 +22,4 @@ The redirect URL at your provider must be exactly `<BASE_URL>/api/auth/callback/
 
 ## An external feature is "refused"
 
-Jupyter, CalDAV and AI providers on a private network or over http are refused by default: see [services](/docs/host/services/).
+Jupyter, CalDAV, external storage and AI providers on a private network or over http are refused by default: see [services](/docs/host/services/).

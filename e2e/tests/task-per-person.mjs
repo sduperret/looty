@@ -27,13 +27,15 @@ ok('préparation : sous-tâche assignée à deux personnes', (got.task ?? got).a
 const open = async (p) => { await p.goto(`${B}/w/${WS}/board/${board.id}?task=${parent.id}`, { waitUntil: 'networkidle' }); await p.locator('.st-row').first().waitFor() }
 const count = (p) => p.locator('.st-count').innerText()
 const until = async (p, fn) => { for (let i = 0; i < 25; i++) { if (await fn()) return true; await p.waitForTimeout(200) } return false }
+// L'interface affiche la validation avant la réponse : l'action suivante attend que le serveur l'ait enregistrée.
+const toggle = async (p, id, target) => { const saved = p.waitForResponse((r) => r.url().endsWith(`/tasks/${id}/toggle_validation`)); await target.click(); await saved }
 await open(a); await open(b)
 await a.locator('.task-panel .big-check').click()
 ok('ma part n’est pas faite : la parente reste ouverte', await until(a, async () => !(await a.locator('.task-panel .big-check.on').count())) && !(await a.locator('.mine-note').count()))
-await a.locator('.st-check').first().click()
+await toggle(a, sub.id, a.locator('.st-check').first())
 ok('ma part validée : 1/1 pour moi', await until(a, async () => (await count(a)) === '1/1'), await count(a))
 ok('Bob la voit encore ouverte', await until(b, async () => (await count(b)) === '0/1'), await count(b))
-await a.locator('.task-panel .big-check').click()
+await toggle(a, parent.id, a.locator('.task-panel .big-check'))
 ok('parente validée pour moi, avec qui on attend', await a.locator('.mine-note').waitFor({ timeout: 5000 }).then(() => true, () => false), await a.locator('.mine-note').innerText().catch(() => ''))
 let p = await state(a)
 ok('l’équipe la voit toujours ouverte', (p.task ?? p).is_completed === false)

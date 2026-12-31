@@ -84,7 +84,7 @@ jobs:
           workspaces: backend
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Les tests vérifient aussi releases.json (notes EN/FR, versions des applications).
-      - run: cargo test --locked --manifest-path backend/Cargo.toml
+      - run: cargo test --workspace --locked --manifest-path backend/Cargo.toml
 
   # Traductions et types. La construction de l'interface (npm run build) est faite une seule fois, dans
   # « Browser tests » qui en a besoin : un échec de build y fait échouer la CI de la même façon.
@@ -123,7 +123,7 @@ jobs:
         run: node scripts/fastlane-metadata.mjs --check
       - working-directory: frontend
         run: npm ci --no-audit --no-fund
-      - name: KaTeX commands known to the server (backend/src/ai_pages/katex_commands.txt)
+      - name: KaTeX commands known to the server (backend/crates/ai-pages/src/katex_commands.txt)
         run: node scripts/katex-commands.mjs --check
       - name: Type check
         working-directory: frontend
@@ -238,7 +238,7 @@ jobs:
       - run: python3 -m venv /tmp/jupyter && /tmp/jupyter/bin/pip install --quiet jupyter_server ipykernel
       - name: Start the stack
         run: |
-          (cd backend && PORT=8080 BASE_URL=http://localhost:3000 LOOTY_DEV_LOGIN=true CALDAV_ALLOW_PRIVATE=true JUPYTER_ALLOW_PRIVATE=true LOOTY_TUNNELS=on CALENDAR_DEFAULT_TZ=Europe/Paris nohup ./target/debug/backend > ../backend.log 2>&1 &)
+          (cd backend && PORT=8080 BASE_URL=http://localhost:3000 LOOTY_DEV_LOGIN=true CALDAV_ALLOW_PRIVATE=true STORAGE_ALLOW_PRIVATE=true GOOGLE_DRIVE_CLIENT_ID=e2e GOOGLE_DRIVE_CLIENT_SECRET=e2e JUPYTER_ALLOW_PRIVATE=true LOOTY_TUNNELS=on CALENDAR_DEFAULT_TZ=Europe/Paris nohup ./target/debug/backend > ../backend.log 2>&1 &)
           (cd collaboration && PORT=8082 BACKEND_URL=http://127.0.0.1:8080 nohup node index.js > ../collab.log 2>&1 &)
           (mkdir -p /tmp/nb && cd /tmp/nb && nohup /tmp/jupyter/bin/jupyter server --no-browser --ServerApp.ip=127.0.0.1 --ServerApp.port=18888 --IdentityProvider.token=e2e-jupyter-token > "$GITHUB_WORKSPACE/jupyter.log" 2>&1 &)
           (cd frontend && PORT=3000 BACKEND_URL=http://127.0.0.1:8080 COLLAB_URL=http://127.0.0.1:8082 nohup node .output/server/index.mjs > ../front.log 2>&1 &)

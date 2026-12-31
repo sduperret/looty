@@ -22,4 +22,4 @@ L’URL de redirection chez votre fournisseur doit être exactement `<BASE_URL>/
 
 ## Une fonction externe est « refusée »
 
-Jupyter, CalDAV et les fournisseurs d’IA en réseau privé ou en http sont refusés par défaut : voir [services](/fr/docs/host/services/).
+Jupyter, CalDAV, les stockages externes et les fournisseurs d’IA en réseau privé ou en http sont refusés par défaut : voir [services](/fr/docs/host/services/).

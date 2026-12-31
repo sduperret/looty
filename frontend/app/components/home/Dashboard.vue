@@ -4,6 +4,7 @@ import { Home, CircleUserRound, AlertTriangle, CheckCircle2, FileText, Kanban, A
 import { useTodayClasses, useClassLinks } from '~/composables/useClasses'
 import { useMemberPrefs } from '~/composables/usePrefs'
 import { useDashboard } from '~/composables/useDashboard'
+import { parseInsightWidget } from '~/utils/boardInsights'
 import { useNotifications } from '~/composables/useNotifications'
 import { useAnnouncements } from '~/composables/useAnnouncements'
 import { useMailAccounts } from '~/composables/useMail'
@@ -452,6 +453,8 @@ const evTime = (e: { all_day: boolean; starts_at: string }) => {
               </NuxtLink>
             </div>
           </AppGridPanel>
+
+          <HomeInsight v-else-if="parseInsightWidget(w.i)" class="home-panel" :widget="parseInsightWidget(w.i)!" :fixed="stacked" data-reveal @remove="dash.remove(w.i)" />
 
           <AppGridPanel v-else-if="w.i === 'boards'" class="home-panel" :title="t('nav.boards')" :icon="Kanban" :fixed="stacked" data-reveal @remove="dash.remove(w.i)">
               <template #actions><UiButton v-if="can.manageBoards" size="xs" variant="ghost" :icon="Plus" @click="createBoardOpen = true">{{ t('board.new') }}</UiButton></template>

@@ -40,6 +40,7 @@ import AdminSharing from '~/components/settings/AdminSharing.vue'
 import AdminGithub from '~/components/settings/AdminGithub.vue'
 import GithubAccount from '~/components/settings/GithubAccount.vue'
 import MailIntake from '~/components/settings/MailIntake.vue'
+import ExternalStorage from '~/components/settings/ExternalStorage.vue'
 import Mailboxes from '~/components/settings/Mailboxes.vue'
 import ReminderDefault from '~/components/settings/ReminderDefault.vue'
 import SpaceTools from '~/components/settings/SpaceTools.vue'
@@ -66,6 +67,7 @@ const BLOCKS: Record<string, Block[]> = {
   notifications: [{ comp: Notifications, locked: true }, { comp: ReminderDefault }],
   calendars: [{ comp: Calendars, locked: true }],
   services: [{ comp: Mailboxes }, { comp: GithubAccount }, { comp: MailIntake }],
+  'external-storage': [{ comp: ExternalStorage, locked: true }],
   ai: [{ comp: AiConnections, locked: true }],
   mcp: [{ comp: Mcp, locked: true }],
   data: [{ comp: Tunnels, locked: true, when: (c) => c.tunnels }, { comp: AccountData }],

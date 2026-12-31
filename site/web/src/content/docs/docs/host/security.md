@@ -8,7 +8,7 @@ description: "Secure a self-hosted Looty instance: strong secrets, never enablin
 - **`LOOTY_DEV_LOGIN` must never be enabled** on a real instance: it lets anyone sign in as any user. It is not set by the compose files.
 - **`LOOTY_DEMO`** is for a public demo only, in its own stack (`docker-compose.demo.yml`).
 - **Exposure**: only the proxy should listen on ports 80 and 443. PostgreSQL and the three services stay on the internal Docker network: do not publish their ports.
-- **Private networks**: leave `CALDAV_ALLOW_PRIVATE`, `JUPYTER_ALLOW_PRIVATE` and `AI_ALLOW_PRIVATE` at `false` unless you need them; they let users make your server contact machines on your network.
+- **Private networks**: leave `CALDAV_ALLOW_PRIVATE`, `STORAGE_ALLOW_PRIVATE`, `JUPYTER_ALLOW_PRIVATE` and `AI_ALLOW_PRIVATE` at `false` unless you need them; they let users make your server contact machines on your network.
 - **Sign-in**: restrict who can create an account at your identity provider. With Google, restrict the consent screen. By default Looty accepts everyone your provider accepts: turn sign-ups off in Administration > Instance once your team is in. The *Diagnostic* page warns you while they are open.
 - **Updates**: apply them regularly, after a backup.
 

@@ -58,11 +58,12 @@ fn refuse(status: StatusCode, code: &str) -> Response {
 
 /// Routes qu'aucun jeton n'atteint : gestion des jetons, accords donnés à un client MCP (un agent qui a un
 /// jeton d'accès s'autoriserait seul, ADR 0027), webhooks entrants (leur adresse secrète survivrait au jeton),
+/// stockages externes (des fichiers personnels hors de Looty, ADR 0033),
 /// suppression du compte, connexions.
 pub(crate) fn never_for_tokens(path: &str) -> bool {
     let segs: Vec<&str> = path.trim_start_matches("/api/").split('/').filter(|s| !s.is_empty()).collect();
     match segs.as_slice() {
-        ["user", "tokens", ..] | ["mcp", _, ..] | ["tunnels", ..] | ["user", "deletion", ..] | ["admin", "local" | "github", ..] | ["user", "github", ..] | ["github", ..] | ["setup", ..] | ["boards", _, "hooks", ..] => true,
+        ["user", "tokens", ..] | ["mcp", _, ..] | ["tunnels", ..] | ["user", "deletion", ..] | ["admin", "local" | "github", ..] | ["user", "github" | "external-storage", ..] | ["github", ..] | ["setup", ..] | ["boards", _, "hooks", ..] => true,
         ["auth", "me"] => false,
         ["auth", ..] => true,
         _ => false,
@@ -235,7 +236,7 @@ mod tests {
 
     #[test]
     fn tokens_never_manage_tokens_or_the_account() {
-        for p in ["/api/user/tokens", "/api/user/tokens/x", "/api/user/deletion", "/api/auth/logout", "/api/auth/dev-login", "/api/mcp/agreements", "/api/mcp/agreements/x/accept", "/api/mcp/publications/x/accept", "/api/boards/x/hooks", "/api/boards/x/hooks/y/secret"] {
+        for p in ["/api/user/tokens", "/api/user/tokens/x", "/api/user/deletion", "/api/auth/logout", "/api/auth/dev-login", "/api/mcp/agreements", "/api/mcp/agreements/x/accept", "/api/mcp/publications/x/accept", "/api/boards/x/hooks", "/api/boards/x/hooks/y/secret", "/api/user/external-storage/x/files"] {
             assert!(never_for_tokens(p), "{p}");
         }
         for p in ["/api/auth/me", "/api/user/profile", "/api/workspaces", "/api/boards/x/extensions", "/api/hooks/board/x"] {

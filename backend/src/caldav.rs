@@ -28,6 +28,7 @@ use crate::access::AuthUser;
 use crate::board::{sync_apply_remote, RemoteChanges};
 use crate::error::{ApiError, ApiResult};
 use crate::ical::{self, TodoFields, TodoMeta};
+use crate::net_guard::is_private;
 use crate::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -38,62 +39,33 @@ pub(crate) fn allow_private() -> bool {
     std::env::var("CALDAV_ALLOW_PRIVATE").as_deref() == Ok("true")
 }
 
-pub(crate) fn is_private(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v) => {
-            let o = v.octets();
-            v.is_private() || v.is_loopback() || v.is_link_local() || v.is_multicast()
-                || o[0] == 0 || o[0] >= 240 // « ce réseau », réservé et diffusion
-                || o[0] == 100 && (o[1] & 0xC0) == 64 // CGNAT
-                || o[0] == 192 && o[1] == 0 && o[2] == 0
-                || o[0] == 198 && (o[1] & 0xFE) == 18 // bancs d'essai
-        }
-        IpAddr::V6(v) => {
-            let s = v.segments();
-            let embedded = |a: u16, b: u16| is_private(IpAddr::V4(std::net::Ipv4Addr::from((a as u32) << 16 | b as u32)));
-            v.is_loopback() || v.is_unspecified() || v.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
-                // Adresse IPv4 dans une IPv6 : ::a.b.c.d, ::ffff:a.b.c.d, NAT64 (64:ff9b::/96) et 6to4 (2002::/16).
-                || s[..5] == [0; 5] && (s[5] == 0 || s[5] == 0xffff) && embedded(s[6], s[7])
-                || s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && embedded(s[6], s[7])
-                || s[0] == 0x2002 && embedded(s[1], s[2])
-        }
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn internal_addresses_are_recognised() {
-    for ko in ["10.1.2.3", "127.0.0.1", "169.254.169.254", "172.17.0.1", "192.168.1.1", "100.64.0.1", "0.0.0.0", "0.1.2.3", "224.0.0.1", "255.255.255.255", "198.18.0.1",
-        "::1", "::", "fd00::1", "fe80::1", "ff02::1", "::ffff:127.0.0.1", "::127.0.0.1", "64:ff9b::a00:1", "2002:7f00:1::"] {
-        assert!(is_private(ko.parse().unwrap()), "{ko}");
-    }
-    for ok in ["8.8.8.8", "1.1.1.1", "192.0.2.1", "100.128.0.1", "2001:4860:4860::8888", "::ffff:8.8.8.8", "64:ff9b::808:808"] {
-        assert!(!is_private(ok.parse().unwrap()), "{ok}");
-    }
-}
-
 /// Vérifie qu'une URL peut être contactée par le serveur : https (ou http si réseau privé
 /// autorisé) et adresse publique, sauf si `CALDAV_ALLOW_PRIVATE=true`.
 pub(crate) async fn check_url(raw: &str) -> ApiResult<Url> {
-    let url = Url::parse(raw.trim()).map_err(|_| ApiError::bad_request("caldav_invalid_url"))?;
-    let private_ok = allow_private();
+    check_url_as(raw, allow_private(), "caldav").await
+}
+
+/// `prefix` : début des codes d'erreur (`caldav_unreachable`…).
+pub(crate) async fn check_url_as(raw: &str, private_ok: bool, prefix: &str) -> ApiResult<Url> {
+    let err = |code: &str| ApiError::BadRequest(format!("{prefix}_{code}"));
+    let url = Url::parse(raw.trim()).map_err(|_| err("invalid_url"))?;
     match url.scheme() {
         "https" => {}
         "http" if private_ok => {}
-        _ => return Err(ApiError::bad_request("caldav_https_required")),
+        _ => return Err(err("https_required")),
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(ApiError::bad_request("caldav_invalid_url"));
+        return Err(err("invalid_url"));
     }
-    let host = url.host_str().ok_or_else(|| ApiError::bad_request("caldav_invalid_url"))?;
+    let host = url.host_str().ok_or_else(|| err("invalid_url"))?;
     let port = url.port_or_known_default().unwrap_or(443);
-    let addrs = tokio::net::lookup_host((host, port)).await.map_err(|_| ApiError::bad_request("caldav_unreachable"))?;
+    let addrs = tokio::net::lookup_host((host, port)).await.map_err(|_| err("unreachable"))?;
     let ips: Vec<IpAddr> = addrs.map(|a| a.ip()).collect();
     if ips.is_empty() {
-        return Err(ApiError::bad_request("caldav_unreachable"));
+        return Err(err("unreachable"));
     }
     if !private_ok && ips.iter().any(|ip| is_private(*ip)) {
-        return Err(ApiError::bad_request("caldav_private_address"));
+        return Err(err("private_address"));
     }
     Ok(url)
 }
@@ -191,9 +163,9 @@ pub(crate) struct MsResponse {
     /// propriété (nom local) -> texte
     pub(crate) props: HashMap<String, String>,
     /// propriété -> hrefs imbriqués (current-user-principal, calendar-home-set)
-    hrefs: HashMap<String, Vec<String>>,
+    pub(crate) hrefs: HashMap<String, Vec<String>>,
     /// nom local des éléments de resourcetype
-    types: Vec<String>,
+    pub(crate) types: Vec<String>,
     /// composants supportés (VTODO, VEVENT...)
     comps: Vec<String>,
 }
@@ -874,16 +846,6 @@ pub async fn task_links(State(pool): State<PgPool>, user: AuthUser, Path(task_id
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn private_ranges() {
-        for ip in ["127.0.0.1", "10.1.2.3", "192.168.1.10", "172.16.0.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "0.0.0.0"] {
-            assert!(is_private(ip.parse().unwrap()), "{ip} should be private");
-        }
-        for ip in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"] {
-            assert!(!is_private(ip.parse().unwrap()), "{ip} should be public");
-        }
-    }
 
     #[tokio::test]
     async fn rejects_unsafe_urls() {

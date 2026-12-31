@@ -10,6 +10,6 @@ A **template** is a ready-made board or document to start from.
 - **Provided templates**: Project tracking and Retrospective (boards), Meeting notes, Course notes and Lab report (documents), in your language.
 - **Your own**: workspace administrators save a board (Board settings) or a document (page menu) as a template. Members who can create boards or documents see them.
 
-A board template keeps the columns, the labels and the open tasks (titles, descriptions, priorities, labels, sub-tasks) and the active extensions except GitHub. People, dates and progress are left out. A document template keeps the title, the icon and the content.
+A board template keeps the columns (with their limits when the Workflow extension is active), the labels and the open tasks (titles, descriptions, priorities, labels, sub-tasks), the active extensions except GitHub, and the stale task threshold. People, dates and progress are left out. A document template keeps the title, the icon and the content.
 
 Personal items never become templates. Changing or deleting a template does not change what was created from it. Manage them in **Settings > Templates, import & export**.

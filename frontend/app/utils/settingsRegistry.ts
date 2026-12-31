@@ -40,8 +40,8 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { id: 'preferences', group: 'account', scope: 'account', label: 'settings.nav.comfort', keywords: 'préférences preferences réglages' },
   { id: 'notifications', group: 'account', scope: 'account', label: 'settings.nav.notifications' },
   {
-    id: 'connections', group: 'account', scope: 'account', label: 'settings.nav.connections', keywords: 'intégrations integrations comptes services',
-    tabs: [{ id: 'calendars', label: 'settings.nav.calendars' }, { id: 'services', label: 'settings.nav.services' }, { id: 'ai', label: 'ai.settings.title' }, { id: 'mcp', label: 'mcp.title' }],
+    id: 'connections', group: 'account', scope: 'account', label: 'settings.nav.connections', keywords: 'intégrations integrations comptes services nextcloud webdav google drive fichiers files',
+    tabs: [{ id: 'calendars', label: 'settings.nav.calendars' }, { id: 'services', label: 'settings.nav.services' }, { id: 'external-storage', label: 'extStorage.title' }, { id: 'ai', label: 'ai.settings.title' }, { id: 'mcp', label: 'mcp.title' }],
   },
   { id: 'data', group: 'account', scope: 'account', label: 'settings.nav.dataAdvanced' },
 
@@ -137,6 +137,7 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
   { id: 'signups', in: 'admin-instance', label: 'settings.instance.signups', keywords: 'inscription comptes ouvrir', when: root },
   { id: 'calls', in: 'admin-instance', label: 'settings.instance.calls', keywords: 'appels vidéo visio webrtc', when: root },
   { id: 'mcp-admin', in: 'admin-instance', label: 'mcp.admin.title', keywords: 'mcp claude ia ai', when: root },
+  { id: 'google-drive', in: 'admin-instance', label: 'extStorage.admin.nav', keywords: 'google drive fichiers files stockage storage', when: root },
   { id: 'tunnels-admin', in: 'admin-instance', label: 'settings.instance.tunnels', keywords: 'jupyter ollama pc', when: root },
   { id: 'portals-admin', in: 'admin-instance', label: 'portal.links.title', keywords: 'portail css domaine site', when: root },
   { id: 'latex-admin', in: 'admin-instance', label: 'settings.instance.latex', keywords: 'tex paquets packages', when: root },

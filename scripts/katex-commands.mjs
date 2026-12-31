@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Commandes et environnements que KaTeX accepte, pour que le serveur signale à un client MCP une formule qui
-// s'afficherait en erreur (backend/src/ai_pages/math_check.rs) : KaTeX, lui, ne tourne que dans le navigateur.
+// s'afficherait en erreur (backend/crates/ai-pages/src/math_check.rs) : KaTeX, lui, ne tourne que dans le navigateur.
 //   node scripts/katex-commands.mjs --write | --check     (après `npm ci` dans frontend/)
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -9,7 +9,7 @@ const root = new URL('../', import.meta.url).pathname
 const require = createRequire(root + 'frontend/package.json')
 const katex = require('katex')
 const { scopeBuilder } = await import(root + 'frontend/app/editor/latex.ts')
-const FILE = root + 'backend/src/ai_pages/katex_commands.txt'
+const FILE = root + 'backend/crates/ai-pages/src/katex_commands.txt'
 const source = readFileSync(require.resolve('katex/dist/katex.js'), 'utf8')
 
 // Tout ce qui ressemble à une commande dans KaTeX, gardé seulement si KaTeX ne la dit pas inconnue.

@@ -1143,7 +1143,7 @@ async fn get_overview(
             count(*) FILTER (WHERE NOT t.done) AS open,
             count(*) FILTER (WHERE NOT t.done AND t.due_date < NOW()) AS overdue,
             count(*) FILTER (WHERE NOT t.done AND t.due_date BETWEEN NOW() AND NOW() + INTERVAL '7 days') AS due_week,
-            count(*) FILTER (WHERE t.is_completed AND t.updated_at > NOW() - INTERVAL '7 days') AS completed_week
+            count(*) FILTER (WHERE t.completed_at > NOW() - INTERVAL '7 days') AS completed_week
          FROM (
             -- « Fait » pour moi : tâche terminée, ou ma part validée (tâche individuelle, ou parente validée pour moi).
             SELECT t.*, (t.is_completed OR EXISTS(SELECT 1 FROM task_validations v WHERE v.task_id = t.id AND v.user_id = $2)) AS done

@@ -745,7 +745,7 @@ pub async fn create_board(State(state): State<AppState>, user: AuthUser, Path(ws
     let tpl = crate::templates::github_board(crate::templates::is_french(&state.pool, user.id).await);
     let mut tx = state.pool.begin().await?;
     let mut board: crate::board::Board =
-        sqlx::query_as("INSERT INTO boards (workspace_id, name, created_by) VALUES ($1, $2, $3) RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to, extensions")
+        sqlx::query_as("INSERT INTO boards (workspace_id, name, created_by) VALUES ($1, $2, $3) RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to, extensions, stale_days")
             .bind(ws)
             .bind(name)
             .bind(user.id)

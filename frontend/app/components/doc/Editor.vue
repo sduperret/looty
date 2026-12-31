@@ -23,6 +23,8 @@ import { translate } from '~/composables/useI18n'
 import { DOC_SCHEMA } from '~/editor/source'
 import { useGroups } from '~/composables/useGroups'
 import { usePageOutsiders } from '~/composables/useShare'
+import { useDemo } from '~/composables/useDemo'
+import type { StorageCopy, StorageLink } from '~/composables/useExternalStorage'
 
 /**
  * Éditeur de document collaboratif (Yjs + Hocuspocus).
@@ -94,6 +96,22 @@ function submitEmbed() {
   embedOpen.value = false
 }
 
+// Stockage externe depuis « / »
+const storageOpen = ref(false)
+const { isDemo } = useDemo()
+const linkTo = (href: string, text: string) => ({ type: 'text', text, marks: [{ type: 'link', attrs: { href } }] })
+function insertStorageLinks(list: StorageLink[]) {
+  editor.value?.chain().focus().insertContent(list.flatMap((l) => [linkTo(l.url, l.name), { type: 'text', text: ' ' }])).run()
+}
+/** En une seule insertion : un bloc inséré reste sélectionné et le suivant le remplacerait. */
+function insertStorageCopies(list: StorageCopy[]) {
+  editor.value?.chain().focus().insertContent(list.map((f) => {
+    if (f.mime === 'application/pdf') return { type: 'pdfEmbed', attrs: { src: f.url, name: f.name } }
+    if (f.mime.startsWith('image/')) return { type: 'image', attrs: { src: f.url, alt: f.name } }
+    return { type: 'paragraph', content: [linkTo(f.url, `📎 ${f.name}`)] }
+  })).run()
+}
+
 // Menu « / » et menu « Insérer » de la barre d'outils partagent les mêmes éléments et les mêmes sélecteurs.
 const slashCtx: SlashContext = {
   pickDoc: (e) => {
@@ -108,6 +126,7 @@ const slashCtx: SlashContext = {
     embedUrl.value = ''
     embedOpen.value = true
   },
+  get pickStorage() { return isDemo.value ? undefined : () => { storageOpen.value = true } },
 }
 const { prefs: userPrefs } = useUserPrefs()
 const showToolbar = computed(() => toolbarVisible(userPrefs.value.editorToolbar))
@@ -350,6 +369,7 @@ defineExpose({ editor, scrollToAnchor, getHTML: () => editor.value?.getHTML() ??
       <p class="embed-hint">{{ $t('embeds.supported') }}</p>
     </UiPopover>
     <UiCombobox v-model="docPickerValue" v-model:open="docPickerOpen" :items="docItems" :virtual-rect="docPickerPos" :placeholder="$t('editor.searchDocs')" :width="300" @update:model-value="(v) => insertDocLink(v as string | null)" />
+    <StoragePickerDialog v-model:open="storageOpen" @links="insertStorageLinks" @copies="insertStorageCopies" />
   </div>
 </template>
 

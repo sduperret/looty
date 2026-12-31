@@ -31,6 +31,10 @@ services:
       LOOTY_SECRET_KEY: ${LOOTY_SECRET_KEY:-}
       # Autorise les serveurs CalDAV sur le réseau local / http (ex. Nextcloud interne)
       CALDAV_ALLOW_PRIVATE: ${CALDAV_ALLOW_PRIVATE:-false}
+      # Autorise les stockages externes (Nextcloud, WebDAV) sur le réseau local / http
+      STORAGE_ALLOW_PRIVATE: ${STORAGE_ALLOW_PRIVATE:-false}
+      GOOGLE_DRIVE_CLIENT_ID: ${GOOGLE_DRIVE_CLIENT_ID:-}
+      GOOGLE_DRIVE_CLIENT_SECRET: ${GOOGLE_DRIVE_CLIENT_SECRET:-}
       # Autorise les serveurs Jupyter des notebooks sur le réseau local / http
       JUPYTER_ALLOW_PRIVATE: ${JUPYTER_ALLOW_PRIVATE:-false}
       # Démo publique : voir .env.example (jamais sur une vraie instance).

@@ -387,9 +387,8 @@ dependencies = [
 
 [[package]]
 name = "backend"
-version = "0.131.0"
+version = "0.132.0"
 dependencies = [
- "aes-gcm 0.11.1",
  "ammonia",
  "argon2",
  "async-imap",
@@ -401,13 +400,15 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "dashmap",
- "dotenvy",
  "flate2",
  "futures",
  "hex",
  "lettre",
  "libc",
  "lol_html",
+ "looty-ai-pages",
+ "looty-core",
+ "looty-tunnel-relay",
  "lopdf",
  "mail-auth",
  "mail-parser 0.11.9",
@@ -2850,6 +2851,50 @@ dependencies = [
  "precomputed-hash",
  "selectors",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "looty-ai-pages"
+version = "0.0.0"
+dependencies = [
+ "uuid",
+ "yrs",
+]
+
+[[package]]
+name = "looty-core"
+version = "0.0.0"
+dependencies = [
+ "aes-gcm 0.11.1",
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "dashmap",
+ "futures",
+ "hex",
+ "openidconnect",
+ "rand 0.10.3",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "tokio",
+ "tower-sessions",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "looty-tunnel-relay"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "dashmap",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
