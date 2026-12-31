@@ -237,7 +237,7 @@ pub static TOOLS: &[Tool] = &[
     Tool {
         name: "page_writing_guide",
         title: "How to write a page",
-        description: "The exact syntax pages accept: Markdown, tables, callouts, LaTeX formulas, Mermaid diagrams and Looty graphs. Read it before create_page or append_to_page when the text has more than headings, lists and links.",
+        description: "The exact syntax pages accept: Markdown, tables, callouts, LaTeX formulas, Mermaid and D2 diagrams, and Looty graphs. Read it before create_page or append_to_page when the text has more than headings, lists and links.",
         level: Level::Read,
         writes_page: false,
         schema: || object(json!({}), &[]),
@@ -1645,7 +1645,7 @@ fn description_html(md: &str) -> ApiResult<Option<String>> {
                 Block::Tasks(i) => vec![Block::Tasks(i.into_iter().map(|(d, b)| (d, simple(b))).collect())],
                 Block::Quote(b) | Block::Notice(_, b) => vec![Block::Quote(simple(b))],
                 Block::Toggle(_, title, b) => std::iter::once(Block::Para(plain(title))).chain(simple(b)).collect(),
-                Block::Math(s) | Block::Mermaid(s) | Block::Graph(s) => vec![Block::Code(None, s)],
+                Block::Math(s) | Block::Mermaid(s) | Block::D2(s) | Block::Graph(s) => vec![Block::Code(None, s)],
                 Block::Table(rows) => rows
                     .into_iter()
                     .map(|r| {
