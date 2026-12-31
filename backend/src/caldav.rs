@@ -42,25 +42,30 @@ pub(crate) fn allow_private() -> bool {
 /// Vérifie qu'une URL peut être contactée par le serveur : https (ou http si réseau privé
 /// autorisé) et adresse publique, sauf si `CALDAV_ALLOW_PRIVATE=true`.
 pub(crate) async fn check_url(raw: &str) -> ApiResult<Url> {
-    let url = Url::parse(raw.trim()).map_err(|_| ApiError::bad_request("caldav_invalid_url"))?;
-    let private_ok = allow_private();
+    check_url_as(raw, allow_private(), "caldav").await
+}
+
+/// `prefix` : début des codes d'erreur (`caldav_unreachable`…).
+pub(crate) async fn check_url_as(raw: &str, private_ok: bool, prefix: &str) -> ApiResult<Url> {
+    let err = |code: &str| ApiError::BadRequest(format!("{prefix}_{code}"));
+    let url = Url::parse(raw.trim()).map_err(|_| err("invalid_url"))?;
     match url.scheme() {
         "https" => {}
         "http" if private_ok => {}
-        _ => return Err(ApiError::bad_request("caldav_https_required")),
+        _ => return Err(err("https_required")),
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(ApiError::bad_request("caldav_invalid_url"));
+        return Err(err("invalid_url"));
     }
-    let host = url.host_str().ok_or_else(|| ApiError::bad_request("caldav_invalid_url"))?;
+    let host = url.host_str().ok_or_else(|| err("invalid_url"))?;
     let port = url.port_or_known_default().unwrap_or(443);
-    let addrs = tokio::net::lookup_host((host, port)).await.map_err(|_| ApiError::bad_request("caldav_unreachable"))?;
+    let addrs = tokio::net::lookup_host((host, port)).await.map_err(|_| err("unreachable"))?;
     let ips: Vec<IpAddr> = addrs.map(|a| a.ip()).collect();
     if ips.is_empty() {
-        return Err(ApiError::bad_request("caldav_unreachable"));
+        return Err(err("unreachable"));
     }
     if !private_ok && ips.iter().any(|ip| is_private(*ip)) {
-        return Err(ApiError::bad_request("caldav_private_address"));
+        return Err(err("private_address"));
     }
     Ok(url)
 }
@@ -158,9 +163,9 @@ pub(crate) struct MsResponse {
     /// propriété (nom local) -> texte
     pub(crate) props: HashMap<String, String>,
     /// propriété -> hrefs imbriqués (current-user-principal, calendar-home-set)
-    hrefs: HashMap<String, Vec<String>>,
+    pub(crate) hrefs: HashMap<String, Vec<String>>,
     /// nom local des éléments de resourcetype
-    types: Vec<String>,
+    pub(crate) types: Vec<String>,
     /// composants supportés (VTODO, VEVENT...)
     comps: Vec<String>,
 }

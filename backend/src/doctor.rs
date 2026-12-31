@@ -70,6 +70,7 @@ pub async fn run(pool: Option<&PgPool>, base_url: &str, local_accounts: bool, he
         }
         None => out.push(check("database", Status::Error, "db_unreachable", "")),
     }
+    out.push(check_google_drive(base_url).await);
     out.push(check_files());
     out.push(check_secret_key());
     out.push(check_turn().await);
@@ -326,6 +327,17 @@ async fn check_turn() -> Check {
     }
 }
 
+async fn check_google_drive(base: &str) -> Check {
+    let (code, detail) = crate::google_drive::diagnose(base).await;
+    let status = match code {
+        "google_drive_ok" => Status::Ok,
+        "google_drive_off" => Status::Skip,
+        "google_drive_unreachable" => Status::Warn,
+        _ => Status::Error,
+    };
+    check("google_drive", status, code, detail)
+}
+
 fn check_secret_key() -> Check {
     if std::env::var("LOOTY_SECRET_KEY").is_ok_and(|k| !k.trim().is_empty()) {
         check("secret_key", Status::Ok, "", "")
@@ -527,7 +539,7 @@ mod http_tests {
         let (status, body) = get(tokens[0].clone()).await;
         assert_eq!(status, 200);
         let ids: Vec<&str> = body["checks"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
-        for id in ["base_url", "reachable", "proxy", "caldav", "oidc", "smtp", "database", "files", "secret_key", "version"] {
+        for id in ["base_url", "reachable", "proxy", "caldav", "oidc", "smtp", "google_drive", "database", "files", "secret_key", "version"] {
             assert!(ids.contains(&id), "{id} missing from {ids:?}");
         }
         // L'en-tête Host de la requête ne correspond pas à BASE_URL : le contrôle du proxy le signale.

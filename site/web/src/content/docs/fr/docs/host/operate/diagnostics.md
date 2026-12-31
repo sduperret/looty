@@ -12,6 +12,7 @@ description: "Diagnostiquer une instance Looty : page Diagnostic de l’administ
 - les WebSocket `/api/ws` (temps réel) et `/collab` (édition en direct) s’ouvrent depuis votre navigateur ;
 - Looty répond à chaque [adresse que d’autres services appellent](/fr/docs/host/install/#adresses-appelées-par-dautres-services) (webhooks des tableaux, MCP, et GitHub s’il est configuré), sans page de connexion devant ;
 - la découverte CalDAV (`/.well-known/caldav`), chaque fournisseur OpenID Connect (découverte, adresse de retour à déclarer), le SMTP (connexion, et e-mail de test sur demande) ;
+- le client [Google Drive](/fr/docs/host/services/#google-drive), si vous en avez défini un : Google accepte son identifiant et son secret ;
 - la base de données (version, taille), l’espace disque libre, le dossier des fichiers, la clé de chiffrement et la dernière version publiée (si `LOOTY_UPDATE_CHECK` est activée).
 
 Les mêmes contrôles, sans ceux qui demandent un navigateur, se lancent dans un terminal et sortent avec le code 1 si l’un est une erreur :

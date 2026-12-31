@@ -24,6 +24,8 @@ mod db;
 mod delivery;
 mod dependencies;
 mod extensions;
+mod external_storage;
+mod google_drive;
 mod diagram_styles;
 mod demo;
 mod demo_mode;
@@ -60,6 +62,7 @@ mod slides_api;
 mod webhooks;
 mod file_access;
 mod storage;
+mod task_links;
 mod text;
 mod theme;
 mod status;
@@ -245,12 +248,14 @@ fn app(state: state::AppState) -> Router {
         .nest("/user/releases", releases::user_routes())
         .nest("/user/github", github::user_routes().merge(github_sync::user_routes()))
         .nest("/admin/github", github::admin_routes())
+        .nest("/admin/google-drive", google_drive::admin_routes())
         .nest("/github", github::routes())
         .nest("/hooks", integrations::routes())
         .nest("/boards/{board_id}/github", github_sync::board_routes())
         .route("/workspaces/{workspace_id}/github-boards", axum::routing::post(github_sync::create_board))
         .nest("/releases", releases::routes())
         .nest("/user/caldav", caldav::routes())
+        .nest("/user/external-storage", external_storage::routes())
         .nest("/user/notifications", delivery::routes())
         .nest("/user/push", push::routes())
         .nest("/admin/share", share::admin_routes())
@@ -311,7 +316,7 @@ fn app(state: state::AppState) -> Router {
         .nest("/workspaces/{workspace_id}/admin", analytics::workspace_routes())
         .nest("/workspaces/{workspace_id}", graph::workspace_routes())
         .nest("/trash", trash::routes())
-        .nest("/boards", board::routes());
+        .nest("/boards", board::routes().merge(task_links::routes()));
 
     // Compression des seules reponses /api (JSON, texte) : ni /uploads, ni DAV. Exclus : flux SSE, images,
     // archives et binaires deja compresses, et tout ce qui n'est pas un 200 (upgrade WebSocket 101, 206...).
@@ -340,7 +345,7 @@ fn app(state: state::AppState) -> Router {
         .layer(axum::middleware::from_fn_with_state(state.clone(), token_guard::guard))
         .layer(axum::middleware::from_fn_with_state(state.clone(), demo_mode::guard))
         .with_state(state)
-        .layer(DefaultBodyLimit::max(50 * 1024 * 1024))
+        .layer(DefaultBodyLimit::max(upload::MAX_FILE))
         .layer(axum::middleware::from_fn_with_state(
             session_store::Slide { store: session_store::PgSessionStore::new(slide_pool), secure: slide_secure },
             session_store::slide,
