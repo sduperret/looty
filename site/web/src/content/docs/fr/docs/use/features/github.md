@@ -14,7 +14,7 @@ Les pull requests ne sont pas importées.
 
 ## Configurer l’instance (administrateur)
 
-*Administration > GitHub* indique ce qu’il reste à faire.
+*Administration > Services et stockage > GitHub* indique ce qu’il reste à faire.
 
 1. **Créer l’application.** Looty la prépare et vous confirmez sur GitHub, pour votre compte ou une organisation. Rien à recopier.
 2. **L’installer** sur les dépôts que Looty pourra suivre. Pour une organisation, un propriétaire doit parfois accepter.
@@ -23,9 +23,9 @@ Les pull requests ne sont pas importées.
 
 Looty ne demande accès qu’aux issues, jamais au code.
 
-GitHub annonce les changements à `https://votre-adresse/api/hooks/github` (`/api/github/webhook` pour une application créée avant la 0.123.0). Si un proxy filtre l’accès à Looty, [laissez passer cette adresse](/fr/docs/host/install/#adresses-appelées-par-dautres-services). Sans elle, Looty relève les changements toutes les cinq minutes. *Administration > Diagnostic* signale un problème avec l’application ou avec ces messages.
+GitHub annonce les changements à `https://votre-adresse/api/hooks/github` (`/api/github/webhook` pour une application créée avant la 0.123.0). Si un proxy filtre l’accès à Looty, [laissez passer cette adresse](/fr/docs/host/install/#adresses-appelées-par-dautres-services). Sans elle, Looty relève les changements toutes les cinq minutes. *Administration > Santé et statistiques > Diagnostic* signale un problème avec l’application ou avec ces messages.
 
-Pour une application créée avant que Looty ne ramène les personnes après l’installation, ajoutez `https://votre-adresse/api/github/installed` comme *Setup URL* dans les réglages de l’application sur GitHub, et cochez *Redirect on update*. Il peut aussi manquer des événements à une application créée par une version précédente, comme *Sub issues* ou *Issue comment* : *Administration > GitHub* indique lesquels cocher et mène à la page. Sans eux, ces changements arrivent avec le relevé suivant, toutes les heures.
+Pour une application créée avant que Looty ne ramène les personnes après l’installation, ajoutez `https://votre-adresse/api/github/installed` comme *Setup URL* dans les réglages de l’application sur GitHub, et cochez *Redirect on update*. Il peut aussi manquer des événements à une application créée par une version précédente, comme *Sub issues* ou *Issue comment* : *Administration > Services et stockage > GitHub* indique lesquels cocher et mène à la page. Sans eux, ces changements arrivent avec le relevé suivant, toutes les heures.
 
 ## Créer ou relier un tableau (administrateur de l’espace)
 
