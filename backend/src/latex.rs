@@ -37,10 +37,10 @@ const PASS_TIMEOUT: Duration = Duration::from_secs(60);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// Dossier jetable d'une compilation, supprimé à la fin (même si la requête est abandonnée).
-struct Job(PathBuf);
+pub(crate) struct Job(PathBuf);
 
 impl Job {
-    fn new() -> std::io::Result<Job> {
+    pub(crate) fn new() -> std::io::Result<Job> {
         let job = Job(std::env::temp_dir().join(format!("looty-tex-{}", Uuid::new_v4())));
         std::fs::create_dir_all(job.src())?;
         std::fs::create_dir_all(job.texmf_var())?;
@@ -48,7 +48,7 @@ impl Job {
     }
 
     /// Copie du projet.
-    fn src(&self) -> PathBuf {
+    pub(crate) fn src(&self) -> PathBuf {
         self.0.join("src")
     }
 
@@ -62,21 +62,32 @@ impl Job {
         self.home().join(".texmf-var")
     }
 
-    /// Commande d'un outil dans le dossier du projet, sans les secrets du serveur.
+    /// Fichier produit par la compilation, hors de la copie du projet.
+    pub(crate) fn output(&self) -> PathBuf {
+        self.0.join("output.pdf")
+    }
+
+    /// Commande d'un outil TeX dans le dossier du projet.
     fn command(&self, program: &FsPath) -> tokio::process::Command {
-        let mut cmd = tokio::process::Command::new(program);
-        cmd.current_dir(self.src())
-            .env_clear()
-            .envs(std::env::vars_os().filter(|(k, _)| k.to_str().is_some_and(keep_env)))
-            .env("openin_any", "p")
+        let mut cmd = self.isolated(program);
+        cmd.env("openin_any", "p")
             .env("openout_any", "p")
             .env("shell_escape", "f")
-            .env("HOME", self.home())
             // Paquets LaTeX de l'instance (latex_packages.rs) : lus en plus du TeX Live de l'image.
             .env("TEXMFHOME", crate::latex_packages::texmf_home())
             .env("TEXMFVAR", self.texmf_var())
             .env("TEXMFCONFIG", self.home().join(".texmf-config"))
-            .env("max_print_line", "1000")
+            .env("max_print_line", "1000");
+        cmd
+    }
+
+    /// Commande dans le dossier du projet, sans les secrets du serveur ni ses droits.
+    pub(crate) fn isolated(&self, program: &FsPath) -> tokio::process::Command {
+        let mut cmd = tokio::process::Command::new(program);
+        cmd.current_dir(self.src())
+            .env_clear()
+            .envs(std::env::vars_os().filter(|(k, _)| k.to_str().is_some_and(keep_env)))
+            .env("HOME", self.home())
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -90,7 +101,7 @@ impl Job {
 
     /// Fichiers prêts : cartes de polices de l'instance, puis dossier donné à l'utilisateur sans droits.
     #[cfg(unix)]
-    fn hand_over(&self) -> std::io::Result<()> {
+    pub(crate) fn hand_over(&self) -> std::io::Result<()> {
         use std::os::unix::fs::{lchown, symlink};
         let maps = crate::latex_packages::texmf_var().join("fonts").join("map");
         if maps.is_dir() {
@@ -112,7 +123,7 @@ impl Job {
     }
 
     #[cfg(not(unix))]
-    fn hand_over(&self) -> std::io::Result<()> {
+    pub(crate) fn hand_over(&self) -> std::io::Result<()> {
         Ok(())
     }
 }
@@ -125,7 +136,7 @@ impl Drop for Job {
 
 /// Un document LuaLaTeX peut lire tout ce que son utilisateur peut lire (`openin_any` ne vaut pas pour `io.open`) : les
 /// fichiers envoyés et les sauvegardes sont fermés aux autres utilisateurs. Le dossier des fichiers garde le droit de
-/// traverser, sans lister (noms aléatoires), car les paquets LaTeX de l'instance sont dedans.
+/// traverser, sans lister (noms aléatoires), car les paquets LaTeX et Typst de l'instance sont dedans.
 #[cfg(unix)]
 fn close_files() -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -137,7 +148,7 @@ fn close_files() -> std::io::Result<()> {
     let uploads = FsPath::new(crate::upload::UPLOAD_DIR);
     if let Ok(entries) = std::fs::read_dir(uploads) {
         for e in entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
-            others(&e.path(), if e.file_name() == "latex" { 0o005 } else { 0 })?;
+            others(&e.path(), if e.file_name() == "latex" || e.file_name() == "typst" { 0o005 } else { 0 })?;
         }
     }
     others(uploads, 0o001)?;
@@ -238,11 +249,14 @@ pub struct CompileReq {
 }
 
 pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>, body: Option<Json<CompileReq>>) -> ApiResult<Json<Value>> {
-    let (p, _) = project_for(&state, &user, id, Need::Read).await?;
-    if p.kind != "latex" {
-        return Err(ApiError::bad_request("invalid_value"));
+    let (p, perms) = project_for(&state, &user, id, Need::Read).await?;
+    // Le PDF produit est celui que tout le monde voit, lien public compris : une personne en lecture ne choisit pas son texte.
+    let overrides = body.map(|b| b.0.overrides).filter(|_| perms.docs >= crate::access::level::EDIT).unwrap_or_default();
+    match p.kind.as_str() {
+        "latex" => {}
+        "typst" => return Ok(Json(crate::typst::compile(&state, &user, &p, &overrides).await?)),
+        _ => return Err(ApiError::bad_request("invalid_value")),
     }
-    let overrides = body.map(|b| b.0.overrides).unwrap_or_default();
     let main = p.settings["main"].as_str().unwrap_or("main.tex").to_string();
     let engine = match p.settings["engine"].as_str() {
         Some(e @ ("xelatex" | "lualatex")) => e,
@@ -260,25 +274,7 @@ pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     let job = Job::new().map_err(|e| ApiError::Internal(e.to_string()))?;
     let dir = job.src();
     let result = async {
-        let files = all_files(&state, id).await?;
-        if !files.iter().any(|f| f.path == main && !f.is_dir) {
-            return Err(ApiError::bad_request("latex_no_main"));
-        }
-        for f in &files {
-            let target = dir.join(&f.path);
-            if f.is_dir {
-                tokio::fs::create_dir_all(&target).await.map_err(|e| ApiError::Internal(e.to_string()))?;
-                continue;
-            }
-            if let Some(parent) = target.parent() {
-                tokio::fs::create_dir_all(parent).await.map_err(|e| ApiError::Internal(e.to_string()))?;
-            }
-            let bytes = match overrides.get(&f.id) {
-                Some(text) if f.blob_path.is_none() => text.clone().into_bytes(),
-                _ => file_bytes(f).await.unwrap_or_default(),
-            };
-            tokio::fs::write(&target, bytes).await.map_err(|e| ApiError::Internal(e.to_string()))?;
-        }
+        let files = copy_project(&state, id, &main, &dir, &overrides).await?.ok_or_else(|| ApiError::bad_request("latex_no_main"))?;
         // Images EPS : pdfLaTeX les convertit par le shell escape, coupé ici. Looty les convertit avant (epstopdf, Ghostscript
         // en mode sûr) sous le nom que cherche le paquet epstopdf (`logo-eps-converted-to.pdf`), sauf si le projet l'a déjà.
         job.hand_over().map_err(|e| ApiError::Internal(format!("latex: {e}")))?;
@@ -307,11 +303,7 @@ pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Pa
         let issues = parse_log(&full_log);
         let ok = produced && !issues.iter().any(|i| i.level == "error");
         if let Some(pdf) = pdf {
-            let out = output_path(id);
-            if let Some(parent) = out.parent() {
-                tokio::fs::create_dir_all(parent).await.map_err(|e| ApiError::Internal(e.to_string()))?;
-            }
-            tokio::fs::write(&out, pdf).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+            save_output(id, pdf).await?;
         }
         Ok::<_, ApiError>((ok, produced, full_log, issues))
     }
@@ -342,6 +334,40 @@ pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Pa
         "can_install": can_install,
         "log": log,
     })))
+}
+
+/// Écrit les fichiers du projet dans `dir`, le texte des fichiers ouverts (`overrides`) remplaçant celui de la base.
+/// `None` : le projet n'a pas de fichier `main`.
+pub(crate) async fn copy_project(state: &AppState, id: Uuid, main: &str, dir: &FsPath, overrides: &HashMap<Uuid, String>) -> ApiResult<Option<Vec<crate::projects::FileRow>>> {
+    let files = all_files(state, id).await?;
+    if !files.iter().any(|f| f.path == main && !f.is_dir) {
+        return Ok(None);
+    }
+    for f in &files {
+        let target = dir.join(&f.path);
+        if f.is_dir {
+            tokio::fs::create_dir_all(&target).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+        }
+        let bytes = match overrides.get(&f.id) {
+            Some(text) if f.blob_path.is_none() => text.clone().into_bytes(),
+            _ => file_bytes(f).await.unwrap_or_default(),
+        };
+        tokio::fs::write(&target, bytes).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+    }
+    Ok(Some(files))
+}
+
+/// Dernier PDF du projet : celui de l'aperçu, du lien public et des portails.
+pub(crate) async fn save_output(id: Uuid, pdf: Vec<u8>) -> ApiResult<()> {
+    let out = output_path(id);
+    if let Some(parent) = out.parent() {
+        tokio::fs::create_dir_all(parent).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+    }
+    tokio::fs::write(&out, pdf).await.map_err(|e| ApiError::Internal(e.to_string()))
 }
 
 /// PDF des images `.eps` du projet (50 au plus, 30 s chacune), à côté de l'original.
