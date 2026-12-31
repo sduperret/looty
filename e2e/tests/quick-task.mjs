@@ -52,10 +52,16 @@ await row(other).locator('.stitle').click()
 await p.waitForURL(/\/board\//)
 ok('the rest of the row opens the task', at().includes(board.id))
 
-// Tableau en lecture : la case reste, l'échéance n'est qu'un texte.
+// Tableau en lecture : les deux gestes restent ; verrouillé : la case seule.
 await api(`/api/workspaces/${WS}/prefs`, 'PATCH', { modes: { boards: 'read' } })
 await p.goto(`${B}/w/${WS}`, { waitUntil: 'networkidle' }); await row(other).waitFor()
-ok('reading mode keeps the tick only', await row(other).locator('button.qc').count() === 1 && await row(other).locator('.qd-btn').count() === 0)
+await row(other).locator('.qd-btn').click()
+await p.locator('.dp-q').nth(1).click()
+ok('postponing works while reading', await until(async () => +new Date((await task(t2)).due_date) > Date.now()))
+await api(`/api/boards/tasks/${t2}`, 'PUT', { due_date: before })
+await api(`/api/workspaces/${WS}/prefs`, 'PATCH', { modes: { boards: 'restricted' } })
+await p.goto(`${B}/w/${WS}`, { waitUntil: 'networkidle' }); await row(other).waitFor()
+ok('locked boards keep the tick only', await row(other).locator('button.qc').count() === 1 && await row(other).locator('.qd-btn').count() === 0)
 await api(`/api/workspaces/${WS}/prefs`, 'PATCH', { modes: { boards: 'write' } })
 
 // Ouvrir à côté.

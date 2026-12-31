@@ -32,8 +32,7 @@ ok('the card follows what exists', /done/.test(await step(p, 'board').getAttribu
 ok('the creator is not stopped by a question', !(await p.locator('.wo').count()))
 await step(p, 'doc').click()
 await p.waitForURL(/\/doc\//)
-await p.waitForTimeout(500)
-ok('the creator writes at once', await p.locator('.ProseMirror[contenteditable=true]').count() > 0)
+ok('the creator writes at once', await p.locator('.ProseMirror[contenteditable=true]').first().waitFor({ timeout: 10000 }).then(() => true, () => false))
 
 // Premier espace d'une nouvelle personne : les usages d'abord.
 await p.goto(`${B}/w/${second}/start?first`, { waitUntil: 'networkidle' })
@@ -54,8 +53,7 @@ const other = await browser.newContext({ viewport: { width: 1300, height: 900 } 
 const n = await other.newPage()
 n.on('pageerror', (e) => errors.push(e.message))
 await login(n, `new${stamp}@x.io`)
-// Compte créé le jour d'une version : ses notes s'afficheraient par-dessus.
-await api(n, '/api/user/releases/seen', 'PUT', { version: (await api(n, '/api/releases')).server_version })
+ok('a new account has no release notes to read', (await api(n, '/api/releases')).show_whats_new === false)
 await n.goto(`${B}/invite/${token}`, { waitUntil: 'networkidle' })
 await n.locator('.btn-primary').click()
 await n.waitForURL((u) => u.pathname === `/w/${second}`)

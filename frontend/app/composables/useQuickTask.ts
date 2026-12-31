@@ -1,4 +1,4 @@
-import { reactive, type Ref } from 'vue'
+import { computed, reactive, type Ref } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import type { MyTask, Task } from '~/types'
 import { useAccess } from './useAccess'
@@ -18,7 +18,7 @@ const SETTLE = 450
 /** Cocher ou reporter une de mes tâches depuis une liste, sans l'ouvrir. */
 export function useQuickTask(wsId: Ref<string>) {
   const qc = useQueryClient()
-  const { can } = useAccess(wsId)
+  const { can, allows, mode, editing } = useAccess(wsId)
   const { formatDate } = useI18n()
 
   const refresh = (ws: string) => Promise.all([
@@ -28,6 +28,8 @@ export function useQuickTask(wsId: Ref<string>) {
 
   /** Tâche individuelle d'un autre : je ne peux pas valider à sa place. */
   const canCheck = (tk: MyTask) => can.value.validate && (tk.assigned_to_me || !tk.is_per_person)
+  /** Un geste annulable, comme cocher : permis en lecture, pas quand la personne a verrouillé les tableaux. */
+  const canPostpone = computed(() => allows('boards', 'edit') && (editing('boards') || mode('boards') !== 'restricted'))
   const isDone = (tk: MyTask) => wanted.get(tk.id) ?? tk.done_by_me
 
   async function toggle(id: string, done: boolean, ws: string) {
@@ -73,5 +75,5 @@ export function useQuickTask(wsId: Ref<string>) {
       toast.success(due ? t('quickTask.moved', { date: formatDate(due) }) : t('quickTask.cleared'), { action: { label: t('trash.undo'), run: () => { void setDue(tk.id, before, ws) } } })
     }
   }
-  return { can, canCheck, isDone, check, postpone }
+  return { canPostpone, canCheck, isDone, check, postpone }
 }

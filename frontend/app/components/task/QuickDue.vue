@@ -6,10 +6,10 @@ import { useWorkspace } from '~/composables/useWorkspace'
 import { useBreakpoint } from '~/composables/useBreakpoint'
 import { useI18n } from '~/composables/useI18n'
 
-/** Échéance d'une ligne « ma tâche » : un bouton pour la reporter, un simple texte sans droit d'édition. */
+/** Échéance d'une ligne « ma tâche » : un bouton pour la reporter, un simple texte sans ce droit. */
 const props = defineProps<{ task: MyTask; late?: boolean }>()
 const { t, formatDate } = useI18n()
-const { can, postpone } = useQuickTask(useWorkspace().wsId)
+const { canPostpone, postpone } = useQuickTask(useWorkspace().wsId)
 const { isMobile } = useBreakpoint()
 const open = ref(false)
 const due = computed({ get: () => props.task.due_date, set: (d) => { void postpone(props.task, d ?? null) } })
@@ -20,7 +20,7 @@ const text = computed(() => {
 </script>
 
 <template>
-  <span v-if="can.editTasks" class="qd" @click.prevent.stop>
+  <span v-if="canPostpone" class="qd" @click.prevent.stop>
     <TaskDatePicker v-model="due" v-model:open="open">
       <button type="button" class="qd-btn" :class="{ on: open }" :title="t('quickTask.postpone')" :aria-label="`${t('quickTask.postpone')} : ${task.title}${text ? ` (${text})` : ''}`">
         <CalendarDays :size="13" /><UiFlap v-if="text" :text="text" />
