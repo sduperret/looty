@@ -358,7 +358,7 @@ async fn restore_task(State(state): State<AppState>, user: AuthUser, Path(id): P
     let e = trashed_task(&state, id, user.id).await?;
     crate::access::require_perm(&state.pool, &user, e.workspace_id, |p| p.boards >= crate::access::level::EDIT).await?;
     let ids: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE tasks_all SET deleted_at = NULL, deleted_by = NULL, trash_batch = NULL
+        "UPDATE tasks_all SET deleted_at = NULL, deleted_by = NULL, trash_batch = NULL, entered_column_at = NOW()
          WHERE trash_batch = $1 OR id = $2 RETURNING id",
     )
     .bind(e.trash_batch)

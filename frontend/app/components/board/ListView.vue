@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, CircleDot, Hourglass, Plus, ListTree, Repeat, Mail, Webhook } from 'lucide-vue-next'
+import { ChevronRight, CircleDot, Clock, Hourglass, Plus, ListTree, Repeat, Mail, Webhook } from 'lucide-vue-next'
 import type { Board, Task } from '~/types'
 import { columnProgress, allTasks } from '~/composables/useBoard'
 import { useWorkspace } from '~/composables/useWorkspace'
@@ -8,6 +8,7 @@ import { useAuth } from '~/composables/useAuth'
 import { doneFor } from '~/utils/taskState'
 import { childrenOf } from '~/utils/taskTree'
 import { indexTasks, openBlockers } from '~/utils/taskLinks'
+import { columnLimitInfo, taskStaleDays } from '~/utils/workflow'
 
 const props = defineProps<{ board: Board; fullBoard: Board; canWrite: boolean; canValidate?: boolean; focusedId?: string | null; selectedIds?: Set<string> }>()
 const emit = defineEmits<{
@@ -19,10 +20,12 @@ const emit = defineEmits<{
   (e: 'expand', columnId: string, title: string, atTop: boolean, issue: number | null): void
 }>()
 const { member } = useWorkspace()
-const { formatDate } = useI18n()
+const { t, formatDate } = useI18n()
 const { user } = useAuth()
 const collapsed = ref<Record<string, boolean>>({})
 const adding = ref<string | null>(null)
+const limitInfo = (col: Board['columns'][number]) => columnLimitInfo(props.fullBoard, col)
+const staleDays = (tk: Task) => taskStaleDays(tk, props.fullBoard)
 
 const children = computed(() => childrenOf(allTasks(props.fullBoard)))
 const parents = computed(() => new Map(allTasks(props.fullBoard).map((x) => [x.id, x.title])))
@@ -51,7 +54,14 @@ function dueTone(tk: Task) {
         <TaskStatusIcon v-bind="columnProgress(fullBoard, col.id)" :size="14" />
         <span class="lv-name">{{ col.name }}</span>
         <!-- La clé rejoue l'animation du compteur de certains thèmes quand il change. -->
-          <span :key="col.tasks.length" class="lv-count tabular">{{ col.tasks.length }}</span>
+        <span
+          v-if="limitInfo(col)"
+          :key="`wip-${limitInfo(col)!.count}-${limitInfo(col)!.limit}`"
+          class="lv-count lv-wip tabular"
+          :class="{ exceeded: limitInfo(col)!.exceeded }"
+          :title="limitInfo(col)!.exceeded ? t('workflow.limitExceeded', { count: limitInfo(col)!.count, limit: limitInfo(col)!.limit }) : t('workflow.limitOk', { count: limitInfo(col)!.count, limit: limitInfo(col)!.limit })"
+        >{{ limitInfo(col)!.count }} / {{ limitInfo(col)!.limit }}</span>
+        <span v-else :key="col.tasks.length" class="lv-count tabular">{{ col.tasks.length }}</span>
         <span class="spacer" />
         <button v-if="canWrite" class="lv-add" @click.stop="adding = col.id; collapsed[col.id] = false"><Plus :size="14" /></button>
       </header>
@@ -77,6 +87,7 @@ function dueTone(tk: Task) {
           <span v-if="tk.webhook && !tk.github" class="lv-origin" data-origin="webhook" :title="$t('boardHooks.from', { name: tk.webhook })"><Webhook :size="12" aria-hidden="true" /><span class="truncate">{{ tk.webhook }}</span></span>
           <span v-if="tk.from_mail && !tk.github && !tk.webhook" class="lv-origin" data-origin="mail" :title="$t('filters.originValues.mail')"><Mail :size="12" aria-hidden="true" /><span class="truncate">{{ $t('filters.originValues.mail') }}</span></span>
           <span v-if="waits(tk)" class="lv-blocked" :title="$t('taskLinks.waitsFor', { titles: waits(tk) })"><Hourglass :size="12" aria-hidden="true" />{{ $t('taskLinks.blocked') }}</span>
+          <span v-if="staleDays(tk)" class="lv-stale" :title="t('workflow.staleTooltip', { days: staleDays(tk)! })"><Clock :size="12" aria-hidden="true" />{{ t('workflow.staleChip', { days: staleDays(tk)! }) }}</span>
           <span class="lv-labels">
             <span v-for="l in tk.labels.slice(0, 3)" :key="l.id" class="lv-label" :style="{ '--label': l.color }"><span class="dot" :style="{ background: l.color }" />{{ l.name }}</span>
           </span>
@@ -96,6 +107,7 @@ function dueTone(tk: Task) {
 
 <style scoped>
 .lv-blocked { display: inline-flex; align-items: center; gap: 4px; flex: none; color: color-mix(in srgb, var(--orange) 60%, var(--text)); font-size: var(--fs-sm); }
+.lv-stale { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 1px 6px; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--orange) 35%, var(--border)); background: color-mix(in srgb, var(--orange) 8%, transparent); color: var(--text-2); font-size: 11.5px; font-weight: 500; }
 .list-view { flex: 1; overflow-y: auto; padding: 4px 20px 48px; }
 .lv-group + .lv-group { margin-top: 2px; }
 .lv-head {
@@ -115,6 +127,13 @@ function dueTone(tk: Task) {
 .lv-chev.open { transform: rotate(90deg); }
 .lv-name { font-family: var(--font-display); font-size: 14px; font-weight: 600; }
 .lv-count { color: var(--text-3); font-size: 12px; }
+.lv-wip.exceeded {
+  color: color-mix(in srgb, var(--orange) 55%, var(--text));
+  background: color-mix(in srgb, var(--orange) 16%, transparent);
+  padding: 1px 6px;
+  border-radius: var(--r-full);
+  font-weight: 600;
+}
 .lv-add { width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--text-3); }
 .lv-add:hover { background: var(--bg-active); color: var(--text); }
 .lv-quick { padding: 6px 12px; }

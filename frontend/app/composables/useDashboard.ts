@@ -1,5 +1,6 @@
 import { computed, type Ref } from 'vue'
 import { useMemberPrefs } from './usePrefs'
+import { parseInsightWidget, type InsightWidgetId } from '~/utils/boardInsights'
 import { bottomOf, GRID_COLS, type GridBox, type GridLimits } from './usePanelGrid'
 
 /**
@@ -7,7 +8,8 @@ import { bottomOf, GRID_COLS, type GridBox, type GridLimits } from './usePanelGr
  * grille de 12 colonnes que le tableau de bord Moodle (`AppPanelGrid`). Chaque changement est
  * enregistré tout de suite ; tant que rien n'est enregistré, la disposition par défaut s'affiche.
  */
-export type WidgetId =
+export type WidgetId = BuiltInWidgetId | InsightWidgetId
+export type BuiltInWidgetId =
   | 'greeting' | 'stats' | 'agenda' | 'myTasks' | 'docs' | 'boards' | 'activity'
   | 'overdue' | 'toApprove' | 'favorites' | 'inbox' | 'notepad' | 'online' | 'month' | 'mail' | 'myEvents' | 'classes' | 'announcements'
 /** Un widget : `i` est son identifiant (un seul exemplaire de chaque). */
@@ -20,7 +22,7 @@ interface LegacyWidget { id: WidgetId; size: 'half' | 'full' }
  * Taille d'un widget ajouté (colonnes × lignes), et ses limites quand son contenu a une hauteur fixe :
  * la salutation et la ligne de chiffres ne grandissent pas (la grille ne propose que des tailles qui marchent).
  */
-export const WIDGETS: ({ id: WidgetId; w: number; h: number } & GridLimits)[] = [
+export const WIDGETS: ({ id: BuiltInWidgetId; w: number; h: number } & GridLimits)[] = [
   { id: 'greeting', w: 12, h: 3, minW: 4, minH: 2, maxH: 3, fit: true },
   { id: 'stats', w: 12, h: 2, minW: 6, minH: 2, maxH: 2, fit: true },
   // Les cours du moment : hauteur à la mesure du contenu (réduite quand il n'y a rien), largeur au choix.
@@ -41,7 +43,11 @@ export const WIDGETS: ({ id: WidgetId; w: number; h: number } & GridLimits)[] = 
   { id: 'boards', w: 12, h: 9 },
   { id: 'activity', w: 12, h: 10 },
 ]
-const sizeOf = (id: WidgetId) => WIDGETS.find((w) => w.id === id)!
+const PINNED = { figures: { w: 12, h: 5, minW: 4 }, chart: { w: 6, h: 8, minW: 3 } }
+const sizeOf = (id: WidgetId): { w: number; h: number } & GridLimits => {
+  const pinned = parseInsightWidget(id)
+  return pinned ? PINNED[pinned.kind === 'figures' ? 'figures' : 'chart'] : WIDGETS.find((w) => w.id === id)!
+}
 
 /** Place des widgets les uns après les autres, de gauche à droite, une ligne à la fois. */
 function flow(list: { id: WidgetId; w?: number }[]): WidgetConf[] {
@@ -80,7 +86,7 @@ export function useDashboard(wsId: Ref<string>) {
   function rawLayout(): WidgetConf[] {
     const d = prefs.value?.dashboard
     if (!d?.widgets?.length) return DEFAULT_LAYOUT
-    const known = (id: string) => WIDGETS.some((x) => x.id === id)
+    const known = (id: string) => WIDGETS.some((x) => x.id === id) || !!parseInsightWidget(id)
     if (d.grid) return (d.widgets as WidgetConf[]).filter((x) => known(x.i))
     // Ancienne liste (ordre + demi/pleine largeur) : convertie en grille, dans le même ordre.
     const list = (d.widgets as LegacyWidget[]).filter((x) => known(x.id))

@@ -411,6 +411,7 @@
   font-weight: 600;
 }
 :root[data-look='surligneur'] .card .chip.label .dot { display: none; }
+:root[data-look='surligneur'] .card .chip.stale,
 :root[data-look='surligneur'] .card .chip.soon,
 :root[data-look='surligneur'] .card .chip.overdue { padding: 0 0.3em; }
 :root[data-look='surligneur'] .card-check.on { background: none; border-color: var(--text-3); color: var(--text); }

@@ -35,6 +35,9 @@ pub struct Board {
     /// Modules actifs (GLOSSARY : extension).
     #[serde(default)]
     pub extensions: Vec<String>,
+    /// Seuil en jours avant qu'une tâche soit signalée comme dormante (null : désactivé).
+    #[sqlx(default)]
+    pub stale_days: Option<i32>,
 }
 
 #[derive(Serialize, Deserialize, sqlx::FromRow, Clone)]
@@ -45,10 +48,13 @@ pub struct BoardColumn {
     pub position: f64,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Limite indicative de tâches dans la colonne (hors sous-tâches et colonne « Terminé »).
+    #[sqlx(default)]
+    pub wip_limit: Option<i32>,
 }
 
 pub const TASK_COLUMNS: &str = "id, column_id, parent_id, title, description, position, previous_column_id, \
-    is_per_person, is_completed, require_all_validations, start_date, due_date, priority, created_at, updated_at, event_id, event_start, repeat, private_to, reminders";
+    is_per_person, is_completed, require_all_validations, start_date, due_date, priority, created_at, updated_at, event_id, event_start, repeat, private_to, reminders, entered_column_at, completed_at";
 
 #[derive(Serialize, Deserialize, sqlx::FromRow, Clone)]
 pub struct Task {
@@ -83,6 +89,11 @@ pub struct Task {
     /// `[]` = aucun, sinon `{"before": minutes}` ou `{"at": date}` (voir reminders.rs).
     #[sqlx(default)]
     pub reminders: Option<serde_json::Value>,
+    /// Dernière entrée dans la colonne actuelle (extension « Flux de travail »).
+    pub entered_column_at: DateTime<Utc>,
+    /// Fin de la tâche, tenue par un déclencheur ; absente aussi quand elle est antérieure à l'historique connu.
+    #[sqlx(default)]
+    pub completed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Serialize, Deserialize, sqlx::FromRow, Clone)]
@@ -158,6 +169,7 @@ pub struct BoardFull {
     pub name: String,
     pub automations: serde_json::Value,
     pub extensions: Vec<String>,
+    pub stale_days: Option<i32>,
     pub columns: Vec<ColumnWithTasks>,
     pub labels: Vec<Label>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -201,6 +213,7 @@ pub fn workspace_routes() -> Router<AppState> {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/{board_id}", get(get_board).put(update_board).delete(delete_board))
+        .route("/{board_id}/workflow", put(crate::extensions::set_workflow))
         .route("/{board_id}/export.csv", get(crate::board_export::export_csv))
         .route("/{board_id}/columns", post(create_column))
         .route("/{board_id}/labels", post(create_label))
@@ -670,7 +683,7 @@ async fn list_boards(
     }
     Ok(Json(
         sqlx::query_as(
-            "SELECT id, workspace_id, name, automations, created_at, updated_at, private_to, extensions FROM boards
+            "SELECT id, workspace_id, name, automations, created_at, updated_at, private_to, extensions, stale_days FROM boards
              WHERE workspace_id = $1 AND (private_to IS NULL OR private_to = $2) ORDER BY created_at ASC",
         )
         .bind(workspace_id)
@@ -703,7 +716,7 @@ pub(crate) async fn create_board(
     let mut tx = state.pool.begin().await?;
     let mut board: Board = sqlx::query_as(
         "INSERT INTO boards (workspace_id, name, created_by, private_to) VALUES ($1, $2, $3, $4)
-         RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to, extensions",
+         RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to, extensions, stale_days",
     )
     .bind(workspace_id)
     .bind(name)
@@ -725,6 +738,10 @@ pub(crate) async fn create_board(
         }
         board.extensions = crate::extensions::for_template(&tpl.extensions);
         sqlx::query("UPDATE boards SET extensions = $1 WHERE id = $2").bind(&board.extensions).bind(board.id).execute(&mut *tx).await?;
+        if board.extensions.iter().any(|k| k == crate::extensions::WORKFLOW) {
+            board.stale_days = tpl.stale_days.filter(|&n| (1..=365).contains(&n));
+            sqlx::query("UPDATE boards SET stale_days = $1 WHERE id = $2").bind(board.stale_days).bind(board.id).execute(&mut *tx).await?;
+        }
     } else if req.with_default_columns.unwrap_or(true) {
         let mut done_id = None;
         for (i, col) in ["Backlog", "À faire", "En cours", "Terminé"].iter().enumerate() {
@@ -764,7 +781,7 @@ pub(crate) async fn get_board(
     Path(board_id): Path<Uuid>,
 ) -> ApiResult<Json<BoardFull>> {
     let board: Board = sqlx::query_as(
-        "SELECT id, workspace_id, name, automations, created_at, updated_at, private_to, extensions FROM boards WHERE id = $1",
+        "SELECT id, workspace_id, name, automations, created_at, updated_at, private_to, extensions, stale_days FROM boards WHERE id = $1",
     )
     .bind(board_id)
     .fetch_optional(&pool)
@@ -785,7 +802,7 @@ pub(crate) async fn get_board(
     let (columns, labels, tasks, github) = tokio::try_join!(
         async {
             let rows: Vec<BoardColumn> = sqlx::query_as(
-                "SELECT id, board_id, name, position, created_at, updated_at FROM board_columns
+                "SELECT id, board_id, name, position, created_at, updated_at, wip_limit FROM board_columns
                  WHERE board_id = $1 ORDER BY position ASC",
             )
             .bind(board_id)
@@ -815,6 +832,7 @@ pub(crate) async fn get_board(
             name: board.name,
             automations: board.automations,
             extensions: board.extensions,
+            stale_days: board.stale_days,
             columns,
             labels,
             github,
@@ -935,6 +953,7 @@ pub(crate) async fn get_board(
         name: board.name,
         automations: board.automations,
         extensions: board.extensions,
+        stale_days: board.stale_days,
         columns,
         labels,
         github,
@@ -961,16 +980,35 @@ async fn update_board(
             return Err(ApiError::bad_request("invalid_automations"));
         }
     }
+    let new_done = req.automations.as_ref().and_then(|a| a["on_complete_move_to"].as_str()).and_then(|s| Uuid::parse_str(s).ok());
+    let mut tx = state.pool.begin().await?;
     let board: Board = sqlx::query_as(
         "UPDATE boards SET name = COALESCE($1, name), automations = COALESCE($2, automations), updated_at = NOW()
-         WHERE id = $3 RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to, extensions",
+         WHERE id = $3 RETURNING id, workspace_id, name, automations, created_at, updated_at, private_to, extensions, stale_days",
     )
     .bind(name)
     .bind(req.automations)
     .bind(board_id)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+    let cleared_col: Option<BoardColumn> = if let Some(done_id) = new_done {
+        sqlx::query_as(
+            "UPDATE board_columns SET wip_limit = NULL, updated_at = NOW()
+             WHERE id = $1 AND board_id = $2 AND wip_limit IS NOT NULL
+             RETURNING id, board_id, name, position, created_at, updated_at, wip_limit",
+        )
+        .bind(done_id)
+        .bind(board_id)
+        .fetch_optional(&mut *tx)
+        .await?
+    } else {
+        None
+    };
+    tx.commit().await?;
     state.emit(ws, serde_json::json!({ "type": "BOARD_UPDATED", "board": &board })).await;
+    if let Some(col) = &cleared_col {
+        state.emit(ws, serde_json::json!({ "type": "COLUMN_UPDATED", "column": col })).await;
+    }
     Ok(Json(board))
 }
 
@@ -1008,7 +1046,7 @@ async fn create_column(
     let col: BoardColumn = sqlx::query_as(
         "INSERT INTO board_columns (board_id, name, position)
          VALUES ($1, $2, (SELECT COALESCE(MAX(position), 0) + 65536 FROM board_columns WHERE board_id = $1))
-         RETURNING id, board_id, name, position, created_at, updated_at",
+         RETURNING id, board_id, name, position, created_at, updated_at, wip_limit",
     )
     .bind(board_id)
     .bind(name)
@@ -1029,7 +1067,7 @@ async fn update_column(
     let name = check_name(&req.name, 80)?;
     let col: BoardColumn = sqlx::query_as(
         "UPDATE board_columns SET name = $1, updated_at = NOW() WHERE id = $2
-         RETURNING id, board_id, name, position, created_at, updated_at",
+         RETURNING id, board_id, name, position, created_at, updated_at, wip_limit",
     )
     .bind(name)
     .bind(column_id)
@@ -1074,7 +1112,7 @@ async fn move_column(
     }
     let col: BoardColumn = sqlx::query_as(
         "UPDATE board_columns SET position = $1, updated_at = NOW() WHERE id = $2
-         RETURNING id, board_id, name, position, created_at, updated_at",
+         RETURNING id, board_id, name, position, created_at, updated_at, wip_limit",
     )
     .bind(req.position)
     .bind(column_id)
