@@ -3,6 +3,35 @@
   "site": "https://looty.untypequicode.fr",
   "releases": [
     {
+      "platform": "web",
+      "version": "0.132.0",
+      "date": "2026-12-31",
+      "title": {
+        "en": "Files from your own storage, column limits and board insights",
+        "fr": "Vos fichiers externes, limites de colonnes et synthèse des tableaux"
+      },
+      "notes": {
+        "en": [
+          "**Attach files from Nextcloud, OpenCloud, ownCloud, Seafile or another WebDAV server** to a page or a task, as a link or as a copy (up to 50 MB). Your account is yours alone: nobody else can browse it, administrators included. Nothing is synchronised.",
+          "**Google Drive too**, once an administrator has set it up: Google opens its own picker, and Looty only reaches the files you choose.",
+          "**Workflow extension for boards**: an optional limit per column, and a mark on tasks that have not moved for 14 days (adjustable). It informs and never blocks a move.",
+          "**Insights, a new view of every board** (key `5`): progress, overdue and blocked tasks, charts by column, person and due date, and the last 8 weeks. Pin its blocks to your home page.",
+          "“Completed this week” on the home page now uses the completion date, instead of counting every completed task edited during the week.",
+          "**Administrators**: to use Google Drive or a storage on your local network, add the new lines to your `docker-compose.yml` as well as `.env`. The hosting guide lists them."
+        ],
+        "fr": [
+          "**Joignez des fichiers de Nextcloud, OpenCloud, ownCloud, Seafile ou d’un autre serveur WebDAV** à une page ou à une tâche, en lien ou en copie (50 Mo au plus). Votre compte n’est qu’à vous : personne d’autre ne peut le parcourir, administrateurs compris. Rien n’est synchronisé.",
+          "**Google Drive aussi**, une fois réglé par un administrateur : Google ouvre son propre sélecteur, et Looty n’accède qu’aux fichiers choisis.",
+          "**Extension Flux de travail pour les tableaux** : une limite facultative par colonne, et un repère sur les tâches qui n’ont pas bougé depuis 14 jours (réglable). Elle informe sans jamais bloquer un déplacement.",
+          "**Synthèse, une nouvelle vue de chaque tableau** (touche `5`) : avancement, tâches en retard et bloquées, graphiques par colonne, par personne et par échéance, et les 8 dernières semaines. Épinglez ses blocs à votre page d’accueil.",
+          "« Terminées cette semaine », sur l’accueil, se base maintenant sur la date de fin, au lieu de compter toute tâche terminée modifiée dans la semaine.",
+          "**Administrateurs** : pour utiliser Google Drive ou un stockage de votre réseau local, ajoutez les nouvelles lignes à votre `docker-compose.yml` en plus du `.env`. Le guide d’hébergement les donne."
+        ]
+      },
+      "contributors": [{ "login": "sduperret", "prs": [661, 662, 663] }],
+      "thanks": [{ "login": "sduperret", "issues": [595, 641, 642] }]
+    },
+    {
       "platform": "desktop",
       "version": "0.10.2",
       "date": "2026-12-31",
