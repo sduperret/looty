@@ -41,22 +41,6 @@ const RECOVERY_CODES: usize = 10;
 /// Compte technique des auteurs supprimés (ADR 0013) : jamais un « vrai » compte.
 const DELETED_USER: Uuid = Uuid::nil();
 
-pub fn env_enabled() -> bool {
-    !crate::demo_mode::enabled() && std::env::var("LOOTY_LOCAL_ACCOUNTS").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
-}
-
-pub fn env_signup_open() -> bool {
-    std::env::var("LOOTY_LOCAL_SIGNUP").is_ok_and(|v| v.trim().eq_ignore_ascii_case("open"))
-}
-
-/// Code à saisir pour créer le premier compte : aléatoire à chaque démarrage, lisible dans les journaux du serveur.
-pub fn new_setup_code() -> String {
-    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let raw: [u8; 8] = rand::random();
-    let c: String = raw.iter().map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char).collect();
-    format!("{}-{}", &c[..4], &c[4..])
-}
-
 /// Aucun vrai compte sur l'instance (les personnages de la démo et le compte technique ne comptent pas).
 pub async fn no_real_users(pool: &PgPool) -> ApiResult<bool> {
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE email NOT LIKE $1 AND id <> $2")

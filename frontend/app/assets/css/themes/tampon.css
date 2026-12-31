@@ -208,6 +208,7 @@
 :root[data-look='tampon'] .card .chip.due { display: none; }
 :root[data-look='tampon'] .card .card-meta:not(:has(.chip:not(.label):not(.due))) { display: none; }
 :root[data-look='tampon'] .card .chip { border: 0; padding: 0; height: auto; }
+:root[data-look='tampon'] .card .chip.stale { padding: 1px 6px; }
 :root[data-look='tampon'] .card .chip.visa { text-transform: uppercase; }
 :root[data-look='tampon'] .card .card-tag {
   display: block;

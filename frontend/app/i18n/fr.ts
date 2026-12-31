@@ -15,6 +15,7 @@ export default {
     generic: 'Une erreur est survenue', forbidden: 'Vous n’avez pas les droits pour cette action', not_found: 'Introuvable',
     unauthorized: 'Session expirée', invalid_name: 'Nom invalide', last_owner: 'Impossible : c’est le dernier propriétaire',
     invalid_blocker: 'Ces deux tâches ne peuvent pas être liées', personal_blocker: 'Une tâche partagée ne peut pas attendre une tâche personnelle', blocker_family: 'Une tâche ne peut pas être liée à sa tâche parente ou à sa sous-tâche', blocker_loop: 'Ces tâches se bloqueraient l’une l’autre', too_many_blockers: 'Cette tâche en attend déjà 50 autres', extension_unavailable: 'Cette extension n’est pas configurée sur cette instance', extension_off: 'Cette extension n’est pas active sur ce tableau',
+    invalid_stale_days: 'Le seuil des tâches dormantes doit être compris entre 1 et 365 jours', invalid_wip_limit: 'Chaque limite de colonne doit être comprise entre 1 et 999', done_column_no_limit: 'La colonne « Terminé » ne peut pas avoir de limite',
     open_subtasks: 'Terminez d’abord vos sous-tâches', update_check_locked: 'Réglage fixé par le serveur (LOOTY_UPDATE_CHECK)', use_toggle_validation: 'Utilisez la validation par personne',
     label_not_in_board: 'Cette étiquette n’appartient pas à ce tableau', not_a_member: 'Cette personne n’est pas membre',
     invalid_role: 'Rôle invalide', invalid_parent: 'Déplacement impossible à cet endroit', title_too_long: 'Titre trop long',
@@ -123,6 +124,7 @@ export default {
     placeholder: 'Rechercher, #mot-clé ou commande…', darkTheme: 'Passer au thème sombre', lightTheme: 'Passer au thème clair',
     groups: { navigation: 'Navigation', actions: 'Actions', preferences: 'Préférences', board: 'Ce tableau', tasks: 'Tâches', content: 'Contenu des documents', events: 'Événements', files: 'Fichiers du Drive', boards: 'Tableaux', projects: 'Projets' },
     boardFilterOrigin: 'Filtrer par origine : {origin}',
+    boardFilterStale: 'Afficher ou masquer les tâches dormantes',
   },
   shortcuts: {
     general: 'Général', navigation: 'Navigation', board: 'Tableau', editor: 'Éditeur', commandPalette: 'Palette de commandes',

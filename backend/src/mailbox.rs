@@ -67,7 +67,7 @@ pub(crate) async fn connect(host: &str, port: u16, security: &str, user: &str, p
     if addrs.is_empty() {
         return Err(ApiError::bad_request("mail_unreachable"));
     }
-    if !crate::caldav::allow_private() && addrs.iter().any(|a| crate::caldav::is_private(a.ip())) {
+    if !crate::caldav::allow_private() && addrs.iter().any(|a| crate::net_guard::is_private(a.ip())) {
         return Err(ApiError::bad_request("mail_private_address"));
     }
     let work = async {

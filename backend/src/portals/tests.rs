@@ -24,7 +24,7 @@ pub(super) struct Res {
 
 pub(super) struct World {
     app: axum::Router,
-    hub: std::sync::Arc<crate::ws::Hub>,
+    hub: std::sync::Arc<crate::hub::Hub>,
     store: crate::session_store::PgSessionStore,
     pub pool: PgPool,
     pub ws: Uuid,
@@ -1708,10 +1708,10 @@ async fn a_document_moved_to_a_third_space_must_be_linked_again(pool: PgPool) {
 #[sqlx::test]
 async fn realtime_events_say_nothing_of_the_document_nor_of_the_portal(pool: PgPool) {
     let l = Lab::new(pool).await;
-    let (mut lab, mut promo) = (l.w.hub.listen(l.lab).await, l.w.hub.listen(l.w.ws).await);
+    let (mut lab, mut promo) = (l.w.hub.room(l.lab).await.subscribe(), l.w.hub.room(l.w.ws).await.subscribe());
     let doc = l.online().await;
     l.withdraw(l.lea, l.lab, "page", doc).await;
-    let seen = |rx: &mut tokio::sync::broadcast::Receiver<crate::ws::Envelope>| std::iter::from_fn(|| rx.try_recv().ok()).map(|e| e.payload.to_string()).filter(|e| e.contains("PORTAL_")).collect::<Vec<_>>();
+    let seen = |rx: &mut tokio::sync::broadcast::Receiver<crate::hub::Envelope>| std::iter::from_fn(|| rx.try_recv().ok()).map(|e| e.payload.to_string()).filter(|e| e.contains("PORTAL_")).collect::<Vec<_>>();
     let (lab, promo) = (seen(&mut lab), seen(&mut promo));
     assert!(lab.len() >= 2 && lab.iter().all(|e| serde_json::from_str::<Value>(e).unwrap() == json!({ "type": "PORTAL_SHOWING_UPDATED" })), "{lab:?}");
     assert!(!promo.is_empty() && promo.iter().all(|e| serde_json::from_str::<Value>(e).unwrap() == json!({ "type": "PORTAL_UPDATED", "page_id": l.w.portal })), "{promo:?}");

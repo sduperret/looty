@@ -1,8 +1,6 @@
-mod access;
 mod ai;
 mod ai_files;
 mod ai_moodle;
-mod ai_pages;
 mod ai_provider;
 mod ai_tools;
 mod admin;
@@ -18,7 +16,6 @@ mod board_hooks;
 mod caldav;
 mod calendar;
 mod classes;
-mod crypto;
 mod ical;
 mod ics_feed;
 mod integrations;
@@ -27,10 +24,11 @@ mod db;
 mod delivery;
 mod dependencies;
 mod extensions;
+mod external_storage;
+mod google_drive;
 mod diagram_styles;
 mod demo;
 mod demo_mode;
-mod error;
 mod flag;
 mod github;
 mod github_sync;
@@ -51,9 +49,7 @@ mod public_project;
 mod jupyter;
 mod tunnel;
 mod tunnel_latex;
-mod tunnel_relay;
 mod latex;
-mod net_guard;
 mod latex_plan;
 mod latex_packages;
 mod drive;
@@ -66,9 +62,9 @@ mod slides_api;
 mod webhooks;
 mod file_access;
 mod storage;
+mod task_links;
 mod text;
 mod theme;
-mod bg;
 mod status;
 mod account;
 mod events;
@@ -97,12 +93,16 @@ mod analytics;
 mod backup;
 mod calls;
 mod session_store;
-mod state;
 mod updates;
 mod upload;
 mod user_settings;
 mod workspace;
 mod ws;
+
+// Parties du serveur dans leur propre crate (backend/crates), sous leur nom de module.
+use looty_ai_pages as ai_pages;
+use looty_core::{access, bg, crypto, error, hub, net_guard, paths, settings, state};
+use looty_tunnel_relay as tunnel_relay;
 
 use axum::{
     extract::DefaultBodyLimit,
@@ -166,6 +166,8 @@ async fn main() {
     session_store.migrate().await.expect("Failed to migrate session store");
     session_store.start_cleanup();
 
+    // Avant les tâches de fond ci-dessous, qui émettent des événements.
+    state::on_event(webhooks::from_realtime);
     let state = state::AppState::new(pool.clone(), base_url());
     local_auth::announce_setup_code(&state).await;
     if demo {
@@ -212,6 +214,8 @@ fn base_url() -> String {
 /// Toutes les routes HTTP (API, fichiers, CalDAV) avec la session et les en-têtes de sécurité.
 /// La commande `seed-demo` l'appelle aussi, sans ouvrir de port, pour passer par l'API.
 fn app(state: state::AppState) -> Router {
+    // Déjà fait au démarrage du serveur ; `seed-demo` et les tests passent seulement ici.
+    state::on_event(webhooks::from_realtime);
     let domain_state = state.clone();
     let (slide_pool, slide_secure) = (state.pool.clone(), state.base_url.starts_with("https://"));
     let session_layer = SessionManagerLayer::new(session_store::PgSessionStore::new(state.pool.clone()))
@@ -244,12 +248,14 @@ fn app(state: state::AppState) -> Router {
         .nest("/user/releases", releases::user_routes())
         .nest("/user/github", github::user_routes().merge(github_sync::user_routes()))
         .nest("/admin/github", github::admin_routes())
+        .nest("/admin/google-drive", google_drive::admin_routes())
         .nest("/github", github::routes())
         .nest("/hooks", integrations::routes())
         .nest("/boards/{board_id}/github", github_sync::board_routes())
         .route("/workspaces/{workspace_id}/github-boards", axum::routing::post(github_sync::create_board))
         .nest("/releases", releases::routes())
         .nest("/user/caldav", caldav::routes())
+        .nest("/user/external-storage", external_storage::routes())
         .nest("/user/notifications", delivery::routes())
         .nest("/user/push", push::routes())
         .nest("/admin/share", share::admin_routes())
@@ -310,7 +316,7 @@ fn app(state: state::AppState) -> Router {
         .nest("/workspaces/{workspace_id}/admin", analytics::workspace_routes())
         .nest("/workspaces/{workspace_id}", graph::workspace_routes())
         .nest("/trash", trash::routes())
-        .nest("/boards", board::routes());
+        .nest("/boards", board::routes().merge(task_links::routes()));
 
     // Compression des seules reponses /api (JSON, texte) : ni /uploads, ni DAV. Exclus : flux SSE, images,
     // archives et binaires deja compresses, et tout ce qui n'est pas un 200 (upgrade WebSocket 101, 206...).
@@ -339,7 +345,7 @@ fn app(state: state::AppState) -> Router {
         .layer(axum::middleware::from_fn_with_state(state.clone(), token_guard::guard))
         .layer(axum::middleware::from_fn_with_state(state.clone(), demo_mode::guard))
         .with_state(state)
-        .layer(DefaultBodyLimit::max(50 * 1024 * 1024))
+        .layer(DefaultBodyLimit::max(upload::MAX_FILE))
         .layer(axum::middleware::from_fn_with_state(
             session_store::Slide { store: session_store::PgSessionStore::new(slide_pool), secure: slide_secure },
             session_store::slide,
@@ -417,9 +423,12 @@ fn parse_provider_id(value: &str) -> Result<Option<uuid::Uuid>, String> {
 }
 
 #[cfg(test)]
+mod access_tests;
+#[cfg(test)]
 mod page_access_tests;
 #[cfg(test)]
 mod share_tests;
+#[cfg(test)]
 mod file_access_tests;
 
 #[cfg(test)]

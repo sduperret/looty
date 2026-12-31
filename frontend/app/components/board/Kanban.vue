@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { clone } from '~/utils/clone'
 import { VueDraggable } from 'vue-draggable-plus'
-import { Plus, MoreHorizontal, Pencil, Trash2, CircleCheckBig, GripVertical } from 'lucide-vue-next'
+import { Plus, MoreHorizontal, Pencil, Trash2, CircleCheckBig, Gauge, GripVertical } from 'lucide-vue-next'
 import type { Board, Column, Task } from '~/types'
 import type { MenuItem } from '~/components/ui/Menu.vue'
 import { columnProgress, positionBetween, allTasks } from '~/composables/useBoard'
@@ -9,6 +9,7 @@ import { useBreakpoint } from '~/composables/useBreakpoint'
 import { useI18n } from '~/composables/useI18n'
 import { childrenOf } from '~/utils/taskTree'
 import { openBlockers } from '~/utils/taskLinks'
+import { columnLimitInfo, doneColumnId, isWorkflowActive, taskStaleDays } from '~/utils/workflow'
 
 const props = defineProps<{
   board: Board
@@ -35,6 +36,7 @@ const emit = defineEmits<{
   (e: 'rename-column', id: string, name: string): void
   (e: 'delete-column', col: Column): void
   (e: 'set-done-column', id: string): void
+  (e: 'open-workflow'): void
 }>()
 
 const { isTouch } = useBreakpoint()
@@ -48,6 +50,7 @@ watch(() => props.board, (b) => { if (!dragging.value) cols.value = clone(b.colu
 const tasks = computed(() => allTasks(props.fullBoard))
 const children = computed(() => childrenOf(tasks.value))
 const byId = computed(() => new Map(tasks.value.map((x) => [x.id, x])))
+const limitInfo = (col: Column) => columnLimitInfo(props.fullBoard, col)
 
 function onTaskEnd(evt: any) {
   const id = evt.item?.dataset?.taskId
@@ -100,9 +103,11 @@ function commitRename() {
 const menuOpen = ref<Record<string, boolean>>({})
 function columnMenu(c: Column): MenuItem[] {
   const isDone = props.board.automations?.on_complete_move_to === c.id
+  const canLimit = isWorkflowActive(props.fullBoard) && c.id !== doneColumnId(props.fullBoard)
   return [
     { label: t('common.rename'), icon: Pencil, onSelect: () => startRename(c) },
     { label: t('board.markAsDone'), icon: CircleCheckBig, checked: isDone, onSelect: () => emit('set-done-column', c.id) },
+    ...(canLimit ? [{ label: t('workflow.columnLimitAction'), icon: Gauge, onSelect: () => emit('open-workflow') }] : []),
     { divider: true },
     { label: t('common.delete'), icon: Trash2, danger: true, onSelect: () => emit('delete-column', c) },
   ]
@@ -165,7 +170,14 @@ const sortableOpts = computed(() => ({
           />
           <span v-else class="col-name truncate" @dblclick="canManage && startRename(col)">{{ col.name }}</span>
           <!-- La clé rejoue l'animation du compteur de certains thèmes quand il change. -->
-          <span :key="col.tasks.length" class="col-count tabular">{{ col.tasks.length }}</span>
+          <span
+            v-if="limitInfo(col)"
+            :key="`wip-${limitInfo(col)!.count}-${limitInfo(col)!.limit}`"
+            class="col-count col-wip tabular"
+            :class="{ exceeded: limitInfo(col)!.exceeded }"
+            :title="limitInfo(col)!.exceeded ? t('workflow.limitExceeded', { count: limitInfo(col)!.count, limit: limitInfo(col)!.limit }) : t('workflow.limitOk', { count: limitInfo(col)!.count, limit: limitInfo(col)!.limit })"
+          >{{ limitInfo(col)!.count }} / {{ limitInfo(col)!.limit }}</span>
+          <span v-else :key="col.tasks.length" class="col-count tabular">{{ col.tasks.length }}</span>
           <span class="spacer" />
           <UiMenu v-if="canManage" v-model:open="menuOpen[col.id]" :items="columnMenu(col)">
             <button class="col-act" :aria-label="$t('common.more')"><MoreHorizontal :size="14" /></button>
@@ -208,6 +220,7 @@ const sortableOpts = computed(() => ({
               :can-write="canWrite"
               :can-validate="canValidate"
               :show-repo="(fullBoard.github?.length ?? 0) > 1"
+              :stale-days="taskStaleDays(tk, fullBoard)"
               @open="(t, ev) => emit('open', t, ev)"
               @toggle="(task, ev) => emit('toggle', task, ev)"
               @menu="(task, ev) => emit('menu', task, ev)"
@@ -265,6 +278,13 @@ const sortableOpts = computed(() => ({
 .col-head:hover .col-grip { opacity: 1; }
 .col-name { font-family: var(--font-display); font-weight: 600; font-size: 14px; }
 .col-count { color: var(--text-3); font-size: 12px; }
+.col-wip.exceeded {
+  color: color-mix(in srgb, var(--orange) 55%, var(--text));
+  background: color-mix(in srgb, var(--orange) 16%, transparent);
+  padding: 1px 6px;
+  border-radius: var(--r-full);
+  font-weight: 600;
+}
 .col-rename {
   flex: 1; min-width: 0; height: 24px; padding: 0 6px; font-weight: 600;
   border: 1px solid var(--border-focus); border-radius: var(--r-xs); background: var(--bg-input); outline: none;

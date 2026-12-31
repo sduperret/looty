@@ -1096,7 +1096,7 @@ async fn what_markdown_cannot_carry_is_never_lost(pool: PgPool) {
     let w = world(&pool).await;
     let t = token(&pool, w.ana, "Claude", "mcp", &[w.ws], false).await;
     let p = page(&pool, w.ws, w.ana, "Avec image", "", None).await;
-    let state = crate::ai_pages::apply_markdown(&crate::ai_pages::tests::state_with_unknown_block(), crate::ai_pages::Op::Append, "Texte libre").unwrap();
+    let state = crate::ai_pages::apply_markdown(&crate::ai_pages::state_with_unknown_block(), crate::ai_pages::Op::Append, "Texte libre").unwrap();
     sqlx::query("UPDATE pages_all SET yjs_state = $2 WHERE id = $1").bind(p).bind(&state).execute(&pool).await.unwrap();
     let unknown = w.markdown(p).await.lines().find(|l| l.starts_with("[bloc non textuel")).unwrap().to_string();
     w.agree(w.ana, &t, w.ws, 60).await;

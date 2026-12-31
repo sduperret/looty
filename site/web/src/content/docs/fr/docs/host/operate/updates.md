@@ -14,6 +14,10 @@ Pour rester sur une version, mettez `LOOTY_VERSION=<x.y.z>` dans `.env` (la vers
 
 Quand une version change les fichiers compose (par exemple le stockage de PostgreSQL en 0.30), les notes de version le disent : téléchargez le nouveau fichier compose de la release et comparez-le au vôtre.
 
+### Nouvelles variables
+
+Docker ne donne à un conteneur que les variables citées dans le fichier compose. `.env` contient les valeurs, et `docker-compose.yml` les transmet, par une ligne comme `NOM: ${NOM:-}` sous `environment`. **Une nouvelle variable mise seulement dans `.env` n’arrive jamais à Looty**, et rien ne le signale : ajoutez sa ligne à votre fichier compose, puis lancez `docker compose up -d`. `docker compose restart` ne relit aucun des deux fichiers.
+
 ## Être prévenu des nouvelles versions
 
 Looty demande aux super-administrateurs s'ils veulent être prévenus. Le choix se change dans *Administration > Instance > Mises à jour* ; `LOOTY_UPDATE_CHECK`, si elle est définie, l'emporte et verrouille le réglage.

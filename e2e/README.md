@@ -5,6 +5,7 @@ Playwright tests that drive a real Chromium against a running Looty. No Moodle o
 What you need running first:
 
 - the backend with `LOOTY_DEV_LOGIN=true` (passwordless `/api/auth/dev-login`) and `CALDAV_ALLOW_PRIVATE=true` (so the workspace can point to the local mock Moodle);
+- for `external-storage.mjs`: `STORAGE_ALLOW_PRIVATE=true`, and any value for `GOOGLE_DRIVE_CLIENT_ID` and `GOOGLE_DRIVE_CLIENT_SECRET`, on the backend (the test starts its own fake Nextcloud and never contacts Google);
 - for `notebook-jupyter.mjs`: a Jupyter server the backend can reach (`pip install jupyter_server ipykernel`, then `jupyter server --IdentityProvider.token=<token>`), the backend started with `JUPYTER_ALLOW_PRIVATE=true`, and `E2E_JUPYTER_URL` / `E2E_JUPYTER_TOKEN` set (without `E2E_JUPYTER_URL` the test is skipped);
 - for `demo-dataset.mjs`: the backend binary built (`backend/target/debug/backend`, or `LOOTY_BACKEND_BIN`) and the same `DATABASE_URL` as the running backend, because the test runs `backend seed-demo` itself;
 - the collaboration server (only for `ws-proxy.mjs`; set `E2E_COLLAB=0` to skip that check);

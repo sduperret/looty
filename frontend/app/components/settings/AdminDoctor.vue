@@ -47,14 +47,15 @@ async function runBrowser(baseUrl: string) {
 watch(() => data.value?.base_url, (b) => { if (b) runBrowser(b) }, { immediate: true })
 async function again() { browser.value = []; await refetch() ; if (data.value) runBrowser(data.value.base_url) }
 
-const ORDER = ['origin', 'https', 'reachable', 'base_url', 'proxy', 'integrations', 'integrations_mcp', 'integrations_github', 'ws', 'collab', 'caldav', 'oidc', 'signups', 'smtp', 'database', 'files', 'secret_key', 'version']
+const ORDER = ['origin', 'https', 'reachable', 'base_url', 'proxy', 'integrations', 'integrations_mcp', 'integrations_github', 'ws', 'collab', 'caldav', 'oidc', 'signups', 'smtp', 'google_drive', 'database', 'files', 'secret_key', 'version']
 const checks = computed(() => [...(data.value?.checks ?? []), ...browser.value].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)))
 const counts = computed(() => ({
   error: checks.value.filter((c) => c.status === 'error').length,
   warn: checks.value.filter((c) => c.status === 'warn').length,
 }))
 const ICON = { ok: CircleCheck, warn: TriangleAlert, error: CircleX, skip: CircleMinus }
-const docUrl = computed(() => `https://looty.untypequicode.fr${currentLocale() === 'fr' ? '/fr' : ''}/docs/host/operate/troubleshooting/`)
+const docs = computed(() => `https://looty.untypequicode.fr${currentLocale() === 'fr' ? '/fr' : ''}/docs/host/`)
+const guide = (c: Check) => docs.value + (c.id === 'google_drive' ? 'services/#google-drive' : 'operate/troubleshooting/')
 function message(c: Check) {
   if (!c.code) return c.detail
   const key = `doctor.msg.${c.code}`
@@ -91,7 +92,7 @@ async function sendTest() {
           <div v-if="c.code && c.detail && message(c) !== c.detail" class="d-detail">{{ c.detail }}</div>
         </div>
         <UiButton v-if="c.id === 'smtp' && c.status !== 'skip'" size="sm" :icon="Send" :loading="testing" @click="sendTest">{{ t('doctor.sendTest') }}</UiButton>
-        <a v-if="c.status === 'warn' || c.status === 'error'" :href="docUrl" target="_blank" rel="noopener" class="d-help"><BookOpen :size="13" /> {{ t('doctor.help') }}</a>
+        <a v-if="c.status === 'warn' || c.status === 'error'" :href="guide(c)" target="_blank" rel="noopener" class="d-help"><BookOpen :size="13" /> {{ t(c.id === 'google_drive' ? 'extStorage.admin.guide' : 'doctor.help') }}</a>
       </div>
       <p class="d-cli muted">{{ t('doctor.cli') }} <code>docker compose exec backend looty doctor</code></p>
     </template>

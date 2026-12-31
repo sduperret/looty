@@ -1,46 +1,78 @@
 [package]
 name = "backend"
-version = "0.131.0"
+version = "0.132.0"
+edition.workspace = true
+license.workspace = true
+
+# The server stays the root package: its version is the one of the web release. The crates keep version 0.0.0,
+# so that a release does not touch them.
+[workspace]
+members = ["crates/*"]
+default-members = [".", "crates/*"]
+
+[workspace.package]
 edition = "2021"
 license = "GPL-3.0-only"
 
-[dependencies]
-libc = "0.2"
-axum = { version = "0.8", features = ["ws", "multipart"] }
-tower-http = { version = "0.7", features = ["fs", "cors", "set-header", "compression-gzip", "compression-br"] }
+# Dependencies of several crates: one version for all. Each crate adds the features it needs.
+[workspace.dependencies]
+axum = "0.8"
+base64 = "0.23"
+chrono = { version = "0.4", features = ["serde"] }
+dashmap = "6.2.1"
 futures = "0.3"
-tokio = { version = "1.0", features = ["full"] }
+hex = "0.4"
+openidconnect = "4"
+rand = "0.10"
+reqwest = "0.13"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "time"] }
-dotenvy = "0.15"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-openidconnect = "4"
+sha2 = "0.11"
+sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid"] }
+tokio = "1.0"
 tower-sessions = "0.15"
+tracing = "0.1"
+uuid = "1.8"
+yrs = "0.28"
+
+[dependencies]
+looty-ai-pages = { path = "crates/ai-pages" }
+looty-core = { path = "crates/core" }
+looty-tunnel-relay = { path = "crates/tunnel-relay" }
+libc = "0.2"
+axum = { workspace = true, features = ["ws", "multipart"] }
+tower-http = { version = "0.7", features = ["fs", "cors", "set-header", "compression-gzip", "compression-br"] }
+futures.workspace = true
+tokio = { workspace = true, features = ["full"] }
+serde.workspace = true
+serde_json.workspace = true
+sqlx = { workspace = true, features = ["chrono", "time"] }
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+openidconnect.workspace = true
+tower-sessions.workspace = true
 rmp-serde = "1"
 async-trait = "0.1"
-reqwest = { version = "0.13", features = ["json", "form", "query", "stream"] }
+reqwest = { workspace = true, features = ["json", "form", "query", "stream"] }
 time = "0.3.36"
-uuid = { version = "1.8", features = ["serde", "v4"] }
-chrono = { version = "0.4", features = ["serde"] }
+uuid = { workspace = true, features = ["serde", "v4"] }
+chrono.workspace = true
 flate2 = "1.0"
 tar = "0.4"
 tower = { version = "0.5", features = ["util"] }
 tokio-util = { version = "0.7", features = ["io"] }
-dashmap = "6.2.1"
+dashmap.workspace = true
 ammonia = "4"
-sha2 = "0.11"
+sha2.workspace = true
 sha1 = "0.11"
 argon2 = "0.6"
-hex = "0.4"
+hex.workspace = true
 ring = "0.17"
 mime_guess = "2"
 bytes = "1"
 roxmltree = "0.21"
-aes-gcm = "0.11"
-base64 = "0.23"
-rand = "0.10"
+base64.workspace = true
+rand.workspace = true
 lettre = { version = "0.11", default-features = false, features = ["tokio1", "tokio1-native-tls", "smtp-transport", "builder", "hostname", "pool"] }
 web-push-native = "0.5"
 rrule = "0.14"
@@ -50,7 +82,7 @@ async-native-tls = { version = "0.6", default-features = false, features = ["run
 mail-parser = "0.11"
 tokio-tungstenite = { version = "0.29", features = ["native-tls"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
-yrs = "0.28"
+yrs.workspace = true
 pdf-extract = "0.12.1"
 lopdf = { version = "0.42", default-features = false }
 lol_html = "2"
@@ -58,6 +90,10 @@ lol_html = "2"
 resvg = "0.51"
 rmcp = { version = "3.17", default-features = false, features = ["server", "transport-streamable-http-server"] }
 mail-auth = { version = "0.17", default-features = false, features = ["aws-lc-rs"] }
+
+[dev-dependencies]
+looty-ai-pages = { path = "crates/ai-pages", features = ["test-helpers"] }
+looty-core = { path = "crates/core", features = ["test-helpers"] }
 
 [target.'cfg(not(target_env = "msvc"))'.dependencies]
 mimalloc = { version = "0.1", default-features = false }

@@ -229,7 +229,7 @@ fn reachable(base: &str) -> bool {
         return false;
     }
     match host.parse::<std::net::IpAddr>() {
-        Ok(ip) => !crate::caldav::is_private(ip),
+        Ok(ip) => !crate::net_guard::is_private(ip),
         Err(_) => host.contains('.') && ![".local", ".lan", ".home", ".internal", ".home.arpa", ".localhost"].iter().any(|s| host.ends_with(s)),
     }
 }
@@ -353,7 +353,7 @@ async fn hook_url(pool: &PgPool) -> Option<String> {
 /// Adresse que GitHub appelle, si l'application a un webhook. GitHub injoignable : celle qu'on lui donnerait.
 pub(crate) async fn called_address(pool: &PgPool, base_url: &str) -> Option<String> {
     crate::crypto::decrypt(&app(pool).await.ok()??.webhook_secret_enc?)?;
-    let given = || format!("{}{}", crate::integrations::resolve(crate::integrations::configured().as_deref(), base_url), crate::integrations::GITHUB);
+    let given = || format!("{}{}", crate::settings::resolve_integrations_url(crate::settings::integrations_url().as_deref(), base_url), crate::integrations::GITHUB);
     Some(hook_url(pool).await.unwrap_or_else(given))
 }
 
