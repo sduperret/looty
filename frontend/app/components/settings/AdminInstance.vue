@@ -6,13 +6,13 @@ import { useI18n } from '~/composables/useI18n'
 import { toast } from '~/composables/useToast'
 import { confirmDialog } from '~/composables/useConfirm'
 
-interface Settings { app_name: string; favicon_url?: string | null; allow_public_signups: boolean; umami_website_id?: string | null; umami_script_url?: string | null; default_locale?: 'fr' | 'en' | null; default_timezone?: string | null; calls_enabled: boolean; calls_max_participants: number; calls_video: boolean; calls_screen_share: boolean; tunnels_enabled: boolean; tunnels_max_per_user: number; tunnels_max_token_days: number; tunnels_max_streams: number; tunnels_max_kbps: number; tunnels_kinds: string[]; tunnels_audit_days: number; latex_install_enabled: boolean; portals_without_account: boolean; portals_custom_css: boolean; mcp_enabled: boolean }
+interface Settings { app_name: string; favicon_url?: string | null; allow_public_signups: boolean; umami_website_id?: string | null; umami_script_url?: string | null; default_locale?: 'fr' | 'en' | null; default_timezone?: string | null; calls_enabled: boolean; calls_max_participants: number; calls_video: boolean; calls_screen_share: boolean; tunnels_enabled: boolean; tunnels_max_per_user: number; tunnels_max_token_days: number; tunnels_max_streams: number; tunnels_max_kbps: number; tunnels_kinds: string[]; tunnels_audit_days: number; latex_install_enabled: boolean; typst_install_enabled: boolean; portals_without_account: boolean; portals_custom_css: boolean; mcp_enabled: boolean }
 // Assistant de premier lancement : les mises à jour y ont leur propre étape.
 defineProps<{ setup?: boolean }>()
 const { t } = useI18n()
 const qc = useQueryClient()
 const { data } = useQuery({ queryKey: ['admin', 'settings'], queryFn: () => api<Settings>('/api/admin/settings') })
-const form = reactive<Settings>({ app_name: 'Looty', favicon_url: null, allow_public_signups: true, umami_website_id: '', umami_script_url: '', default_locale: null, default_timezone: null, calls_enabled: true, calls_max_participants: 6, calls_video: true, calls_screen_share: true, tunnels_enabled: false, tunnels_max_per_user: 20, tunnels_max_token_days: 365, tunnels_max_streams: 16, tunnels_max_kbps: 0, tunnels_kinds: ['jupyter', 'latex', 'http'], tunnels_audit_days: 90, latex_install_enabled: true, portals_without_account: true, portals_custom_css: false, mcp_enabled: true })
+const form = reactive<Settings>({ app_name: 'Looty', favicon_url: null, allow_public_signups: true, umami_website_id: '', umami_script_url: '', default_locale: null, default_timezone: null, calls_enabled: true, calls_max_participants: 6, calls_video: true, calls_screen_share: true, tunnels_enabled: false, tunnels_max_per_user: 20, tunnels_max_token_days: 365, tunnels_max_streams: 16, tunnels_max_kbps: 0, tunnels_kinds: ['jupyter', 'latex', 'http'], tunnels_audit_days: 90, latex_install_enabled: true, typst_install_enabled: true, portals_without_account: true, portals_custom_css: false, mcp_enabled: true })
 const num = (k: 'tunnels_max_per_user' | 'tunnels_max_token_days' | 'tunnels_max_streams' | 'tunnels_max_kbps' | 'tunnels_audit_days') => (v: string | number | null | undefined) => { form[k] = Number(v) }
 const kinds = ['jupyter', 'latex', 'http']
 function toggleKind(k: string, on: boolean) { form.tunnels_kinds = on ? [...new Set([...form.tunnels_kinds, k])] : form.tunnels_kinds.filter((x) => x !== k) }
@@ -28,6 +28,18 @@ async function removePackage(p: LatexPackage) {
   try {
     await api(`/api/admin/latex-packages/${encodeURIComponent(p.name)}`, { method: 'DELETE' })
     qc.invalidateQueries({ queryKey: ['admin', 'latex-packages'] })
+  } finally { removing.value = null }
+}
+// Paquets Typst de l'instance (ADR 0036) : même fonctionnement, une entrée par version.
+interface TypstPackage extends LatexPackage { version: string }
+const { data: typst } = useQuery({ queryKey: ['admin', 'typst-packages'], queryFn: () => api<{ packages: TypstPackage[] }>('/api/admin/typst-packages') })
+async function removeTypst(p: TypstPackage) {
+  const name = `${p.name}:${p.version}`
+  if (!(await confirmDialog({ title: t('settings.instance.latexRemoveTitle', { name }), message: t('settings.instance.latexRemoveMessage'), confirmLabel: t('settings.instance.latexRemove'), danger: true }))) return
+  removing.value = name
+  try {
+    await api(`/api/admin/typst-packages/${encodeURIComponent(p.name)}/${encodeURIComponent(p.version)}`, { method: 'DELETE' })
+    qc.invalidateQueries({ queryKey: ['admin', 'typst-packages'] })
   } finally { removing.value = null }
 }
 const saving = ref(false)
@@ -135,6 +147,20 @@ async function save() {
           <code>{{ p.name }}</code>
           <span class="tex-meta">{{ [p.project_name, p.installed_by_name, new Date(p.installed_at).toLocaleDateString()].filter(Boolean).join(' · ') }}</span>
           <UiButton size="xs" variant="ghost" :icon="Trash2" :aria-label="t('settings.instance.latexRemove')" :loading="removing === p.name" @click="removePackage(p)" />
+        </li>
+      </ul>
+    </SettingsRow>
+  </SettingsSection>
+  <SettingsSection :title="t('settings.instance.typst')" :description="t('settings.instance.typstHint')">
+    <SettingsRow :label="t('settings.instance.latexInstall')" :hint="t('settings.instance.typstInstallHint')">
+      <UiSwitch v-model="form.typst_install_enabled" data-testid="typst-install-enabled" />
+    </SettingsRow>
+    <SettingsRow :label="t('settings.instance.latexPackages')" :hint="typst?.packages.length ? undefined : t('settings.instance.latexNone')">
+      <ul v-if="typst?.packages.length" class="tex-list" data-testid="typst-packages">
+        <li v-for="p in typst.packages" :key="`${p.name}:${p.version}`">
+          <code>{{ p.name }}:{{ p.version }}</code>
+          <span class="tex-meta">{{ [p.project_name, p.installed_by_name, new Date(p.installed_at).toLocaleDateString()].filter(Boolean).join(' · ') }}</span>
+          <UiButton size="xs" variant="ghost" :icon="Trash2" :aria-label="t('settings.instance.latexRemove')" :loading="removing === `${p.name}:${p.version}`" @click="removeTypst(p)" />
         </li>
       </ul>
     </SettingsRow>
