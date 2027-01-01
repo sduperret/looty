@@ -9,7 +9,7 @@ use crate::api::Api;
 use crate::config::{self, Config, Instance, Named};
 use crate::find::{self, Match};
 use crate::text::{self, line};
-use crate::{when, Agenda, Choose, Due, Login, Page, Res, TaskAdd, TaskList};
+use crate::{program, when, Agenda, Choose, Due, Login, Page, Res, TaskAdd, TaskList};
 
 pub struct Ctx {
     pub instance: Option<String>,
@@ -83,6 +83,11 @@ fn priority(p: i32) -> &'static str {
     ["", "urgent", "high", "medium", "low"].get(p as usize).copied().unwrap_or("")
 }
 
+/// The possible choices, to end an error that asks for one.
+fn names<'a>(all: impl Iterator<Item = &'a str>) -> String {
+    all.take(10).map(|n| format!("\n  {}", text::clean(n))).collect()
+}
+
 fn space_named<'a>(spaces: &'a [Space], wanted: &str) -> Res<&'a Space> {
     find::one(spaces, wanted, Match::Part, "workspace", |w| &w.id, |w| &w.name)
 }
@@ -146,8 +151,9 @@ impl Ctx {
         if let Some(w) = &s.saved.workspace {
             return spaces.into_iter().find(|x| x.id == w.id).ok_or_else(|| {
                 format!(
-                    "the default workspace \"{}\" is out of reach; choose another one: looty workspace use NAME",
-                    w.name
+                    "the default workspace \"{}\" is out of reach; choose another one: {} workspace use NAME",
+                    w.name,
+                    program()
                 )
                 .into()
             });
@@ -157,7 +163,12 @@ impl Ctx {
         match mine.as_slice() {
             [one] => Ok((*one).clone()),
             [] => Err("this token reaches no workspace".into()),
-            _ => Err("which workspace? Add -w NAME, or choose a default one: looty workspace use NAME".into()),
+            _ => Err(format!(
+                "which workspace? Add -w NAME, or choose a default one: {} workspace use NAME{}",
+                program(),
+                names(mine.iter().map(|w| w.name.as_str()))
+            )
+            .into()),
         }
     }
 
@@ -172,7 +183,8 @@ impl Ctx {
     // --- Instances, workspaces, boards ---
 
     pub fn login(&self, a: Login) -> Res<()> {
-        let url = config::check_url(&a.url, a.allow_http)?;
+        let url = config::check_url(config::instance_of(&a.url), a.allow_http)?;
+        Api::new(&Instance::at(&url)).check()?;
         let name = a
             .name
             .unwrap_or_else(|| url.split("://").nth(1).unwrap_or(&url).split('/').next().unwrap_or("").to_string());
@@ -343,8 +355,15 @@ impl Ctx {
             (None, Some(d)) if boards.iter().any(|b| b.id == d.id) => board_named(&boards, &d.id)?,
             _ => match boards.as_slice() {
                 [one] => one,
-                [] => return Err(format!("no board in {}", space.name).into()),
-                _ => return Err("which board? Add --board NAME, or choose a default one: looty board use NAME".into()),
+                [] => return Err(format!("no board in {}; create one in Looty first", space.name).into()),
+                _ => {
+                    return Err(format!(
+                        "which board? Add --board NAME, or choose a default one: {} board use NAME{}",
+                        program(),
+                        names(boards.iter().map(|b| b.name.as_str()))
+                    )
+                    .into())
+                }
             },
         };
         let mut full = s.api.get(&format!("/api/boards/{}", board.id))?;

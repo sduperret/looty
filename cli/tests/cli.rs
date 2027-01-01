@@ -99,7 +99,10 @@ impl Fake {
                 reader.read_exact(&mut body).unwrap();
                 let target = first.rsplit_once(' ').unwrap().0;
                 let key = target.split('?').next().unwrap().to_string();
-                let (status, answer) = if signed {
+                let (status, answer) = if key == "GET /api/auth/providers" {
+                    assert!(!signed, "the token is not sent before the address is known to be good");
+                    (200, json!([]))
+                } else if signed {
                     routes.get(&key).cloned().unwrap_or((404, json!({ "error": "not_found" })))
                 } else {
                     (401, json!({ "error": "unauthorized" }))
@@ -177,6 +180,16 @@ fn a_refused_token_is_not_kept() {
     assert!(!f.config.exists());
     let o = f.run(&["task", "list"], b"");
     assert!(err(&o).contains("not signed in"), "{}", err(&o));
+}
+
+#[test]
+fn a_page_address_is_enough_to_sign_in_and_another_site_is_refused_before_the_token() {
+    let f = Fake::start("address");
+    let o = f.run(&["login", &format!("{}/w/{WS}/my-tasks", f.url)], TOKEN.as_bytes());
+    assert!(o.status.success(), "{}", err(&o));
+    let o = f.run(&["login", &format!("{}/elsewhere", f.url)], TOKEN.as_bytes());
+    assert!(err(&o).contains("does not answer like a Looty instance"), "{}", err(&o));
+    assert!(f.seen.lock().unwrap().iter().all(|(k, _)| k != "GET /elsewhere/api/auth/me"));
 }
 
 #[test]

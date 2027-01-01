@@ -38,6 +38,17 @@ impl Api {
         }
     }
 
+    /// Whether a Looty instance answers at this address, asked without the token.
+    pub fn check(&self) -> Res<()> {
+        let res = self.agent.get(format!("{}/api/auth/providers", self.url)).call();
+        // This route is public: a refusal comes from another site, or from a sign-in page placed in front of the instance.
+        let refused = res.as_ref().is_ok_and(|r| r.status().is_client_error());
+        if !refused && self.read(res)?.is_array() {
+            return Ok(());
+        }
+        Err(format!("{} does not answer like a Looty instance", self.url).into())
+    }
+
     pub fn get(&self, path: &str) -> Res<Value> {
         self.query(path, &[])
     }
@@ -94,9 +105,13 @@ impl Api {
 }
 
 fn explain(status: u16, code: &str) -> String {
+    let login = format!("{} login", crate::program());
+    match code {
+        "token_expired" => return format!("this token has expired; create another one and run: {login}"),
+        "token_read_only" => return format!("this token is read-only; create one that can write and run: {login}"),
+        _ => {}
+    }
     let known = match code {
-        "token_expired" => "this token has expired; create another one and run: looty login",
-        "token_read_only" => "this token is read-only; create one that can write and run: looty login",
         "token_workspace_scope" => "this token does not reach that workspace",
         "open_subtasks" => "complete its sub-tasks first",
         "page_has_more_than_text" => {
@@ -113,7 +128,7 @@ fn explain(status: u16, code: &str) -> String {
         return known.into();
     }
     match (status, code) {
-        (401, _) => "the instance refuses this token (revoked?); run: looty login".into(),
+        (401, _) => format!("the instance refuses this token (revoked?); run: {login}"),
         (403, _) => "you do not have the right to do this".into(),
         (404, _) => "not found, or not shared with you (is the instance up to date?)".into(),
         (429, _) => "too many requests; wait a moment".into(),

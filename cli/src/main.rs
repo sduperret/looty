@@ -9,6 +9,15 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
+/// The name this program is installed under: on Linux `looty` may be the desktop application, so a hint must not send there.
+fn program() -> &'static str {
+    let called = std::env::args_os().next().map(std::path::PathBuf::from);
+    match called.as_deref().and_then(|p| p.file_stem()) {
+        Some(name) if name == "looty-cli" => "looty-cli",
+        _ => "looty",
+    }
+}
+
 /// Tasks, agenda and pages of a Looty instance, from the terminal.
 #[derive(Parser)]
 #[command(version, arg_required_else_help = true)]
@@ -213,7 +222,7 @@ enum Page {
 fn run(cli: Cli) -> Res<()> {
     if let Command::Completions { shell } = cli.command {
         let mut script = Vec::new();
-        clap_complete::generate(shell, &mut Cli::command(), "looty", &mut script);
+        clap_complete::generate(shell, &mut Cli::command(), program(), &mut script);
         text::print(&String::from_utf8(script)?);
         return Ok(());
     }

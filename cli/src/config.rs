@@ -25,6 +25,18 @@ pub struct Instance {
     pub board: Option<Named>,
 }
 
+impl Instance {
+    /// An address alone, before signing in.
+    pub fn at(url: &str) -> Instance {
+        Instance {
+            url: url.into(),
+            token: String::new(),
+            workspace: None,
+            board: None,
+        }
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,7 +99,7 @@ impl Config {
         }
         let name = match wanted.or(self.default.as_deref()) {
             Some(n) => n,
-            None => return Err("not signed in; run: looty login https://your-instance".into()),
+            None => return Err(format!("not signed in; run: {} login https://your-instance", crate::program()).into()),
         };
         let instance = self.instances.get(name).ok_or_else(|| {
             let known: Vec<&str> = self.instances.keys().map(String::as_str).collect();
@@ -118,6 +130,13 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
     }
     done
+}
+
+/// The address of the instance, from the one of any of its pages as copied from a browser.
+pub fn instance_of(url: &str) -> &str {
+    let from = url.find("://").map_or(0, |i| i + 3);
+    let end = ["/w/", "/login", "/?", "/#"].iter().filter_map(|p| url[from..].find(p)).min();
+    end.map_or(url, |i| &url[..from + i])
 }
 
 /// Address without a trailing slash. Plain http would send the token in clear: only on this machine, unless accepted.
@@ -151,6 +170,9 @@ mod tests {
         assert_eq!(check_url("looty.example.org/", false).unwrap(), "https://looty.example.org");
         assert_eq!(check_url("http://localhost:3111", false).unwrap(), "http://localhost:3111");
         assert_eq!(check_url("http://[::1]:3111", false).unwrap(), "http://[::1]:3111");
+        assert_eq!(instance_of("https://looty.example.org/w/1/my-tasks?task=2"), "https://looty.example.org");
+        assert_eq!(instance_of("looty.example.org/login?redirect=/"), "looty.example.org");
+        assert_eq!(instance_of("https://login.example.org/"), "https://login.example.org/");
         assert!(check_url("http://looty.example.org", false).is_err());
         assert!(check_url("http://looty.example.org", true).is_ok());
         assert!(check_url("http://localhost.example.org", false).is_err());
