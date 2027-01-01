@@ -19,21 +19,37 @@ fn program() -> &'static str {
     }
 }
 
-const EXIT_CODES: &str = "\
+/// Shown under `--help`, with the name to type on this system.
+fn first_steps() -> String {
+    FIRST_STEPS.replace("  looty ", &format!("  {} ", program()))
+}
+
+const FIRST_STEPS: &str = "\
+First steps:
+  looty login https://looty.example.org    sign in, with a token created in Looty
+  looty task add \"Buy milk\" --due friday   create a task
+  looty task list                          your open tasks, each with its id
+  looty task done 3f2a91bc                 complete one, by its id or title
+  looty agenda                             your day
+
+Guide: https://looty.untypequicode.fr/docs/use/features/command-line/
+
 Exit codes: 0 done, 1 refused or incomplete, 2 wrong command line, 3 instance out of reach (try later), 4 sign in again.";
+
+const EVERYWHERE: &str = "Options of every command";
 
 /// Tasks, agenda and pages of a Looty instance, from the terminal.
 #[derive(Parser)]
-#[command(version, arg_required_else_help = true, after_help = EXIT_CODES)]
+#[command(version, arg_required_else_help = true, after_help = first_steps())]
 struct Cli {
     /// Instance to use (see `instance list`)
-    #[arg(short, long, global = true, env = "LOOTY_INSTANCE_NAME")]
+    #[arg(short, long, global = true, env = "LOOTY_INSTANCE_NAME", hide_env = true, help_heading = EVERYWHERE)]
     instance: Option<String>,
     /// Workspace, by name or id
-    #[arg(short, long, global = true, env = "LOOTY_WORKSPACE")]
+    #[arg(short, long, global = true, env = "LOOTY_WORKSPACE", hide_env = true, help_heading = EVERYWHERE)]
     workspace: Option<String>,
     /// Print JSON, for scripts
-    #[arg(long, global = true)]
+    #[arg(long, global = true, help_heading = EVERYWHERE)]
     json: bool,
     #[command(subcommand)]
     command: Command,
@@ -68,7 +84,10 @@ enum Command {
     /// Check the instance, the token and the choices made here
     Status,
     /// Print the completion script of a shell
-    Completions { shell: clap_complete::Shell },
+    Completions {
+        /// Your shell
+        shell: clap_complete::Shell,
+    },
 }
 
 #[derive(Args)]
@@ -85,10 +104,13 @@ struct Login {
 
 #[derive(Subcommand)]
 enum Choose {
-    /// List them
+    /// List them; `*` marks the default one
     List,
     /// Choose the default one
-    Use { name: String },
+    Use {
+        /// Name, as shown by `list`
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -110,7 +132,7 @@ enum Task {
 
 #[derive(Args)]
 struct TaskAdd {
-    /// Title; quotes are optional
+    /// Title; put it in quotes if it holds an apostrophe or a symbol
     #[arg(required = true)]
     title: Vec<String>,
     /// Board (default: see `board use`)
@@ -119,9 +141,10 @@ struct TaskAdd {
     /// Column (default: the first one)
     #[arg(short, long)]
     column: Option<String>,
-    /// today, tomorrow, friday, +3d, 2027-01-31, "2027-01-31 14:30"
+    /// Due date: today, tomorrow, friday, +3d, 2027-01-31, "2027-01-31 14:30"
     #[arg(short, long, allow_hyphen_values = true)]
     due: Option<String>,
+    /// Priority
     #[arg(short, long)]
     priority: Option<Priority>,
     /// Label of the board (repeatable)
@@ -151,6 +174,7 @@ struct TaskList {
     /// Only this board
     #[arg(short, long)]
     board: Option<String>,
+    /// Only tasks due then
     #[arg(short, long)]
     due: Option<Due>,
     /// Only this label
@@ -218,6 +242,7 @@ enum Page {
     },
     /// Create a page
     New {
+        /// Title, in quotes if it has several words
         title: String,
         /// Markdown file (default: the standard input, if something is piped in)
         file: Option<String>,

@@ -4,7 +4,7 @@ Tasks, agenda and Markdown pages of a Looty instance, from a terminal or a scrip
 
 ```sh
 looty login https://looty.example.org      # asks for an access token
-looty task add Buy milk --due friday -p high
+looty task add "Buy milk" --due friday -p high
 looty task list --due week
 looty task done 3f2a91bc
 looty agenda                               # events and due tasks of the day
@@ -53,7 +53,7 @@ The instance needs a version with `/api/pages/{page}/markdown` for `page get`, `
 
 **Several instances**: run `looty login` for each one (`--name work`), then `looty instance use work`, or `-i work` for one command.
 
-**Without a file** (CI): set `LOOTY_URL` and `LOOTY_API_TOKEN`. An `http://` address other than this machine also needs `LOOTY_ALLOW_HTTP=1`, as the token travels in clear.
+**Without a file** (CI): set `LOOTY_URL` and `LOOTY_API_TOKEN`. `LOOTY_WORKSPACE` stands for `-w`, and `LOOTY_INSTANCE_NAME` for `-i`. An `http://` address other than this machine also needs `LOOTY_ALLOW_HTTP=1`, as the token travels in clear.
 
 ## When the network or the instance fails
 

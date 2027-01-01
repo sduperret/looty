@@ -264,6 +264,9 @@ impl Ctx {
         cfg.save()?;
         let who = me["user"]["name"].as_str().unwrap_or("?");
         self.done(json!({ "instance": name, "url": url, "user": who }), format!("Signed in to {name} as {who}."));
+        if std::io::stderr().is_terminal() {
+            eprintln!("Next: {0} task list, {0} agenda, or {0} --help.", program());
+        }
         Ok(())
     }
 
