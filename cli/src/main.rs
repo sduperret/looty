@@ -141,7 +141,7 @@ struct TaskAdd {
     /// Column (default: the first one)
     #[arg(short, long)]
     column: Option<String>,
-    /// Due date: today, tomorrow, friday, +3d, 2027-01-31, "2027-01-31 14:30"
+    /// Due date: today, tomorrow, friday, +3d, 2027-01-31, "2027-01-31 14:30"; in French too: demain, vendredi, +3j
     #[arg(short, long, allow_hyphen_values = true)]
     due: Option<String>,
     /// Priority
@@ -198,7 +198,7 @@ enum Due {
 
 #[derive(Args)]
 struct Agenda {
-    /// First day: today, tomorrow, monday, 2027-01-31
+    /// First day: today, tomorrow, monday, 2027-01-31; in French too: demain, lundi
     #[arg(default_value = "today", allow_hyphen_values = true)]
     day: String,
     /// Number of days

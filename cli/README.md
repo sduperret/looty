@@ -76,6 +76,7 @@ The instance needs a version with `/api/pages/{page}/markdown` for `page get`, `
 
 - **Windows PowerShell 5** (the one that comes with Windows) damages accents in pipes and with `>`. Use files: `looty page get "Notes" -o notes.md`, `looty page push "Notes" notes.md`. PowerShell 7.4 and cmd are fine.
 - `looty workspace use NAME` and `looty board use NAME` choose where new tasks and pages go. `task list`, `task done` and `agenda` look in every workspace, unless `-w NAME` is given.
+- Dates are read in English and in French: `tomorrow` or `demain`, `friday` or `vendredi`, `+3d` or `+3j`.
 - Tasks and pages are named by their id, its first characters, or their title. A command that writes wants the exact title, and refuses to choose between two.
 - `task add` assigns the task to you (`--unassigned` to avoid it), so that it shows in `task list`.
 - `task done` never reopens a task: running it twice is harmless.

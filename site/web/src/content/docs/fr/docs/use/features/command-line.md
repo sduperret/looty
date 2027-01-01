@@ -50,7 +50,7 @@ Le jeton est gardé dans un fichier que vous seul pouvez lire. Pour plusieurs in
 ## Tâches et agenda
 
 ```sh
-looty task add "Acheter du lait" --due friday --priority high
+looty task add "Acheter du lait" --due vendredi --priority high
 looty task list
 ```
 
@@ -68,12 +68,12 @@ Votre agenda réunit les événements et les tâches à rendre :
 
 ```sh
 looty agenda
-looty agenda monday --days 5
+looty agenda lundi --days 5
 ```
 
 - **Guillemets** : mettez-en autour des titres. Sans eux, une apostrophe (`Acheter l'huile`) bloque la commande ; `Ctrl` `C` permet d’en sortir.
-- **Dates** : le programme parle anglais. Écrivez `today`, `tomorrow`, `friday`, `+3d` (dans trois jours), `2027-01-31` ou `"2027-01-31 14:30"`.
-- **Priorités** : `urgent`, `high`, `medium`, `low`.
+- **Dates** : `demain`, `vendredi`, `+3j` (dans trois jours), `2027-01-31` ou `"2027-01-31 14:30"`. Les mots anglais (`tomorrow`, `friday`, `+3d`) marchent aussi.
+- **Priorités** : `urgent`, `high` (haute), `medium` (moyenne), `low` (basse). Hors des dates, le programme parle anglais.
 - **Filtres** : `looty task list --due week` montre les 7 prochains jours et les retards, `--all` les tâches de tout le monde.
 - **Espaces** : les listes les couvrent tous ; ajoutez `-w "Perso"` pour un seul.
 

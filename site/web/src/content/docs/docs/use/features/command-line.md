@@ -72,7 +72,7 @@ looty agenda monday --days 5
 ```
 
 - **Quotes**: put them around titles. Without them, an apostrophe (`Call Ana's school`) leaves the command waiting; `Ctrl` `C` gets you out.
-- **Dates**: `today`, `tomorrow`, `friday`, `+3d` (in three days), `2027-01-31` or `"2027-01-31 14:30"`.
+- **Dates**: `today`, `tomorrow`, `friday`, `+3d` (in three days), `2027-01-31` or `"2027-01-31 14:30"`. French words work too (`demain`, `vendredi`, `+3j`).
 - **Priorities**: `urgent`, `high`, `medium`, `low`.
 - **Filters**: `looty task list --due week` shows the next 7 days and what is overdue, `--all` everyone’s tasks.
 - **Workspaces**: the lists cover them all; add `-w "Personal"` for a single one.

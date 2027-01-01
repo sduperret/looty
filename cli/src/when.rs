@@ -4,21 +4,36 @@ use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveDateTime, TimeZone
 
 use crate::Res;
 
+/// Looty is used in French as much as in English: both are read, whatever the language of the system.
+fn weekday(word: &str) -> Option<chrono::Weekday> {
+    use chrono::Weekday::*;
+    Some(match word {
+        "lundi" => Mon,
+        "mardi" => Tue,
+        "mercredi" => Wed,
+        "jeudi" => Thu,
+        "vendredi" => Fri,
+        "samedi" => Sat,
+        "dimanche" => Sun,
+        w => return w.parse().ok(),
+    })
+}
+
 pub fn day(text: &str, today: NaiveDate) -> Res<NaiveDate> {
     let word = text.trim().to_lowercase();
     let found = match word.as_str() {
-        "today" => Some(today),
-        "tomorrow" => today.checked_add_days(Days::new(1)),
-        w => match w.strip_prefix('+').map(|n| n.trim_end_matches('d')) {
+        "today" | "aujourd'hui" | "aujourd’hui" => Some(today),
+        "tomorrow" | "demain" => today.checked_add_days(Days::new(1)),
+        w => match w.strip_prefix('+').map(|n| n.trim_end_matches(['d', 'j'])) {
             Some(n) => n.parse().ok().and_then(|n| today.checked_add_days(Days::new(n))),
             None => NaiveDate::parse_from_str(w, "%Y-%m-%d").ok().or_else(|| {
-                let wanted: chrono::Weekday = w.parse().ok()?;
+                let wanted = weekday(w)?;
                 let ahead = (7 + wanted.num_days_from_monday() - today.weekday().num_days_from_monday()) % 7;
                 today.checked_add_days(Days::new(if ahead == 0 { 7 } else { ahead.into() }))
             }),
         },
     };
-    found.ok_or_else(|| format!("\"{text}\" is not a date (today, tomorrow, friday, +3d, 2027-01-31, \"2027-01-31 14:30\")").into())
+    found.ok_or_else(|| format!("\"{text}\" is not a date (today, tomorrow, friday, +3d, 2027-01-31, \"2027-01-31 14:30\"; or demain, vendredi, +3j)").into())
 }
 
 pub fn due(text: &str, today: NaiveDate) -> Res<DateTime<Utc>> {
@@ -88,6 +103,22 @@ mod tests {
         assert_eq!(day("+3d", friday).unwrap(), d("2027-01-04"));
         assert_eq!(day("+3", friday).unwrap(), d("2027-01-04"));
         assert_eq!(day("monday", friday).unwrap(), d("2027-01-04"));
+        for (french, english) in [
+            ("aujourd'hui", "today"),
+            ("Aujourd’hui", "today"),
+            ("Demain", "tomorrow"),
+            ("+3j", "+3d"),
+            ("lundi", "monday"),
+            ("mardi", "tuesday"),
+            ("mercredi", "wednesday"),
+            ("jeudi", "thursday"),
+            ("vendredi", "friday"),
+            ("samedi", "saturday"),
+            ("dimanche", "sunday"),
+        ] {
+            assert_eq!(day(french, friday).unwrap(), day(english, friday).unwrap(), "{french}");
+        }
+        assert_eq!(due("demain 14:30", friday).unwrap(), due("2027-01-02 14:30", friday).unwrap());
         assert_eq!(day("fri", friday).unwrap(), d("2027-01-08"));
         assert_eq!(day("2027-02-28", friday).unwrap(), d("2027-02-28"));
         for bad in ["2027-02-30", "soon", "", "+", "+-1", "+99999999999d"] {
