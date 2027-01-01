@@ -21,7 +21,7 @@ const dueRel = useDueRel()
 const route = useRoute()
 const router = useRouter()
 const { can } = useAccess(wsId)
-const { isDone } = useQuickTask(wsId)
+const { canCheck, isDone, check } = useQuickTask(wsId)
 const groupBy = ref<'due' | 'board'>('due')
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
@@ -81,6 +81,16 @@ watch([panelOpen, root], ([open, el], old) => {
   motion.reserve(el, open ? Math.min(PANEL_WIDTH, (area?.clientWidth ?? 0) - PANEL_MARGIN) : margin, was !== null)
 }, { flush: 'post', immediate: true })
 
+useListNav(root, {
+  enabled: () => !panelOpen.value,
+  actions: {
+    x: (id, row) => {
+      const tk = tasks.value?.find((x) => x.id === id)
+      if (tk && canCheck(tk)) void check(tk, row.querySelector('.mt-check') ?? row)
+    },
+  },
+})
+
 watch([groups, root], () => nextTick(() => root.value && motion.stagger(root.value.querySelectorAll('.mt-row'), { y: 4, each: 0.012 })), { once: true })
 useHead({ title: () => t('nav.myTasks') })
 </script>
@@ -107,7 +117,7 @@ useHead({ title: () => t('nav.myTasks') })
         </div>
         <section v-for="g in groups" :key="g.key" class="mt-group">
           <h2 class="mt-group-title" :class="g.tone">{{ g.label }} <span class="faint tabular">{{ g.items.length }}</span></h2>
-          <NuxtLink v-for="tk in g.items" :key="tk.id" :to="openTaskQuery(tk.id)" :data-task-id="tk.id" class="mt-row" :class="{ done: isDone(tk), open: tk.id === taskId }">
+          <NuxtLink v-for="tk in g.items" :key="tk.id" :to="openTaskQuery(tk.id)" :data-task-id="tk.id" :data-nav-id="tk.id" class="mt-row" :class="{ done: isDone(tk), open: tk.id === taskId }">
             <TaskQuickCheck :task="tk" class="mt-check" />
             <TaskPriorityIcon :priority="tk.priority" :size="14" />
             <span class="mt-title truncate">{{ tk.title }}</span>
@@ -153,6 +163,7 @@ useHead({ title: () => t('nav.myTasks') })
   border-bottom: 1px solid var(--border); transition: background var(--dur-fast), opacity var(--dur-slow);
 }
 .mt-row:hover { background: var(--bg-hover); }
+.mt-row:focus-visible { outline-offset: -2px; }
 .mt-row.done { opacity: 0.45; }
 .mt-mine { font-size: var(--fs-sm); color: var(--accent-text, var(--accent)); flex: none; order: 4; }
 .mt-people { display: flex; flex: none; width: 54px; order: 6; }

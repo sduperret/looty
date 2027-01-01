@@ -95,6 +95,7 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
   { id: 'presence', in: 'preferences', label: 'presence.share', scope: 'device', keywords: 'présence confidentialité privacy position curseur' },
   { id: 'toolbar', in: 'preferences', label: 'toolbar.customizeTitle', keywords: 'barre mise en forme formatting éditeur editor' },
   { id: 'spelling', in: 'preferences', label: 'spell.title', keywords: 'orthographe spell check correcteur dictionnaire' },
+  { id: 'vim', in: 'preferences', label: 'vim.label', keywords: 'vim clavier keyboard raccourcis éditeur editor' },
 
   { id: 'notify-email', in: 'notifications', label: 'settings.notify.emailLabel', keywords: 'mail e-mail alerte' },
   { id: 'notify-push', in: 'notifications', label: 'settings.notify.pushLabel', scope: 'device', keywords: 'push navigateur browser alerte' },
