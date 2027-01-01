@@ -49,6 +49,8 @@ enum Mode {
 struct WriteBody {
     markdown: String,
     mode: Mode,
+    /// Texte lu avant de le modifier : si la page a changé depuis, rien n'est écrit.
+    expected: Option<String>,
 }
 
 async fn write(State(state): State<AppState>, user: AuthUser, Path(page_id): Path<Uuid>, Json(body): Json<WriteBody>) -> ApiResult<Json<Value>> {
@@ -65,7 +67,7 @@ async fn write(State(state): State<AppState>, user: AuthUser, Path(page_id): Pat
     // commentaire est refusé, comme pour un client MCP.
     crate::activity::VIA
         .scope("API".into(), async {
-            ai_tools::change_for_client(&state.pool, &user, page_id, Change::Text(op, &body.markdown), true).await?;
+            ai_tools::change_if_unchanged(&state.pool, &user, page_id, Change::Text(op, &body.markdown), body.expected.as_deref()).await?;
             crate::page::announce_edit(&state, page_id, user.id).await;
             Ok::<_, ApiError>(())
         })
@@ -145,6 +147,19 @@ mod tests {
         assert_eq!(status, 409);
         let content: String = sqlx::query_scalar("SELECT content FROM pages WHERE id = $1").bind(page).fetch_one(&api.pool).await.unwrap();
         assert!(content.contains("a.png"));
+    }
+
+    #[sqlx::test]
+    async fn a_text_changed_meanwhile_is_not_overwritten(pool: PgPool) {
+        let api = Api::new(pool).await;
+        let (tok, page) = (api.token(api.ana, "write", None).await, api.page(None, "doc").await);
+        let put = |text: &str, expected: Option<&Value>| json!({ "markdown": text, "mode": "replace", "expected": expected });
+        assert_eq!(api.call(&tok, "PUT", page, Some(put("# One\n\n- a\n- b", None))).await.0, 200);
+        let read = api.call(&tok, "GET", page, None).await.1["markdown"].clone();
+        assert_eq!(api.call(&tok, "PUT", page, Some(put("Two", Some(&read)))).await.0, 200, "the text as it was read is accepted");
+        let (status, body) = api.call(&tok, "PUT", page, Some(put("Three", Some(&read)))).await;
+        assert!(status == 409 && body["error"].as_str().unwrap().starts_with("page_changed_meanwhile"), "{status} {body}");
+        assert!(api.call(&tok, "GET", page, None).await.1["markdown"].as_str().unwrap().contains("Two"));
     }
 
     #[sqlx::test]

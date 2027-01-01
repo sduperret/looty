@@ -125,7 +125,7 @@ fn schemas() -> Value {
             "allow_subpages": { "type": "boolean", "description": "Edit and manage levels: the person may create sub-pages." }
         }), &["user_id", "role"]),
         "PageUpdate": obj(json!({ "title": { "type": "string" }, "icon": { "type": ["string", "null"] }, "parent_id": { "type": ["string", "null"], "format": "uuid" }, "content": { "type": "string" }, "position": { "type": "number" } }), &[]),
-        "PageMarkdown": obj(json!({ "markdown": { "type": "string" }, "mode": { "type": "string", "enum": ["replace", "append"] } }), &["markdown", "mode"]),
+        "PageMarkdown": obj(json!({ "markdown": { "type": "string" }, "mode": { "type": "string", "enum": ["replace", "append"] }, "expected": { "type": "string", "description": "The Markdown read before changing it: 409 if the page is no longer the same" } }), &["markdown", "mode"]),
         "EventWrite": obj(json!({
             "title": { "type": "string" }, "description": { "type": "string" }, "location": { "type": "string" }, "all_day": { "type": "boolean" },
             "start": { "type": "string", "description": "RFC 3339 instant, or YYYY-MM-DD for an all-day event" },
