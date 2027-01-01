@@ -21,8 +21,15 @@
     New-Item -ItemType Directory -Path $tmp | Out-Null
 
     function Get-LootyFile([string]$from, [string]$to) {
-        try { Invoke-WebRequest -UseBasicParsing -Uri $from -OutFile $to }
-        catch { throw "looty: cannot download ${from}: $($_.Exception.Message)" }
+        foreach ($wait in 1, 3, 0) {
+            try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri $from -OutFile $to; return }
+            catch {
+                $status = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }
+                # A missing file stays missing.
+                if (-not $wait -or $status -eq 404) { throw "looty: cannot download ${from}: $($_.Exception.Message)" }
+                Start-Sleep $wait
+            }
+        }
     }
 
     try {

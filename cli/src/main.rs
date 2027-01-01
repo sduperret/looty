@@ -1,13 +1,14 @@
 mod api;
 mod commands;
 mod config;
+mod fail;
 mod find;
 mod text;
 mod when;
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
+type Res<T> = Result<T, fail::Fail>;
 
 /// The name this program is installed under: on Linux `looty` may be the desktop application, so a hint must not send there.
 fn program() -> &'static str {
@@ -18,9 +19,12 @@ fn program() -> &'static str {
     }
 }
 
+const EXIT_CODES: &str = "\
+Exit codes: 0 done, 1 refused or incomplete, 2 wrong command line, 3 instance out of reach (try later), 4 sign in again.";
+
 /// Tasks, agenda and pages of a Looty instance, from the terminal.
 #[derive(Parser)]
-#[command(version, arg_required_else_help = true)]
+#[command(version, arg_required_else_help = true, after_help = EXIT_CODES)]
 struct Cli {
     /// Instance to use (see `instance list`)
     #[arg(short, long, global = true, env = "LOOTY_INSTANCE_NAME")]
@@ -61,6 +65,8 @@ enum Command {
     /// Read and write pages in Markdown
     #[command(subcommand)]
     Page(Page),
+    /// Check the instance, the token and the choices made here
+    Status,
     /// Print the completion script of a shell
     Completions { shell: clap_complete::Shell },
 }
@@ -205,6 +211,11 @@ enum Page {
         #[arg(long)]
         allow_empty: bool,
     },
+    /// Change a page in your text editor ($VISUAL or $EDITOR)
+    Edit {
+        /// Id, address or exact title
+        page: String,
+    },
     /// Create a page
     New {
         title: String,
@@ -230,6 +241,7 @@ fn run(cli: Cli) -> Res<()> {
         instance: cli.instance,
         workspace: cli.workspace,
         json: cli.json,
+        partial: false.into(),
     };
     match cli.command {
         Command::Login(a) => ctx.login(a),
@@ -242,14 +254,19 @@ fn run(cli: Cli) -> Res<()> {
         Command::Task(Task::Done { tasks, force }) => ctx.task_done(&tasks, force),
         Command::Agenda(a) => ctx.agenda(a),
         Command::Page(p) => ctx.page(p),
+        Command::Status => ctx.status(),
         Command::Completions { .. } => Ok(()),
+    }?;
+    if ctx.partial.into_inner() {
+        return Err("the result above is incomplete".into());
     }
+    Ok(())
 }
 
 fn main() {
     if let Err(e) = run(Cli::parse()) {
         eprintln!("error: {}", text::clean_lines(&e.to_string()));
-        std::process::exit(1);
+        std::process::exit(e.exit_code());
     }
 }
 

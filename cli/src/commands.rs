@@ -1,12 +1,15 @@
 use std::io::{IsTerminal, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::{DateTime, Days, Local, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
-use crate::api::Api;
+use crate::api::{Api, Replay};
 use crate::config::{self, Config, Instance, Named};
+use crate::fail::{Fail, Kind};
 use crate::find::{self, Match};
 use crate::text::{self, line};
 use crate::{program, when, Agenda, Choose, Due, Login, Page, Res, TaskAdd, TaskList};
@@ -15,6 +18,8 @@ pub struct Ctx {
     pub instance: Option<String>,
     pub workspace: Option<String>,
     pub json: bool,
+    /// A workspace could not be read: the command ends with an error, after showing the others.
+    pub partial: AtomicBool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -64,6 +69,21 @@ struct PageRow {
     updated_at: DateTime<Utc>,
 }
 
+/// Most rows the instance lists for a workspace.
+const TASK_LIMIT: usize = 1000;
+
+/// Asks about several workspaces at the same time; the answers keep their order.
+fn each<T: Send>(spaces: &[Space], ask: impl Fn(&Space) -> Res<T> + Sync) -> Vec<Res<T>> {
+    let mut all = Vec::with_capacity(spaces.len());
+    for some in spaces.chunks(6) {
+        std::thread::scope(|scope| {
+            let asked: Vec<_> = some.iter().map(|w| scope.spawn(|| ask(w))).collect();
+            all.extend(asked.into_iter().map(|a| a.join().unwrap_or_else(|_| Err("internal error".into()))));
+        });
+    }
+    all
+}
+
 /// An instance in use, with its entry in the configuration file if it has one.
 struct Session {
     api: Api,
@@ -109,6 +129,12 @@ impl Session {
         let scope = if all { "all" } else { "mine" };
         let mut got = self.api.query(&format!("/api/workspaces/{}/my_tasks", space.id), &[("scope", scope)])?;
         let Value::Array(rows) = got["tasks"].take() else { return Ok(Vec::new()) };
+        if rows.len() >= TASK_LIMIT {
+            eprintln!(
+                "note: {} has more than {TASK_LIMIT} open tasks; only the first ones, by due date, are read",
+                text::clean(&space.name)
+            );
+        }
         rows.into_iter()
             .map(|mut raw| {
                 let mut t: OpenTask = serde_json::from_value(raw.clone())?;
@@ -140,6 +166,28 @@ impl Ctx {
         // A guest only sees the pages shared with them.
         spaces.retain(|w| w.role != "guest");
         Ok(spaces)
+    }
+
+    /// What was read from each workspace. One that refuses does not hide the others.
+    fn readable<T>(&self, spaces: &[Space], got: Vec<Res<T>>) -> Res<Vec<T>> {
+        let mut read = Vec::new();
+        let mut first = None;
+        for (w, r) in spaces.iter().zip(got) {
+            match r {
+                Ok(x) => read.push(x),
+                Err(e) if matches!(e.kind, Kind::Refused | Kind::Other) && spaces.len() > 1 => {
+                    eprintln!("warning: {}: {}", text::clean(&w.name), text::clean_lines(&e.message));
+                    first.get_or_insert(e);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        match first {
+            Some(e) if read.is_empty() => return Err(e),
+            Some(_) => self.partial.store(true, Ordering::Relaxed),
+            None => {}
+        }
+        Ok(read)
     }
 
     /// The one workspace a command writes to.
@@ -373,6 +421,7 @@ impl Ctx {
             None => columns.first().ok_or_else(|| format!("the board \"{}\" has no column", board.name))?,
         };
         let mut body = Map::new();
+        body.insert("id".into(), json!(Uuid::new_v4().to_string()));
         body.insert("title".into(), json!(a.title.join(" ")));
         if !a.labels.is_empty() {
             let known: Vec<Named> = serde_json::from_value(full["labels"].take())?;
@@ -396,7 +445,7 @@ impl Ctx {
             let me = s.api.get("/api/auth/me")?;
             body.insert("assignees".into(), json!([me["user"]["id"]]));
         }
-        let task = s.api.post(&format!("/api/boards/columns/{}/tasks", column.id), &Value::Object(body))?;
+        let task = s.api.create(&format!("/api/boards/columns/{}/tasks", column.id), &Value::Object(body))?;
         let id = task["id"].as_str().unwrap_or("");
         let message = format!("{}  {}  ({} / {})", short(id), task["title"].as_str().unwrap_or(""), board.name, column.name);
         self.done(task.clone(), message);
@@ -406,10 +455,8 @@ impl Ctx {
     pub fn task_list(&self, a: TaskList) -> Res<()> {
         let s = self.session()?;
         let spaces = self.reach(&s)?;
-        let mut tasks = Vec::new();
-        for w in &spaces {
-            tasks.extend(s.open_tasks(w, a.all)?);
-        }
+        let got = each(&spaces, |w| s.open_tasks(w, a.all));
+        let mut tasks: Vec<OpenTask> = self.readable(&spaces, got)?.into_iter().flatten().collect();
         if let Some(wanted) = &a.board {
             let mut boards: Vec<Named> = tasks
                 .iter()
@@ -467,8 +514,10 @@ impl Ctx {
     pub fn task_done(&self, wanted: &[String], force: bool) -> Res<()> {
         let s = self.session()?;
         let mut open = Vec::new();
-        for w in self.reach(&s)? {
-            open.extend(s.open_tasks(&w, true)?);
+        let spaces = self.reach(&s)?;
+        // All of them or nothing: a title must be known to be the only one.
+        for tasks in each(&spaces, |w| s.open_tasks(w, true)) {
+            open.extend(tasks?);
         }
         // Everything is found before anything is changed: a mistyped title does not leave half the work done.
         let mut todo: Vec<&OpenTask> = Vec::new();
@@ -496,12 +545,15 @@ impl Ctx {
                 line(&format!("{}  already done", short(id)));
             }
         }
+        let mut failed = None;
         for t in todo {
-            let after = s
-                .api
-                .put(&format!("/api/boards/tasks/{}/toggle_validation", t.id), None)
-                .map_err(|e| format!("\"{}\": {e}", t.title))?;
-            let complete = after["is_completed"] == true;
+            let complete = match self.complete(&s, &spaces, t) {
+                Ok(c) => c,
+                Err(e) => {
+                    failed = Some(e.told(|m| format!("\"{}\": {m}", t.title)));
+                    break;
+                }
+            };
             out.push(json!({ "id": t.id, "is_completed": complete, "changed": true }));
             if !self.json {
                 let note = if complete { "" } else { "  (your part; others still have theirs to do)" };
@@ -511,7 +563,24 @@ impl Ctx {
         if self.json {
             line(&json!(out).to_string());
         }
-        Ok(())
+        failed.map_or(Ok(()), Err)
+    }
+
+    /// Completes an open task and says whether it is complete for everyone. The instance only knows how to toggle, so
+    /// without an answer the task is read again before anything is sent a second time.
+    fn complete(&self, s: &Session, spaces: &[Space], t: &OpenTask) -> Res<bool> {
+        let path = format!("/api/boards/tasks/{}/toggle_validation", t.id);
+        let toggle = || s.api.put(&path, None, Replay::Once).map(|after| after["is_completed"] == true);
+        match toggle() {
+            Err(e) if e.unsure => {
+                let space = spaces.iter().find(|w| t.raw["workspace_id"] == w.id.as_str()).ok_or("unknown workspace")?;
+                match s.open_tasks(space, true)?.iter().find(|x| x.id == t.id) {
+                    Some(x) if !x.done_by_me => toggle(),
+                    now => Ok(now.is_none()),
+                }
+            }
+            done => done,
+        }
     }
 
     // --- Agenda ---
@@ -524,10 +593,12 @@ impl Ctx {
         let s = self.session()?;
         let mut events: Vec<(Event, Value)> = Vec::new();
         let mut tasks = Vec::new();
-        for w in self.reach(&s)? {
-            let mut got = s
-                .api
-                .query(&format!("/api/workspaces/{}/calendars/events", w.id), &[("from", &from), ("to", &to)])?;
+        let spaces = self.reach(&s)?;
+        let got = each(&spaces, |w| {
+            let path = format!("/api/workspaces/{}/calendars/events", w.id);
+            Ok((s.api.query(&path, &[("from", &from), ("to", &to)])?, s.open_tasks(w, false)?))
+        });
+        for (mut got, due) in self.readable(&spaces, got)? {
             if let Value::Array(rows) = got["events"].take() {
                 for raw in rows {
                     let e: Event = serde_json::from_value(raw.clone())?;
@@ -538,7 +609,7 @@ impl Ctx {
                     }
                 }
             }
-            tasks.extend(s.open_tasks(&w, false)?);
+            tasks.extend(due);
         }
         let now = today();
         tasks.retain(|t| {
@@ -651,39 +722,138 @@ impl Ctx {
                 if markdown.trim().is_empty() && !(allow_empty && !append) {
                     return Err("nothing to write: the text is empty (--allow-empty erases the page)".into());
                 }
-                let s = self.session()?;
-                let id = self.page_id(&s, &page, Match::Exact)?;
-                self.write(&s, &id, &markdown, if append { "append" } else { "replace" })?;
+                let mode = if append { "append" } else { "replace" };
+                let sent = self.session().and_then(|s| {
+                    let id = self.page_id(&s, &page, Match::Exact)?;
+                    self.write(&s, &id, &markdown, mode, None)
+                });
+                sent.map_err(|e| keep(e, file.as_deref(), &markdown))?;
             }
             Page::New { title, file, parent, personal } => {
                 let markdown = match &file {
                     None if std::io::stdin().is_terminal() => String::new(),
                     f => text::input(f.as_deref())?,
                 };
-                let s = self.session()?;
-                let ws = self.space(&s)?.id;
-                let mut body = json!({ "title": title, "personal": personal });
-                if let Some(p) = parent {
-                    body["parent_id"] = json!(self.page_id(&s, &p, Match::Exact)?);
-                }
-                let made = s.api.post(&format!("/api/workspaces/{ws}/pages"), &body)?;
-                let id = made["id"].as_str().ok_or("unexpected answer from the instance")?;
-                if markdown.trim().is_empty() {
-                    self.done(json!({ "id": id, "workspace_id": ws }), format!("{}/w/{ws}/doc/{id}", s.saved.url));
-                } else {
-                    self.write(&s, id, &markdown, "append")
-                        .map_err(|e| format!("the page {id} was created, but its text was not written: {e}"))?;
-                }
+                self.create_page(title, parent, personal, &markdown)
+                    .map_err(|e| keep(e, file.as_deref(), &markdown))?;
             }
+            Page::Edit { page } => self.edit(&page)?,
         }
         std::io::stdout().flush().ok();
         Ok(())
     }
 
-    fn write(&self, s: &Session, id: &str, markdown: &str, mode: &str) -> Res<()> {
+    fn create_page(&self, title: String, parent: Option<String>, personal: bool, markdown: &str) -> Res<()> {
+        let s = self.session()?;
+        let ws = self.space(&s)?.id;
+        let mut body = json!({ "id": Uuid::new_v4().to_string(), "title": title, "personal": personal });
+        if let Some(p) = parent {
+            body["parent_id"] = json!(self.page_id(&s, &p, Match::Exact)?);
+        }
+        let made = s.api.create(&format!("/api/workspaces/{ws}/pages"), &body)?;
+        let id = made["id"].as_str().ok_or("unexpected answer from the instance")?;
+        if markdown.trim().is_empty() {
+            self.done(json!({ "id": id, "workspace_id": ws }), format!("{}/w/{ws}/doc/{id}", s.saved.url));
+        } else {
+            self.write(&s, id, markdown, "replace", None)
+                .map_err(|e| e.told(|m| format!("the page {id} was created, but its text was not written: {m}")))?;
+        }
+        Ok(())
+    }
+
+    /// Opens the text of a page in an editor, and writes it back if nobody changed the page in the meantime.
+    fn edit(&self, page: &str) -> Res<()> {
+        let s = self.session()?;
+        let id = self.page_id(&s, page, Match::Exact)?;
+        let got = s.api.get(&format!("/api/pages/{id}/markdown"))?;
+        let before = got["markdown"].as_str().ok_or("unexpected answer from the instance")?;
+        if got["can_edit"] == false {
+            return Err("you can read this page, not change it".into());
+        }
+        if got["omitted"].as_array().is_some_and(|o| !o.is_empty()) {
+            return Err("this page holds more than Markdown can carry; edit it in Looty".into());
+        }
+        let file = std::env::temp_dir().join(format!("looty-{}.md", Uuid::new_v4().simple()));
+        let text = format!("{}\n", before.trim_end_matches('\n'));
+        config::write_private(&file, text.as_bytes()).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+        let kept = |e: Fail| e.told(|m| format!("{m}\nYour text is kept in {}", file.display()));
+        let opened = std::time::Instant::now();
+        let after = open_editor(&file).and_then(|()| text::input(file.to_str())).map_err(kept)?;
+        if after == text {
+            let _ = std::fs::remove_file(&file);
+            eprintln!("Nothing changed.");
+            if opened.elapsed().as_secs() < 2 {
+                eprintln!("If your editor opens its own window, make it wait: for example EDITOR=\"code --wait\".");
+            }
+            return Ok(());
+        }
+        if after.trim().is_empty() {
+            return Err(kept("the text is empty: nothing was written".into()));
+        }
+        self.write(&s, &id, &after, "replace", Some(before)).map_err(kept)?;
+        let _ = std::fs::remove_file(&file);
+        Ok(())
+    }
+
+    // --- Status ---
+
+    pub fn status(&self) -> Res<()> {
+        let s = self.session()?;
+        let start = std::time::Instant::now();
+        let health = s.api.get("/api/health")?;
+        let took = start.elapsed().as_millis();
+        let version = health["version"].as_str().unwrap_or("?");
+        let me = s.api.get("/api/auth/me")?;
+        let user = me["user"]["name"].as_str().unwrap_or("?");
+        let spaces = s.spaces()?;
+        // No page has this id: only the way the instance says so matters.
+        let markdown = !matches!(s.api.get(&format!("/api/pages/{}/markdown", Uuid::nil())), Err(e) if e.kind == Kind::Outdated);
+        let file = if s.name.is_some() {
+            config::path()?.display().to_string()
+        } else {
+            "none (LOOTY_URL)".into()
+        };
+        if self.json {
+            line(
+                &json!({ "url": s.saved.url, "instance": s.name, "version": version, "user": user, "workspaces": spaces.len(),
+                "workspace": s.saved.workspace, "board": s.saved.board, "page_markdown": markdown, "cli_version": env!("CARGO_PKG_VERSION") })
+                .to_string(),
+            );
+            return Ok(());
+        }
+        let chosen = |n: &Option<Named>| n.as_ref().map_or("none chosen".to_string(), |n| n.name.clone());
+        let pages = if markdown { "yes" } else { "no: the instance needs an update" };
+        let rows = [
+            ("Instance", format!("{} (Looty {version}, {took} ms)", s.saved.url)),
+            ("Signed in as", user.to_string()),
+            ("Workspaces", format!("{} (default: {})", spaces.len(), chosen(&s.saved.workspace))),
+            ("Board", chosen(&s.saved.board)),
+            ("Markdown pages", pages.to_string()),
+            ("Settings", file),
+            ("This program", env!("CARGO_PKG_VERSION").to_string()),
+        ];
+        text::print(&text::table(&rows.map(|(k, v)| vec![k.to_string(), v])));
+        Ok(())
+    }
+
+    fn write(&self, s: &Session, id: &str, markdown: &str, mode: &str, expected: Option<&str>) -> Res<()> {
+        let mut body = json!({ "markdown": markdown, "mode": mode });
+        if let Some(e) = expected {
+            body["expected"] = json!(e);
+        }
+        // Sent twice, a whole text is the same text; an addition would be there twice, and a comparison would see its own change.
+        let replay = if mode == "replace" && expected.is_none() {
+            Replay::Safe
+        } else {
+            Replay::Once
+        };
         let got = s
             .api
-            .put(&format!("/api/pages/{id}/markdown"), Some(&json!({ "markdown": markdown, "mode": mode })))?;
+            .put(&format!("/api/pages/{id}/markdown"), Some(&body), replay)
+            .map_err(|e| match e.unsure {
+                true => e.told(|m| format!("{m}\nThe text may have been added all the same: look at the page before sending it again")),
+                false => e,
+            })?;
         let address = format!("{}/w/{}/doc/{id}", s.saved.url, got["workspace_id"].as_str().unwrap_or(""));
         self.done(got, address);
         Ok(())
@@ -708,10 +878,48 @@ impl Ctx {
             None => s.spaces()?,
         };
         let mut pages: Vec<PageRow> = Vec::new();
-        for w in spaces {
-            pages.extend(serde_json::from_value::<Vec<PageRow>>(s.api.get(&format!("/api/workspaces/{}/pages", w.id))?)?);
+        let list = |w: &Space| Ok(serde_json::from_value::<Vec<PageRow>>(s.api.get(&format!("/api/workspaces/{}/pages", w.id))?)?);
+        for some in each(&spaces, list) {
+            pages.extend(some?);
         }
         Ok(find::one(&pages, wanted, how, "page", |p| &p.id, |p| &p.title)?.id.clone())
+    }
+}
+
+/// Text that came through a pipe is nowhere else: a failure must not lose it. One file, always the last text.
+fn keep(e: Fail, file: Option<&str>, markdown: &str) -> Fail {
+    if file.is_some_and(|f| f != "-") || markdown.trim().is_empty() {
+        return e;
+    }
+    let Ok(path) = config::path().map(|p| p.with_file_name("unsent.md")) else {
+        return e;
+    };
+    match config::write_private(&path, markdown.as_bytes()) {
+        Ok(()) => e.told(|m| format!("{m}\nThe text is kept in {}", path.display())),
+        Err(_) => e,
+    }
+}
+
+/// The editor may come with options (`code --wait`): the system's shell reads the line, as for git.
+fn open_editor(file: &Path) -> Res<()> {
+    let set = ["VISUAL", "EDITOR"].iter().find_map(|v| std::env::var(v).ok().filter(|e| !e.trim().is_empty()));
+    #[cfg(windows)]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+        let mut c = std::process::Command::new("cmd");
+        c.raw_arg(format!("/D /S /C \"{} \"{}\"\"", set.as_deref().unwrap_or("notepad"), file.display()));
+        c
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut c = std::process::Command::new("sh");
+        c.arg("-c").arg(format!("{} \"$1\"", set.as_deref().unwrap_or("vi"))).arg("sh").arg(file);
+        c
+    };
+    match command.status() {
+        Ok(s) if s.success() => Ok(()),
+        Ok(_) => Err("the editor ended with an error: nothing was written".into()),
+        Err(e) => Err(format!("cannot open the editor: {e}").into()),
     }
 }
 

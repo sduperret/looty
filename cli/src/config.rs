@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::fail::{Fail, Kind};
 use crate::Res;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -69,7 +70,9 @@ impl Config {
     pub fn load() -> Res<Config> {
         let path = path()?;
         match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{} is not valid: {e}", path.display()).into()),
+            Ok(text) => {
+                serde_json::from_str(&text).map_err(|e| format!("{} is not valid: {e}; correct it, or delete it and sign in again", path.display()).into())
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
             Err(e) => Err(format!("cannot read {}: {e}", path.display()).into()),
         }
@@ -99,7 +102,10 @@ impl Config {
         }
         let name = match wanted.or(self.default.as_deref()) {
             Some(n) => n,
-            None => return Err(format!("not signed in; run: {} login https://your-instance", crate::program()).into()),
+            None => {
+                let hint = format!("not signed in; run: {} login https://your-instance", crate::program());
+                return Err(Fail::new(Kind::SignIn, hint));
+            }
         };
         let instance = self.instances.get(name).ok_or_else(|| {
             let known: Vec<&str> = self.instances.keys().map(String::as_str).collect();
@@ -111,7 +117,10 @@ impl Config {
 
 /// Written next to the target then renamed: an interruption never leaves half a file, and the token is never
 /// readable by others, even for an instant.
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    // A file kept elsewhere and linked here stays a link.
+    let real = std::fs::canonicalize(path).ok().filter(|_| path.is_symlink());
+    let path = real.as_deref().unwrap_or(path);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -124,12 +133,23 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
-        std::fs::rename(&tmp, path)
+        replace(&tmp, path)
     });
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     done
+}
+
+/// Windows refuses to replace a file that another program (antivirus, another `looty`) is reading: that lasts an instant.
+fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    for _ in 0..10 {
+        match std::fs::rename(from, to) {
+            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => std::thread::sleep(std::time::Duration::from_millis(50)),
+            done => return done,
+        }
+    }
+    std::fs::rename(from, to)
 }
 
 /// The address of the instance, from the one of any of its pages as copied from a browser.

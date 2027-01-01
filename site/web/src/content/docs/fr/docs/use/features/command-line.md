@@ -58,9 +58,12 @@ looty page get "Notes de réunion" > notes.md
 looty page push "Notes de réunion" notes.md
 date | looty page push "Journal" --append
 looty page new "Rapport" rapport.md
+looty page edit "Notes de réunion"
 ```
 
 `push` remplace le texte de la page ; la version précédente reste dans son historique. C’est refusé si la page contient des images, des contenus intégrés ou des commentaires, que Markdown perdrait : utilisez `--append`, ou modifiez la page dans Looty.
+
+`edit` ouvre la page dans votre éditeur de texte (`$EDITOR`) et la réécrit à la fermeture. Si quelqu’un a modifié la page entre-temps, rien n’est écrasé et votre texte est gardé dans un fichier.
 
 :::caution[Windows PowerShell 5 et les accents]
 Le PowerShell fourni avec Windows abîme les accents dans les tubes et avec `>`. Passez par des fichiers : `looty page get "Notes" -o notes.md`, puis `looty page push "Notes" notes.md`. PowerShell 7.4 et suivants n’ont pas ce problème.
@@ -68,9 +71,13 @@ Le PowerShell fourni avec Windows abîme les accents dans les tubes et avec `>`.
 
 ## Dans des scripts
 
-Ajoutez `--json` à n’importe quelle commande. Sans fichier de configuration, définissez `LOOTY_URL` et `LOOTY_API_TOKEN` (et `LOOTY_ALLOW_HTTP=1` si l’adresse est en simple `http://`). Une commande qui échoue se termine avec un code différent de 0.
+Ajoutez `--json` à n’importe quelle commande. Sans fichier de configuration, définissez `LOOTY_URL` et `LOOTY_API_TOKEN` (et `LOOTY_ALLOW_HTTP=1` si l’adresse est en simple `http://`). Codes de sortie : 0 fait, 1 refusé ou incomplet, 2 commande mal écrite, 3 instance injoignable (à réessayer plus tard), 4 connexion à refaire.
+
+Si l’instance redémarre, la commande réessaie pendant quelques secondes, sans rien créer en double. Un texte envoyé par un tube qui n’a pas pu partir est gardé dans un fichier, nommé dans le message.
 
 ## En cas de problème
+
+`looty status` vérifie l’instance, sa version, le jeton et vos choix par défaut.
 
 - **`looty` est introuvable** juste après l’installation : ouvrez un nouveau terminal (dans un éditeur, redémarrez l’éditeur).
 - **`which workspace?` ou `which board?`** : vous en avez plusieurs. Choisissez une fois pour toutes avec `looty workspace use NOM` et `looty board use NOM`.

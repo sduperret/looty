@@ -18,9 +18,10 @@ die() {
 
 fetch() {
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsSL --retry 2 -o "$2" "$1"
+		# A connection that stalls is given up, then tried again.
+		curl -fsSL --connect-timeout 15 --speed-limit 100 --speed-time 30 --retry 3 -o "$2" "$1"
 	elif command -v wget >/dev/null 2>&1; then
-		wget -q -O "$2" "$1"
+		wget -q -T 30 -O "$2" "$1" || wget -q -T 30 -O "$2" "$1"
 	else
 		die "curl or wget is needed"
 	fi

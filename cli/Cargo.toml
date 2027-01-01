@@ -22,7 +22,7 @@ unicode-width = "0.2"
 # ring rather than aws-lc: no C toolchain beyond a compiler, on every target (as in bridge/).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier", "json"] }
-uuid = "1"
+uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -58,9 +58,12 @@ looty page get "Meeting notes" > notes.md
 looty page push "Meeting notes" notes.md
 date | looty page push "Journal" --append
 looty page new "Report" report.md
+looty page edit "Meeting notes"
 ```
 
 `push` replaces the text of the page; the previous version stays in its history. It is refused if the page holds images, embeds or comments, which Markdown would lose: use `--append`, or edit the page in Looty.
+
+`edit` opens the page in your text editor (`$EDITOR`) and writes it back when you close it. If someone changed the page in the meantime, nothing is overwritten and your text is kept in a file.
 
 :::caution[Windows PowerShell 5 and accents]
 The PowerShell that comes with Windows damages accents in pipes and with `>`. Use files there: `looty page get "Notes" -o notes.md`, then `looty page push "Notes" notes.md`. PowerShell 7.4 and later have no such problem.
@@ -68,9 +71,13 @@ The PowerShell that comes with Windows damages accents in pipes and with `>`. Us
 
 ## In scripts
 
-Add `--json` to any command. Without a configuration file, set `LOOTY_URL` and `LOOTY_API_TOKEN` (and `LOOTY_ALLOW_HTTP=1` if the address is in plain `http://`). A command that fails ends with a code other than 0.
+Add `--json` to any command. Without a configuration file, set `LOOTY_URL` and `LOOTY_API_TOKEN` (and `LOOTY_ALLOW_HTTP=1` if the address is in plain `http://`). Exit codes: 0 done, 1 refused or incomplete, 2 wrong command line, 3 instance out of reach (try later), 4 sign in again.
+
+If the instance is restarting, the command tries again for a few seconds, without creating anything twice. Piped text that could not be sent is kept in a file, named in the message.
 
 ## If something goes wrong
+
+`looty status` checks the instance, its version, the token and your default choices.
 
 - **`looty` is not found** right after installing: open a new terminal (in an editor, restart the editor).
 - **`which workspace?` or `which board?`**: you have several. Choose once with `looty workspace use NAME` and `looty board use NAME`.

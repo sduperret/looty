@@ -12,6 +12,9 @@ Context (issue 665): people who live in a terminal, or keep their hands on the k
 - **An access token (ADR 0014), never a password or a session.** The limits people know already apply: read-only, chosen workspaces, expiry, revocation.
 - **The token is in a file only its owner can read**, not in the system's keyring: a keyring needs a desktop session on Linux, which a server or a CI job does not have. Same choice as `gh` or `npm` without a keyring.
 - **It never guesses when it writes.** An exact title or an id; two matches are an error. `task done` reads the open tasks first, because the route toggles: running it twice must not reopen a task.
+- **Requests are tried again only when that is harmless.** Reads, and whole replacements. Creations carry an `id` chosen here, which the instance already recognizes for the offline apps. The toggle of a task is never repeated blindly: the task is read again first. An addition to a page is not repeated at all.
+- **Nothing typed or piped is lost**: text that could not be written is kept in a file.
+- **`page edit` sends the text it started from** (`expected`), compared by the instance in the same transaction as the write.
 - **Titles are printed without control characters**: they are written by other people and must not drive the terminal.
 - **TLS uses the system's certificates**, for instances behind a private authority. Redirects are not followed, so the token only goes to the address given.
 

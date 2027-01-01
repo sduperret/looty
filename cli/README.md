@@ -10,6 +10,7 @@ looty task done 3f2a91bc
 looty agenda                               # events and due tasks of the day
 looty page get "Meeting notes" > notes.md
 looty page push "Meeting notes" notes.md
+looty page edit "Meeting notes"            # in $EDITOR
 git log --oneline -5 | looty page push "Journal" --append
 ```
 
@@ -53,6 +54,23 @@ The instance needs a version with `/api/pages/{page}/markdown` for `page get`, `
 **Several instances**: run `looty login` for each one (`--name work`), then `looty instance use work`, or `-i work` for one command.
 
 **Without a file** (CI): set `LOOTY_URL` and `LOOTY_API_TOKEN`. An `http://` address other than this machine also needs `LOOTY_ALLOW_HTTP=1`, as the token travels in clear.
+
+## When the network or the instance fails
+
+- A request that finds the instance restarting is tried again for a few seconds. A task or a page is never created twice, and a task is never reopened by a second try.
+- `page push --append` is not sent again when the answer is lost, as the text could be there twice: the message says to look at the page.
+- Text that came through a pipe and could not be written is kept in `unsent.md`, next to the configuration file (the last one only).
+- `page edit` writes nothing if someone changed the page while your editor was open; your text stays in a file.
+- If one workspace cannot be read, `task list` and `agenda` show the others, warn, and end with code 1.
+- `looty status` checks the instance, the token and the choices made here.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | done |
+| 1 | refused, or incomplete |
+| 2 | wrong command line |
+| 3 | instance out of reach: try later |
+| 4 | not signed in, or the token no longer works or cannot write |
 
 ## Good to know
 
