@@ -37,11 +37,11 @@ Un **projet** est une page qui contient des fichiers : un petit site web, un doc
 
 [Typst](https://typst.app/docs) est un langage de composition à la syntaxe plus légère que LaTeX. Un **projet Typst** part d’un modèle (article, rapport, présentation, lettre ou vide), se modifie à plusieurs en même temps et se compile en PDF sur le serveur Looty. Il n’y a rien à installer.
 
-- **Aperçu pendant la frappe** : le PDF est recompilé après chaque pause (coupez *Auto* pour ne compiler qu’avec Ctrl+S). Il reste à l’endroit où vous lisez.
+- **Aperçu pendant la frappe** : le PDF est recompilé après chaque pause, plus longue si le document est long à compiler (coupez *Auto* pour ne compiler qu’avec Ctrl+S). Il reste à l’endroit où vous lisez.
 - **Aperçu synchronisé** : le PDF suit le curseur (le bouton en forme de cible le coupe), et un **double clic dans le PDF** ramène à la ligne correspondante.
 - **Erreurs** : elles sont listées sous la barre d’outils, un clic mène à la ligne. Le dernier PDF réussi reste visible.
 - **Polices** : le serveur utilise celles fournies avec Typst (Libertinus Serif, New Computer Modern, DejaVu Sans Mono) et celles du projet. Pour une autre police, déposez son fichier `.ttf` ou `.otf` dans le projet, puis `#set text(font: "Son nom")`.
-- **Paquets** : quand un document importe un paquet de [Typst Universe](https://typst.app/universe) que l’instance n’a pas (`#import "@preview/cetz:0.3.4"`), le panneau l’indique et une personne qui peut modifier le projet l’ajoute avec **Installer et recompiler**. Il sert ensuite à tous les projets Typst de l’instance. L’administration peut couper la fonction et retirer des paquets dans *Administration > Instance > Paquets Typst*.
+- **Paquets** : quand un document importe un paquet de [Typst Universe](https://typst.app/universe) que l’instance n’a pas (`#import "@preview/cetz:0.3.4"`), le panneau l’indique et une personne qui peut modifier le projet l’ajoute avec **Installer et recompiler**. Il sert ensuite à tous les projets Typst de l’instance. L’administration peut couper la fonction et retirer des paquets dans *Administration > Instance > Paquets Typst*, où chaque paquet montre sa taille et sa dernière utilisation.
 - **Partage** : le lien public d’une page, la vue de lecture et les portails montrent le dernier PDF compilé, jamais les sources (sauf si un portail les propose).
 
 ## Paquets LaTeX manquants
@@ -50,7 +50,7 @@ Le serveur a une large sélection de TeX Live, pas tout. Quand un document deman
 
 - Si vous pouvez modifier le projet, **Installer et recompiler** télécharge ce paquet depuis TeX Live, l'ajoute à l'instance et recompile ; s'il manque ensuite un autre fichier, il continue tout seul (dix paquets au plus par clic).
 - Un paquet est ajouté **pour toute l'instance** : tous les projets LaTeX compilés sur le serveur peuvent ensuite s'en servir. Il est rangé avec les fichiers de l'instance et survit donc aux mises à jour.
-- L'administration peut couper la fonction et retirer des paquets dans *Administration > Instance > Paquets LaTeX*. Elle est indisponible dans la démo.
+- L'administration peut couper la fonction et retirer des paquets dans *Administration > Instance > Paquets LaTeX*. Chaque paquet montre sa taille et sa dernière utilisation, et **Retirer les paquets inutilisés** retire ceux qu'aucune compilation n'a lus depuis 90 jours. Elle est indisponible dans la démo.
 - Les images EPS (`\includegraphics{logo.eps}`) sont converties en PDF par Looty avant la compilation, car le serveur ne laisse jamais LaTeX lancer de programme externe.
 - Un fichier qui n'est dans aucun paquet TeX Live (souvent un fichier du projet mal nommé ou pas envoyé) affiche *introuvable dans TeX Live* : corrigez son nom ou ajoutez-le au projet.
 - Un projet compilé sur **votre PC** (tunnel) ou par l'application de bureau utilise le TeX de cet ordinateur : Looty indique le paquet et la commande à lancer (`tlmgr install …`, la console MiKTeX, ou les paquets `texlive-*` sous Debian et Ubuntu) et n'installe jamais rien sur votre ordinateur.

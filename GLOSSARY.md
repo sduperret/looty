@@ -149,7 +149,7 @@ Fichier Python du projet (hors notebook) qu'une cellule peut importer par son no
 _Avoid_: script, librairie locale
 
 **Paquet LaTeX de l'instance**:
-Paquet TeX Live ajouté à l'installation LaTeX d'une instance, en plus de ceux qu'elle a d'origine, parce qu'un projet en avait besoin. Il sert ensuite à tous les projets LaTeX compilés sur l'instance (pas à ceux compilés sur un PC par le tunnel). Il n'entre que par un geste explicite d'une personne qui peut modifier le projet (« Installer et recompiler »), l'administration peut couper la fonction et retirer un paquet. À ne pas confondre avec les dépendances du projet des notebooks, propres à un projet.
+Paquet TeX Live ajouté à l'installation LaTeX d'une instance, en plus de ceux qu'elle a d'origine, parce qu'un projet en avait besoin. Il sert ensuite à tous les projets LaTeX compilés sur l'instance (pas à ceux compilés sur un PC par le tunnel). Il n'entre que par un geste explicite d'une personne qui peut modifier le projet (« Installer et recompiler »), l'administration peut couper la fonction, retirer un paquet ou retirer d'un coup les paquets inutilisés (qu'aucune compilation n'a lus depuis 90 jours). À ne pas confondre avec les dépendances du projet des notebooks, propres à un projet.
 _Avoid_: dépendance LaTeX, extension, package
 
 **Paquet Typst de l'instance**:

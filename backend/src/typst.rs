@@ -14,23 +14,33 @@ use chrono::{DateTime, Utc};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Component, Path as FsPath, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::access::AuthUser;
 use crate::error::{ApiError, ApiResult};
-use crate::latex::{copy_project, save_output, Job};
+use crate::latex::{output_path, save_output, write_project, Job};
+use crate::latex_packages::UNUSED_DAYS;
 use crate::latex_plan::read_regular;
-use crate::projects::{project_for, Need, Project};
+use crate::projects::{all_files, project_for, FileRow, Need, Project};
 use crate::state::AppState;
 
 pub(crate) const MAIN: &str = "main.typ";
 
-static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
+/// Compilations simultanées : deux, et davantage sur une machine qui a plus de quatre cœurs.
+static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(2, 6))));
+/// Une compilation à la fois par projet, dans l'ordre des demandes : la plus récente écrit le PDF en dernier. Deux projets qui
+/// partagent un verrou s'attendent, sans autre effet.
+static TURNS: LazyLock<Vec<tokio::sync::Mutex<()>>> = LazyLock::new(|| (0..64).map(|_| tokio::sync::Mutex::new(())).collect());
+/// Derniers résultats réussis (projet, empreinte, réponse) : plusieurs personnes sur un même document demandent la même
+/// compilation à chaque pause de frappe, une seule la fait.
+static DONE: Mutex<VecDeque<(Uuid, u64, Value)>> = Mutex::new(VecDeque::new());
+const MAX_DONE: usize = 16;
 #[cfg(not(test))]
 const TIMEOUT: Duration = Duration::from_secs(30);
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -51,10 +61,21 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
 pub(crate) async fn compile(state: &AppState, user: &AuthUser, p: &Project, overrides: &HashMap<Uuid, String>) -> ApiResult<Value> {
     let main = p.settings["main"].as_str().unwrap_or(MAIN);
     let busy = || ApiError::bad_request("typst_busy");
-    let _slot = tokio::time::timeout(QUEUE_TIMEOUT, SLOTS.acquire()).await.map_err(|_| busy())?.map_err(|_| busy())?;
+    let wait = async {
+        let turn = TURNS[(p.id.as_u128() % TURNS.len() as u128) as usize].lock().await;
+        SLOTS.acquire().await.map(|slot| (turn, slot))
+    };
+    let _place = tokio::time::timeout(QUEUE_TIMEOUT, wait).await.map_err(|_| busy())?.map_err(|_| busy())?;
     let started = Instant::now();
+    let files = all_files(state, p.id).await?;
+    let print = fingerprint(&files, main, overrides);
+    if let Some(done) = remembered(p.id, print).filter(|_| output_path(p.id).is_file()) {
+        return Ok(done);
+    }
     let job = Job::new().map_err(internal)?;
-    copy_project(state, p.id, main, &job.src(), overrides).await?.ok_or_else(|| ApiError::bad_request("typst_no_main"))?;
+    if !write_project(&files, main, &job.src(), overrides).await? {
+        return Err(ApiError::bad_request("typst_no_main"));
+    }
     job.hand_over().map_err(internal)?;
     let report = run(&job, main).await?;
     let pdf = read_regular(&job.output()).filter(|b| !b.is_empty());
@@ -64,9 +85,10 @@ pub(crate) async fn compile(state: &AppState, user: &AuthUser, p: &Project, over
         save_output(p.id, pdf).await?;
     }
     sqlx::query("UPDATE projects SET last_build_at = CASE WHEN $2 THEN NOW() ELSE last_build_at END, last_build_ok = $2 WHERE id = $1").bind(p.id).bind(ok).execute(&state.pool).await?;
+    mark_used(state, &report.used).await?;
     let missing: Vec<Value> = report.missing.iter().map(|m| json!({ "file": m, "package": Spec::parse(m).map(|_| m) })).collect();
     let can_install = missing.iter().any(|m| !m["package"].is_null()) && enabled(state).await && project_for(state, user, p.id, Need::Write).await.is_ok();
-    Ok(json!({
+    let answer = json!({
         "ok": ok,
         "pdf": ok,
         "engine": "typst",
@@ -76,7 +98,41 @@ pub(crate) async fn compile(state: &AppState, user: &AuthUser, p: &Project, over
         "can_install": can_install,
         "positions": report.positions,
         "log": "",
-    }))
+    });
+    remember(p.id, print, ok.then_some(&answer));
+    Ok(answer)
+}
+
+/// Tout ce dont le PDF dépend, sauf les paquets (voir [`forget`]). La date compte : un document peut afficher celle du jour.
+fn fingerprint(files: &[FileRow], main: &str, overrides: &HashMap<Uuid, String>) -> u64 {
+    let mut h = DefaultHasher::new();
+    (main, Utc::now().date_naive()).hash(&mut h);
+    for f in files {
+        let text = overrides.get(&f.id).or(f.content.as_ref()).filter(|_| f.blob_path.is_none());
+        (&f.path, f.is_dir, &f.blob_path, text.map_or("", String::as_str)).hash(&mut h);
+    }
+    h.finish()
+}
+
+fn remembered(project: Uuid, print: u64) -> Option<Value> {
+    DONE.lock().ok()?.iter().find(|(p, h, _)| (*p, *h) == (project, print)).map(|(_, _, v)| v.clone())
+}
+
+/// Un échec efface le résultat précédent : revenir au texte d'avant recompile, et le projet n'est plus marqué en erreur.
+fn remember(project: Uuid, print: u64, answer: Option<&Value>) {
+    let Ok(mut done) = DONE.lock() else { return };
+    done.retain(|(p, _, _)| *p != project);
+    while done.len() >= MAX_DONE {
+        done.pop_front();
+    }
+    done.extend(answer.map(|a| (project, print, a.clone())));
+}
+
+/// Après le retrait d'un paquet : un document qui l'importe doit le dire à la prochaine compilation.
+fn forget() {
+    if let Ok(mut done) = DONE.lock() {
+        done.clear();
+    }
 }
 
 /// Lance `backend typst-compile` ; le PDF arrive dans `job.output()`.
@@ -261,6 +317,20 @@ pub async fn install(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     Ok(Json(json!({ "package": req.package.trim() })))
 }
 
+/// Note la dernière utilisation, à un jour près : une compilation suit chaque pause de frappe.
+async fn mark_used(state: &AppState, packages: &[String]) -> ApiResult<()> {
+    let (names, versions): (Vec<String>, Vec<String>) = packages.iter().filter_map(|p| Spec::parse(p)).map(|s| (s.name, s.version)).unzip();
+    if names.is_empty() {
+        return Ok(());
+    }
+    sqlx::query("UPDATE typst_packages SET last_used_at = NOW() WHERE (name, version) IN (SELECT * FROM UNNEST($1::text[], $2::text[])) AND last_used_at < NOW() - INTERVAL '1 day'")
+        .bind(names)
+        .bind(versions)
+        .execute(&state.pool)
+        .await?;
+    Ok(())
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 pub struct InstalledPackage {
     name: String,
@@ -268,31 +338,66 @@ pub struct InstalledPackage {
     installed_at: DateTime<Utc>,
     installed_by_name: Option<String>,
     project_name: Option<String>,
+    last_used_at: DateTime<Utc>,
+    unused: bool,
+    #[sqlx(skip)]
+    size: u64,
 }
 
 /// `GET /api/admin/typst-packages` : paquets ajoutés à l'instance.
 pub async fn admin_list(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     crate::admin::require_super_admin(&user)?;
-    let rows: Vec<InstalledPackage> = sqlx::query_as(
-        "SELECT t.name, t.version, t.installed_at, u.name AS installed_by_name, p.name AS project_name
+    let mut rows: Vec<InstalledPackage> = sqlx::query_as(
+        "SELECT t.name, t.version, t.installed_at, u.name AS installed_by_name, p.name AS project_name,
+                t.last_used_at, t.last_used_at < NOW() - make_interval(days => $1) AS unused
          FROM typst_packages t LEFT JOIN users u ON u.id = t.installed_by LEFT JOIN projects p ON p.id = t.project_id
          ORDER BY t.installed_at DESC",
     )
+    .bind(UNUSED_DAYS)
     .fetch_all(&state.pool)
     .await?;
-    Ok(Json(json!({ "packages": rows })))
+    let rows = tokio::task::spawn_blocking(move || {
+        for p in &mut rows {
+            let dir = packages_dir().join("preview").join(&p.name).join(&p.version);
+            p.size = crate::backup::walkdir(&dir).unwrap_or_default().iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
+        }
+        rows
+    })
+    .await
+    .map_err(internal)?;
+    Ok(Json(json!({ "packages": rows, "unused_days": UNUSED_DAYS })))
 }
 
 /// `DELETE /api/admin/typst-packages/{name}/{version}` : retire un paquet de l'instance.
 pub async fn admin_remove(State(state): State<AppState>, user: AuthUser, Path((name, version)): Path<(String, String)>) -> ApiResult<StatusCode> {
     crate::admin::require_super_admin(&user)?;
     let spec = Spec::new(&name, &version).ok_or_else(|| ApiError::bad_request("invalid_value"))?;
+    remove(&state, &spec).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `DELETE /api/admin/unused-packages/typst` : retire les paquets qu'aucune compilation n'a lus depuis [`UNUSED_DAYS`] jours.
+/// Ceux posés à la main dans le dossier ne sont pas concernés.
+pub async fn admin_clean(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
+    crate::admin::require_super_admin(&user)?;
+    let unused: Vec<(String, String)> = sqlx::query_as("SELECT name, version FROM typst_packages WHERE last_used_at < NOW() - make_interval(days => $1)").bind(UNUSED_DAYS).fetch_all(&state.pool).await?;
+    for (name, version) in &unused {
+        // Un nom de la base redevient un chemin : même contrôle qu'à l'ajout.
+        if let Some(spec) = Spec::new(name, version) {
+            remove(&state, &spec).await?;
+        }
+    }
+    Ok(Json(json!({ "removed": unused.len() })))
+}
+
+async fn remove(state: &AppState, spec: &Spec) -> ApiResult<()> {
     match tokio::fs::remove_dir_all(spec.dir()).await {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(internal(e)),
         _ => {}
     }
+    forget();
     sqlx::query("DELETE FROM typst_packages WHERE name = $1 AND version = $2").bind(&spec.name).bind(&spec.version).execute(&state.pool).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -418,7 +523,24 @@ mod tests {
         assert!(after["positions"].as_array().is_some_and(|p| !p.is_empty()));
 
         let admin = AuthUser { id: ana.id, is_super_admin: true };
-        assert_eq!(admin_list(State(state.clone()), admin).await.unwrap().0["packages"][0]["name"], json!(name));
+        let listed = || async { admin_list(State(state.clone()), admin).await.unwrap().0["packages"][0].clone() };
+        let first = listed().await;
+        assert_eq!((&first["name"], &first["unused"]), (&json!(name), &json!(false)));
+        assert!(first["size"].as_u64().unwrap() > 0);
+
+        let age = || sqlx::query("UPDATE typst_packages SET last_used_at = NOW() - INTERVAL '91 days'").execute(&pool);
+        age().await.unwrap();
+        assert_eq!(listed().await["unused"], json!(true));
+        forget();
+        let _ = compile().await.unwrap();
+        assert_eq!(listed().await["unused"], json!(false), "a compilation that reads the package counts as a use");
+        assert!(admin_clean(State(state.clone()), ana).await.is_err(), "administration only");
+        assert_eq!(admin_clean(State(state.clone()), admin).await.unwrap().0["removed"], json!(0));
+        age().await.unwrap();
+        assert_eq!(admin_clean(State(state.clone()), admin).await.unwrap().0["removed"], json!(1));
+        assert_eq!(compile().await.unwrap().0["can_install"], json!(true), "removed, and offered again");
+        let _ = install(&ana, &spec).await.unwrap();
+
         assert!(admin_remove(State(state.clone()), ana, Path((name.clone(), "1.0.0".into()))).await.is_err());
         admin_remove(State(state.clone()), admin, Path((name.clone(), "1.0.0".into()))).await.unwrap();
         let removed = compile().await.unwrap().0;
@@ -427,6 +549,39 @@ mod tests {
         assert!(crate::latex::output_path(p.id).is_file());
         let _ = std::fs::remove_dir_all(crate::latex::output_path(p.id).parent().unwrap());
         let _ = std::fs::remove_dir(packages_dir().join("preview").join(&name));
+    }
+
+    #[sqlx::test]
+    async fn the_same_text_is_compiled_once_for_everyone(pool: sqlx::PgPool) {
+        let id: Uuid = sqlx::query_scalar("INSERT INTO users (email, name) VALUES ('a@x.io', 'a') RETURNING id").fetch_one(&pool).await.unwrap();
+        let ana = AuthUser { id, is_super_admin: false };
+        let ws: Uuid = sqlx::query_scalar("INSERT INTO workspaces (name) VALUES ('Cours') RETURNING id").fetch_one(&pool).await.unwrap();
+        sqlx::query("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')").bind(ws).bind(id.to_string()).execute(&pool).await.unwrap();
+        let state = AppState::new(pool.clone(), "http://localhost".into());
+        let p = crate::projects::insert_project(&state, ws, id, "typst", "Rapport", Some("blank")).await.unwrap();
+        let file: Uuid = sqlx::query_scalar("SELECT id FROM project_files WHERE project_id = $1").bind(p.id).fetch_one(&pool).await.unwrap();
+        let with = |text: &str| {
+            let (state, p, overrides) = (state.clone(), &p, HashMap::from([(file, text.to_string())]));
+            async move { compile(&state, &ana, p, &overrides).await.unwrap() }
+        };
+        let output = || std::fs::metadata(output_path(p.id)).unwrap().modified().unwrap();
+        let last_ok = || async { sqlx::query_scalar::<_, Option<bool>>("SELECT last_build_ok FROM projects WHERE id = $1").bind(p.id).fetch_one(&pool).await.unwrap() };
+
+        let first = with("= Un").await;
+        let made = output();
+        let same = futures::future::join_all((0..5).map(|_| with("= Un"))).await;
+        assert!(same.iter().all(|r| *r == first) && output() == made);
+        sqlx::query("UPDATE project_files SET content = '= Un' WHERE id = $1").bind(file).execute(&pool).await.unwrap();
+        assert_eq!(compile(&state, &ana, &p, &HashMap::new()).await.unwrap(), first, "saved text and sent text are the same document");
+
+        assert_eq!(with("#inconnu").await["ok"], json!(false));
+        assert_eq!(last_ok().await, Some(false));
+        assert_eq!(with("= Un").await["ok"], json!(true));
+        assert_eq!(last_ok().await, Some(true), "back to the previous text: no longer in error");
+        std::fs::remove_dir_all(output_path(p.id).parent().unwrap()).unwrap();
+        assert_eq!(with("= Un").await["ok"], json!(true));
+        assert!(output_path(p.id).is_file(), "a PDF that is gone is made again");
+        let _ = std::fs::remove_dir_all(output_path(p.id).parent().unwrap());
     }
 
     #[tokio::test]

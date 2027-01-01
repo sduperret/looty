@@ -274,7 +274,10 @@ pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     let job = Job::new().map_err(|e| ApiError::Internal(e.to_string()))?;
     let dir = job.src();
     let result = async {
-        let files = copy_project(&state, id, &main, &dir, &overrides).await?.ok_or_else(|| ApiError::bad_request("latex_no_main"))?;
+        let files = all_files(&state, id).await?;
+        if !write_project(&files, &main, &dir, &overrides).await? {
+            return Err(ApiError::bad_request("latex_no_main"));
+        }
         // Images EPS : pdfLaTeX les convertit par le shell escape, coupé ici. Looty les convertit avant (epstopdf, Ghostscript
         // en mode sûr) sous le nom que cherche le paquet epstopdf (`logo-eps-converted-to.pdf`), sauf si le projet l'a déjà.
         job.hand_over().map_err(|e| ApiError::Internal(format!("latex: {e}")))?;
@@ -289,8 +292,11 @@ pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Pa
             };
             let Some(bin) = bin else { continue };
             let left = TOTAL_TIMEOUT.saturating_sub(started.elapsed());
-            let (success, out) = run(&job, &bin, &step.args, left).await?;
-            if step.tool.program().is_none() {
+            let engine_step = step.tool.program().is_none();
+            // `-recorder` : liste des fichiers lus (`.fls`), pour savoir quels paquets de l'instance servent encore.
+            let args: Vec<String> = engine_step.then(|| "-recorder".to_string()).into_iter().chain(step.args).collect();
+            let (success, out) = run(&job, &bin, &args, left).await?;
+            if engine_step {
                 ok = success;
                 log = out;
             }
@@ -298,6 +304,8 @@ pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Pa
         // Le journal complet du dernier passage fait foi.
         let base = plan.base();
         let full_log = read_text(&dir.join(format!("{base}.log"))).unwrap_or(log);
+        let read = |ext: &str| read_text(&dir.join(format!("{base}.{ext}"))).unwrap_or_default();
+        crate::latex_packages::mark_used(&state, &read("fls"), &read("blg")).await?;
         let pdf = read_regular(&dir.join(format!("{base}.pdf"))).filter(|p| !p.is_empty());
         let produced = pdf.is_some();
         let issues = parse_log(&full_log);
@@ -337,13 +345,12 @@ pub async fn compile(State(state): State<AppState>, user: AuthUser, Path(id): Pa
 }
 
 /// Écrit les fichiers du projet dans `dir`, le texte des fichiers ouverts (`overrides`) remplaçant celui de la base.
-/// `None` : le projet n'a pas de fichier `main`.
-pub(crate) async fn copy_project(state: &AppState, id: Uuid, main: &str, dir: &FsPath, overrides: &HashMap<Uuid, String>) -> ApiResult<Option<Vec<crate::projects::FileRow>>> {
-    let files = all_files(state, id).await?;
+/// `false` : le projet n'a pas de fichier `main`.
+pub(crate) async fn write_project(files: &[crate::projects::FileRow], main: &str, dir: &FsPath, overrides: &HashMap<Uuid, String>) -> ApiResult<bool> {
     if !files.iter().any(|f| f.path == main && !f.is_dir) {
-        return Ok(None);
+        return Ok(false);
     }
-    for f in &files {
+    for f in files {
         let target = dir.join(&f.path);
         if f.is_dir {
             tokio::fs::create_dir_all(&target).await.map_err(|e| ApiError::Internal(e.to_string()))?;
@@ -358,16 +365,26 @@ pub(crate) async fn copy_project(state: &AppState, id: Uuid, main: &str, dir: &F
         };
         tokio::fs::write(&target, bytes).await.map_err(|e| ApiError::Internal(e.to_string()))?;
     }
-    Ok(Some(files))
+    Ok(true)
 }
 
-/// Dernier PDF du projet : celui de l'aperçu, du lien public et des portails.
+/// Dernier PDF du projet : celui de l'aperçu, du lien public et des portails. Remplacé d'un coup : une personne qui le lit
+/// pendant une compilation ne reçoit jamais un fichier à moitié écrit.
 pub(crate) async fn save_output(id: Uuid, pdf: Vec<u8>) -> ApiResult<()> {
     let out = output_path(id);
     if let Some(parent) = out.parent() {
         tokio::fs::create_dir_all(parent).await.map_err(|e| ApiError::Internal(e.to_string()))?;
     }
-    tokio::fs::write(&out, pdf).await.map_err(|e| ApiError::Internal(e.to_string()))
+    let tmp = out.with_extension(format!("{}.tmp", Uuid::new_v4()));
+    let done = async {
+        tokio::fs::write(&tmp, pdf).await?;
+        tokio::fs::rename(&tmp, &out).await
+    }
+    .await;
+    if done.is_err() {
+        let _ = tokio::fs::remove_file(&tmp).await;
+    }
+    done.map_err(|e| ApiError::Internal(e.to_string()))
 }
 
 /// PDF des images `.eps` du projet (50 au plus, 30 s chacune), à côté de l'original.

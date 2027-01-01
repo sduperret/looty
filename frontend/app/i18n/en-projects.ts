@@ -27,6 +27,7 @@ export default {
     latex_tunnel_offline: 'Your PC is not connected: relaunch the agent, or switch back to the server', latex_tunnel_service: 'The tunnel does not offer a LaTeX service', latex_tunnel_busy: 'The tunnel is busy, try again',
     latex_tunnel_too_large: 'The project is too large to send to your PC', latex_tunnel_unreachable: 'The LaTeX service of your PC did not answer correctly', latex_tunnel_unknown: 'Tunnel not found, expired or revoked',
     latex_install_disabled: 'Adding LaTeX packages is turned off on this instance (Administration > Instance)', latex_install_unavailable: 'This server cannot add LaTeX packages (tlmgr is missing)',
+    latex_remove_failed: 'Some packages could not be removed: try again, or look at the server logs',
     latex_install_failed: 'The package could not be installed: try again, or ask the administrator to look at the server logs', latex_install_timeout: 'Installing the package took too long, try again',
     latex_package_unknown: 'This package does not exist in TeX Live', latex_install_tunnel: 'This project compiles on a PC: install the package in the TeX of that PC',
     drive_invalid_name: 'Invalid name', drive_name_taken: 'An item with this name already exists here', drive_quota_exceeded: 'Drive is full: delete files or ask for more space', drive_invalid_move: 'Can’t move a folder into itself',

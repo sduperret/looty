@@ -40,6 +40,8 @@ pub struct Issue {
 #[derive(Serialize, Deserialize, Debug, Default)]
 pub struct Report {
     pub issues: Vec<Issue>,
+    /// Paquets de l'instance lus par le document, ceux dont ils dépendent compris.
+    pub used: Vec<String>,
     /// Paquets demandés par le document et absents de l'instance (`@preview/cetz:0.4.2`).
     pub missing: Vec<String>,
     /// Où chaque ligne des sources apparaît dans le PDF.
@@ -66,7 +68,7 @@ pub fn compile(project: &Path, main: &str, packages: &Path) -> (Option<Vec<u8>>,
     }
     issues.extend(compiled.warnings.iter().map(|d| issue(&world, d)));
     issues.truncate(MAX_ISSUES);
-    (pdf, Report { issues, missing: world.missing(), positions })
+    (pdf, Report { issues, used: world.used(), missing: world.missing(), positions })
 }
 
 fn issue(world: &ProjectWorld, d: &SourceDiagnostic) -> Issue {
@@ -95,6 +97,7 @@ pub fn cli(args: &[String]) -> i32 {
         return 2;
     };
     limit_memory();
+    give_way();
     let (project, main, packages) = (project.clone(), main.clone(), packages.clone());
     let worker = std::thread::Builder::new().stack_size(STACK).spawn(move || compile(Path::new(&project), &main, Path::new(&packages)));
     let Ok(Ok((pdf, report))) = worker.map(|w| w.join()) else { return 1 };
@@ -118,6 +121,17 @@ fn limit_memory() {
 
 #[cfg(not(unix))]
 fn limit_memory() {}
+
+/// Une compilation passe après le serveur : moins prioritaire pour le processeur, et première arrêtée par Linux si la mémoire
+/// de la machine vient à manquer.
+#[cfg(unix)]
+fn give_way() {
+    unsafe { libc::nice(10) };
+    let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
+}
+
+#[cfg(not(unix))]
+fn give_way() {}
 
 #[cfg(test)]
 mod tests {
@@ -182,11 +196,13 @@ mod tests {
         let (pdf, report) = d.compile();
         assert!(pdf.is_some(), "{:?}", report.issues);
         assert!(report.missing.is_empty());
+        assert_eq!(report.used, vec!["@preview/present:1.0.0"]);
 
         std::fs::write(d.0.join("src/main.typ"), "#import \"@preview/absent:0.2.0\": x\n").unwrap();
         let (pdf, report) = d.compile();
         assert!(pdf.is_none());
         assert_eq!(report.missing, vec!["@preview/absent:0.2.0"]);
+        assert!(report.used.is_empty());
     }
 
     #[test]
