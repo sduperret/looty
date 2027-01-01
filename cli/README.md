@@ -17,12 +17,28 @@ git log --oneline -5 | looty page push "Journal" --append
 
 ## Install
 
+Linux and macOS:
+
+```sh
+curl -fsSL https://looty.untypequicode.fr/cli.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://looty.untypequicode.fr/cli.ps1 | iex
+```
+
+The same line updates it. It installs for you only (`~/.local/bin`, `%LOCALAPPDATA%\Programs\looty-cli`) and adds the folder to your `PATH`; `LOOTY_CLI_VERSION`, `LOOTY_CLI_DIR` and `LOOTY_CLI_NO_PATH=1` change that. To remove it, `looty logout`, then delete the program.
+
+Other ways:
+
 - **Archive** (Windows, Linux, macOS): download `looty-cli-<version>-<os>-<arch>` from the releases tagged `cli-v*` and put `looty` in a folder of your `PATH`.
 - **Debian, Ubuntu**: `sudo apt install ./looty-cli_<version>_amd64.deb`
 - **Nix**: `nix run github:untypequicode/looty#cli -- task list`, or `nix profile add github:untypequicode/looty#cli`.
 - **From source**: `cargo install --path cli --locked`
 
-With the Debian and Nix packages the command is `looty-cli`: on Linux, `looty` already starts the desktop application. Without it, `alias looty=looty-cli`.
+On Linux the command is `looty-cli`, because `looty` starts the desktop application there. To type `looty` anyway: `alias looty=looty-cli` in your shell's start-up file.
 
 Completion: `looty completions bash|zsh|fish|powershell` prints the script of your shell.
 
@@ -40,6 +56,7 @@ The instance needs a version with `/api/pages/{page}/markdown` for `page get`, `
 
 ## Good to know
 
+- **Windows PowerShell 5** (the one that comes with Windows) damages accents in pipes and with `>`. Use files: `looty page get "Notes" -o notes.md`, `looty page push "Notes" notes.md`. PowerShell 7.4 and cmd are fine.
 - `looty workspace use NAME` and `looty board use NAME` choose where new tasks and pages go. `task list`, `task done` and `agenda` look in every workspace, unless `-w NAME` is given.
 - Tasks and pages are named by their id, its first characters, or their title. A command that writes wants the exact title, and refuses to choose between two.
 - `task add` assigns the task to you (`--unassigned` to avoid it), so that it shows in `task list`.

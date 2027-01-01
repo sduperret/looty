@@ -17,6 +17,14 @@ Context (issue 665): people who live in a terminal, or keep their hands on the k
 
 The program is called `looty`, but the desktop package already installs `/usr/bin/looty`: the Debian and Nix packages of the CLI install `looty-cli`.
 
+## Installed by one line
+
+`curl -fsSL …/cli.sh | sh` and `irm …/cli.ps1 | iex`, served by the website, for the current user and without administrator rights. The same line updates.
+
+- **The version comes from a fixed release, `cli-latest`** (one `version.txt`), as the Windows desktop app does with `updater`. The GitHub API allows 60 requests an hour per address, which a school shares, and "latest" is the web application.
+- **On Linux it installs `looty-cli` too.** The desktop entry runs `looty` by name: a `looty` in `~/.local/bin` would open the CLI instead of the application, even if the application is installed later.
+- **The checksum guards against a damaged download, not against a compromised release**: it comes from the same place.
+
 ## `GET` and `PUT /api/pages/{page}/markdown`
 
 The API only gave a page as HTML, and writing `content` does not reach the collaborative document. The converter and the safe write of MCP clients (ADR 0027) are reused as they are: previous version kept, open editors updated, refusal when replacing would lose an image, an embed or a comment. The history says "via API".

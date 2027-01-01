@@ -8,18 +8,34 @@ description: "Capture and complete tasks, read your agenda and push Markdown pag
 
 ## Install
 
-- **Windows, Linux, macOS**: download the `looty-cli-…` archive of your system from the [releases](https://github.com/untypequicode/looty/releases) tagged `cli-v…`, and put `looty` in a folder of your `PATH`.
+Linux and macOS, in a terminal:
+
+```sh
+curl -fsSL https://looty.untypequicode.fr/cli.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://looty.untypequicode.fr/cli.ps1 | iex
+```
+
+It installs for you only, without administrator rights. Run the same line again to update.
+
+:::note[On Linux, type `looty-cli`]
+There, `looty` starts the desktop app. The examples below say `looty`: type `looty-cli`, or add `alias looty=looty-cli` to your shell’s start-up file (`~/.bashrc`, `~/.zshrc`).
+:::
+
+### Other ways
+
+- **Archives**: download the `looty-cli-…` archive of your system from the [releases](https://github.com/untypequicode/looty/releases) tagged `cli-v…`, and put `looty` in a folder of your `PATH`.
 - **Debian, Ubuntu**: download the `.deb` from the same place, then `sudo apt install ./looty-cli_….deb`.
 - **Nix**: `nix run github:untypequicode/looty#cli -- task list`.
-
-:::note
-With the Debian and Nix packages the command is called `looty-cli`, because `looty` starts the desktop app there.
-:::
 
 ## Sign in
 
 1. In Looty, open **Settings > Security & access > API tokens** and create an [access token](/docs/use/features/api-webhooks/). It must be able to write if you want to create tasks or change pages.
-2. Run `looty login https://looty.example.org` and paste the token (it is not shown).
+2. Run `looty login https://looty.example.org` and paste the token (it is not shown). The address of any page of your instance works too.
 
 The token is kept in a file only you can read. For several instances, sign in to each one and switch with `looty instance use NAME`.
 
@@ -46,9 +62,22 @@ looty page new "Report" report.md
 
 `push` replaces the text of the page; the previous version stays in its history. It is refused if the page holds images, embeds or comments, which Markdown would lose: use `--append`, or edit the page in Looty.
 
+:::caution[Windows PowerShell 5 and accents]
+The PowerShell that comes with Windows damages accents in pipes and with `>`. Use files there: `looty page get "Notes" -o notes.md`, then `looty page push "Notes" notes.md`. PowerShell 7.4 and later have no such problem.
+:::
+
 ## In scripts
 
 Add `--json` to any command. Without a configuration file, set `LOOTY_URL` and `LOOTY_API_TOKEN` (and `LOOTY_ALLOW_HTTP=1` if the address is in plain `http://`). A command that fails ends with a code other than 0.
+
+## If something goes wrong
+
+- **`looty` is not found** right after installing: open a new terminal (in an editor, restart the editor).
+- **`which workspace?` or `which board?`**: you have several. Choose once with `looty workspace use NAME` and `looty board use NAME`.
+- **The instance refuses the token**: it was revoked or has expired. Create another one and sign in again; your choices are kept.
+- **`page get` or `page push` answers "not found"** for a page you can open: the instance needs an update.
+- **Your instance is behind another sign-in page** (a proxy): `/api/` must be reachable without it.
+- **Remove it**: `looty logout`, then delete the program: `~/.local/bin/looty-cli` on Linux, `~/.local/bin/looty` on macOS, `%LOCALAPPDATA%\Programs\looty-cli` on Windows.
 
 ## Keyboard in Looty
 

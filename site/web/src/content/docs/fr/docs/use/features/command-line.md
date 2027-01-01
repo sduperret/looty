@@ -8,18 +8,34 @@ description: "Créez et terminez des tâches, consultez votre agenda et envoyez 
 
 ## Installer
 
-- **Windows, Linux, macOS** : téléchargez l’archive `looty-cli-…` de votre système dans les [versions](https://github.com/untypequicode/looty/releases) nommées `cli-v…`, puis placez `looty` dans un dossier de votre `PATH`.
+Linux et macOS, dans un terminal :
+
+```sh
+curl -fsSL https://looty.untypequicode.fr/cli.sh | sh
+```
+
+Windows, dans PowerShell :
+
+```powershell
+irm https://looty.untypequicode.fr/cli.ps1 | iex
+```
+
+L’installation est réservée à votre utilisateur, sans droits d’administrateur. Relancez la même ligne pour mettre à jour.
+
+:::note[Sous Linux, tapez `looty-cli`]
+`looty` y lance l’app de bureau. Les exemples ci-dessous disent `looty` : tapez `looty-cli`, ou ajoutez `alias looty=looty-cli` au fichier de démarrage de votre shell (`~/.bashrc`, `~/.zshrc`).
+:::
+
+### Autres moyens
+
+- **Archives** : téléchargez l’archive `looty-cli-…` de votre système dans les [versions](https://github.com/untypequicode/looty/releases) nommées `cli-v…`, puis placez `looty` dans un dossier de votre `PATH`.
 - **Debian, Ubuntu** : téléchargez le `.deb` au même endroit, puis `sudo apt install ./looty-cli_….deb`.
 - **Nix** : `nix run github:untypequicode/looty#cli -- task list`.
-
-:::note
-Avec les paquets Debian et Nix, la commande s’appelle `looty-cli`, car `looty` y lance l’app de bureau.
-:::
 
 ## Se connecter
 
 1. Dans Looty, ouvrez **Paramètres > Sécurité & accès > Jetons d’API** et créez un [jeton d’accès](/fr/docs/use/features/api-webhooks/). Il doit pouvoir écrire pour créer des tâches ou modifier des pages.
-2. Lancez `looty login https://looty.example.org` et collez le jeton (il ne s’affiche pas).
+2. Lancez `looty login https://looty.example.org` et collez le jeton (il ne s’affiche pas). L’adresse de n’importe quelle page de votre instance convient aussi.
 
 Le jeton est gardé dans un fichier que vous seul pouvez lire. Pour plusieurs instances, connectez-vous à chacune et passez de l’une à l’autre avec `looty instance use NOM`.
 
@@ -46,9 +62,22 @@ looty page new "Rapport" rapport.md
 
 `push` remplace le texte de la page ; la version précédente reste dans son historique. C’est refusé si la page contient des images, des contenus intégrés ou des commentaires, que Markdown perdrait : utilisez `--append`, ou modifiez la page dans Looty.
 
+:::caution[Windows PowerShell 5 et les accents]
+Le PowerShell fourni avec Windows abîme les accents dans les tubes et avec `>`. Passez par des fichiers : `looty page get "Notes" -o notes.md`, puis `looty page push "Notes" notes.md`. PowerShell 7.4 et suivants n’ont pas ce problème.
+:::
+
 ## Dans des scripts
 
 Ajoutez `--json` à n’importe quelle commande. Sans fichier de configuration, définissez `LOOTY_URL` et `LOOTY_API_TOKEN` (et `LOOTY_ALLOW_HTTP=1` si l’adresse est en simple `http://`). Une commande qui échoue se termine avec un code différent de 0.
+
+## En cas de problème
+
+- **`looty` est introuvable** juste après l’installation : ouvrez un nouveau terminal (dans un éditeur, redémarrez l’éditeur).
+- **`which workspace?` ou `which board?`** : vous en avez plusieurs. Choisissez une fois pour toutes avec `looty workspace use NOM` et `looty board use NOM`.
+- **L’instance refuse le jeton** : il a été révoqué ou a expiré. Créez-en un autre et reconnectez-vous ; vos choix sont gardés.
+- **`page get` ou `page push` répond « not found »** pour une page que vous pouvez ouvrir : l’instance doit être mise à jour.
+- **Votre instance est derrière une autre page de connexion** (un proxy) : `/api/` doit être accessible sans elle.
+- **Désinstaller** : `looty logout`, puis supprimez le programme : `~/.local/bin/looty-cli` sous Linux, `~/.local/bin/looty` sous macOS, `%LOCALAPPDATA%\Programs\looty-cli` sous Windows.
 
 ## Le clavier dans Looty
 

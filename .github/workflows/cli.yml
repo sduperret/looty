@@ -4,7 +4,7 @@ name: CLI
 
 on:
   pull_request:
-    paths: ['cli/**', 'flake.nix', '.github/workflows/cli.yml']
+    paths: ['cli/**', 'site/web/public/cli.*', 'flake.nix', '.github/workflows/cli.yml']
   push:
     tags: ['cli-v*']
   workflow_dispatch:
@@ -33,6 +33,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: cli
+      - if: runner.os == 'Linux'
+        run: shellcheck ../site/web/public/cli.sh
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -71,6 +73,9 @@ jobs:
       - name: Smoke test
         if: matrix.target != 'x86_64-apple-darwin'
         run: target/${{ matrix.target }}/release/looty${{ matrix.os == 'windows' && '.exe' || '' }} --version
+      - name: No Visual C++ runtime needed
+        if: matrix.os == 'windows'
+        run: "! grep -aqi vcruntime target/${{ matrix.target }}/release/looty.exe"
       - name: Package
         run: |
           ver="${GITHUB_REF_NAME#cli-v}"; [ "$ver" = "$GITHUB_REF_NAME" ] && ver=dev
@@ -94,6 +99,35 @@ jobs:
             if command -v sha256sum >/dev/null; then sha256sum "$f" > "$f.sha256"; else shasum -a 256 "$f" > "$f.sha256"; fi
           done
           ls -l
+      # The one-line install of the website, with these very archives.
+      - name: One-line install (Linux, macOS)
+        if: matrix.os == 'linux' || matrix.target == 'aarch64-apple-darwin'
+        run: |
+          ver="${GITHUB_REF_NAME#cli-v}"; [ "$ver" = "$GITHUB_REF_NAME" ] && ver=dev
+          root=$(mktemp -d); mkdir "$root/cli-latest" "$root/cli-v$ver"
+          echo "$ver" > "$root/cli-latest/version.txt"; cp dist/*.tar.gz* "$root/cli-v$ver/"
+          python3 -m http.server 18400 --bind 127.0.0.1 --directory "$root" > /dev/null 2>&1 &
+          sleep 2
+          export LOOTY_CLI_BASE=http://127.0.0.1:18400 LOOTY_CLI_DIR="$RUNNER_TEMP/looty bin" SHELL=/bin/zsh HOME="$RUNNER_TEMP"
+          sh ../site/web/public/cli.sh
+          sh ../site/web/public/cli.sh
+          test "$(grep -c 'looty bin' "$HOME/.zshrc")" = 1
+          "$LOOTY_CLI_DIR/looty${{ matrix.os == 'linux' && '-cli' || '' }}" --version
+      - name: One-line install (Windows PowerShell)
+        if: matrix.os == 'windows'
+        shell: powershell
+        run: |
+          $ver = if ($env:GITHUB_REF_NAME -like 'cli-v*') { $env:GITHUB_REF_NAME.Substring(5) } else { 'dev' }
+          $root = "$env:RUNNER_TEMP\mirror"; New-Item -ItemType Directory "$root\cli-latest", "$root\cli-v$ver" | Out-Null
+          Set-Content "$root\cli-latest\version.txt" $ver; Copy-Item dist\*.zip* "$root\cli-v$ver"
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '18400', '--bind', '127.0.0.1', '--directory', $root -PassThru -WindowStyle Hidden
+          Start-Sleep 3
+          $env:LOOTY_CLI_BASE = 'http://127.0.0.1:18400'
+          1..2 | ForEach-Object { Get-Content -Raw ..\site\web\public\cli.ps1 | Invoke-Expression }
+          looty --version
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
+          if (@($path -like '*\Programs\looty-cli').Count -ne 1) { throw "PATH: $path" }
+          Stop-Process $server
       - uses: actions/upload-artifact@v7
         with:
           name: cli-${{ matrix.target }}
@@ -122,3 +156,14 @@ jobs:
           name: looty (command line) ${{ github.ref_name }}
           files: dist/*
           generate_release_notes: true
+          # "Latest" stays the web application: the hosting guide downloads its files from releases/latest.
+          make_latest: false
+      # Read by cli.sh and cli.ps1 (site/web/public). Written last: the files it leads to are already there.
+      - name: Version offered by the one-line install
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          echo "${GITHUB_REF_NAME#cli-v}" > version.txt
+          gh release view cli-latest > /dev/null 2>&1 || gh release create cli-latest --target "$GITHUB_SHA" --prerelease --title "Command line: latest version" --notes "Fixed address read by the one-line install of the command line client (version.txt). Do not delete."
+          gh release upload cli-latest version.txt --clobber
