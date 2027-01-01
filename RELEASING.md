@@ -44,6 +44,12 @@ was not linked to a pull request; the script never removes anyone. The maintaine
 They appear in the GitHub release, in *What's new* and on the website's roadmap. After each release the **Release** workflow
 also publishes a new website image; deploying it is up to you (`docker compose pull` then `up -d`).
 
+### The command line client
+
+`looty` (`cli/`) has its own version, outside `releases.json`, like `looty-bridge`: bump `cli/Cargo.toml`, merge, then push the tag
+`cli-v<version>`. The **CLI** workflow tests it on Linux and Windows and publishes the archives and the `.deb` files. winget is not
+automated: the first submission of a package is made by hand (see `docs/packaging-flathub-winget.md`).
+
 ## Where people download the apps
 
 The repository is public, so by default everything comes from **GitHub**: the apps are release assets, the Android
