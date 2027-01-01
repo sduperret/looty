@@ -119,4 +119,4 @@ Looty is maintained by [@untypequicode](https://github.com/untypequicode). Thank
 
 ## License
 
-GPL-3.0-only (GNU GPL version 3 only): see [LICENSE](LICENSE).
+GPL-3.0-only (GNU GPL version 3 only): see [LICENSE](LICENSE). Licenses of included components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

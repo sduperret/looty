@@ -32,7 +32,6 @@ use crate::state::AppState;
 
 pub(crate) const MAIN: &str = "main.typ";
 
-/// Compilations simultanées : deux, et davantage sur une machine qui a plus de quatre cœurs.
 static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(2, 6))));
 /// Une compilation à la fois par projet, dans l'ordre des demandes : la plus récente écrit le PDF en dernier. Deux projets qui
 /// partagent un verrou s'attendent, sans autre effet.
@@ -53,10 +52,6 @@ const MAX_ENTRIES: usize = 10_000;
 fn internal(e: impl std::fmt::Display) -> ApiError {
     ApiError::Internal(format!("typst: {e}"))
 }
-
-// ---------------------------------------------------------------------------
-// Compilation
-// ---------------------------------------------------------------------------
 
 pub(crate) async fn compile(state: &AppState, user: &AuthUser, p: &Project, overrides: &HashMap<Uuid, String>) -> ApiResult<Value> {
     let main = p.settings["main"].as_str().unwrap_or(MAIN);
@@ -135,7 +130,6 @@ fn forget() {
     }
 }
 
-/// Lance `backend typst-compile` ; le PDF arrive dans `job.output()`.
 #[cfg(not(test))]
 async fn run(job: &Job, main: &str) -> ApiResult<looty_typst::Report> {
     let mut cmd = job.isolated(&std::env::current_exe().map_err(internal)?);
@@ -161,10 +155,6 @@ async fn run(job: &Job, main: &str) -> ApiResult<looty_typst::Report> {
     tokio::task::spawn_blocking(move || work.unwrap().join().unwrap()).await.map_err(internal)?.map_err(internal)
 }
 
-// ---------------------------------------------------------------------------
-// Paquets de l'instance
-// ---------------------------------------------------------------------------
-
 /// `<espace de noms>/<nom>/<version>`. `preview` est rempli par [`install`] ; un administrateur peut déposer les siens dans
 /// `local`. Chemin absolu : lu par un processus lancé depuis un autre dossier.
 pub(crate) fn packages_dir() -> PathBuf {
@@ -188,7 +178,6 @@ async fn enabled(state: &AppState) -> bool {
     sqlx::query_scalar::<_, bool>("SELECT typst_install_enabled FROM global_settings WHERE id = 1").fetch_optional(&state.pool).await.ok().flatten().unwrap_or(true)
 }
 
-/// Paquet de Typst Universe : `@preview/<nom>:<version>`.
 #[derive(Debug, Clone, PartialEq)]
 struct Spec {
     name: String,
@@ -292,7 +281,6 @@ pub struct InstallReq {
     package: String,
 }
 
-/// `POST /api/projects/{id}/typst/packages` : ajoute un paquet de Typst Universe à l'instance.
 pub async fn install(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>, Json(req): Json<InstallReq>) -> ApiResult<Json<Value>> {
     let (p, _) = project_for(&state, &user, id, Need::Write).await?;
     let spec = Spec::parse(req.package.trim()).filter(|_| p.kind == "typst").ok_or_else(|| ApiError::bad_request("invalid_value"))?;
@@ -344,7 +332,6 @@ pub struct InstalledPackage {
     size: u64,
 }
 
-/// `GET /api/admin/typst-packages` : paquets ajoutés à l'instance.
 pub async fn admin_list(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     crate::admin::require_super_admin(&user)?;
     let mut rows: Vec<InstalledPackage> = sqlx::query_as(
@@ -368,7 +355,6 @@ pub async fn admin_list(State(state): State<AppState>, user: AuthUser) -> ApiRes
     Ok(Json(json!({ "packages": rows, "unused_days": UNUSED_DAYS })))
 }
 
-/// `DELETE /api/admin/typst-packages/{name}/{version}` : retire un paquet de l'instance.
 pub async fn admin_remove(State(state): State<AppState>, user: AuthUser, Path((name, version)): Path<(String, String)>) -> ApiResult<StatusCode> {
     crate::admin::require_super_admin(&user)?;
     let spec = Spec::new(&name, &version).ok_or_else(|| ApiError::bad_request("invalid_value"))?;
@@ -376,8 +362,7 @@ pub async fn admin_remove(State(state): State<AppState>, user: AuthUser, Path((n
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `DELETE /api/admin/unused-packages/typst` : retire les paquets qu'aucune compilation n'a lus depuis [`UNUSED_DAYS`] jours.
-/// Ceux posés à la main dans le dossier ne sont pas concernés.
+/// Les paquets posés à la main dans le dossier ne sont pas concernés.
 pub async fn admin_clean(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     crate::admin::require_super_admin(&user)?;
     let unused: Vec<(String, String)> = sqlx::query_as("SELECT name, version FROM typst_packages WHERE last_used_at < NOW() - make_interval(days => $1)").bind(UNUSED_DAYS).fetch_all(&state.pool).await?;
@@ -399,10 +384,6 @@ async fn remove(state: &AppState, spec: &Spec) -> ApiResult<()> {
     sqlx::query("DELETE FROM typst_packages WHERE name = $1 AND version = $2").bind(&spec.name).bind(&spec.version).execute(&state.pool).await?;
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// Modèles
-// ---------------------------------------------------------------------------
 
 /// Modèles de départ. Sans paquet externe : ils compilent aussi sur une instance sans accès à Internet.
 pub(crate) fn template(template: &str, name: &str) -> Vec<(&'static str, String)> {
@@ -545,7 +526,6 @@ mod tests {
         admin_remove(State(state.clone()), admin, Path((name.clone(), "1.0.0".into()))).await.unwrap();
         let removed = compile().await.unwrap().0;
         assert_eq!(removed["ok"], json!(false));
-        // Le dernier PDF réussi reste disponible.
         assert!(crate::latex::output_path(p.id).is_file());
         let _ = std::fs::remove_dir_all(crate::latex::output_path(p.id).parent().unwrap());
         let _ = std::fs::remove_dir(packages_dir().join("preview").join(&name));

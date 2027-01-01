@@ -328,7 +328,6 @@ pub struct GlobalSettings {
     /// Paquets LaTeX de l'instance (ADR 0025) : ajout d'un paquet manquant depuis un projet LaTeX.
     #[serde(default = "yes")]
     pub latex_install_enabled: bool,
-    /// Paquets Typst de l'instance (ADR 0036) : ajout d'un paquet manquant depuis un projet Typst.
     #[serde(default = "yes")]
     pub typst_install_enabled: bool,
     /// Portails (ADR 0028) ouverts sans compte : lien secret ou mot de passe.

@@ -25,7 +25,6 @@ const emit = defineEmits<{
   (e: 'status', s: 'connecting' | 'synced' | 'offline' | 'denied'): void
   (e: 'change', text: string): void
   (e: 'collaborators', users: { name: string; color: string }[]): void
-  /** Ligne du curseur, quand la personne la change. */
   (e: 'cursor', line: number): void
 }>()
 

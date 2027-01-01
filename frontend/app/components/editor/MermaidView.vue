@@ -20,7 +20,6 @@ const svg = ref('')
 const error = ref('')
 const full = ref(false)
 const view = ref<'preview' | 'split' | 'code'>(nodeSource(toRaw(props.node)) ? 'preview' : 'split')
-/** D2 : une icône ou une image d'un autre site n'est pas affichée. */
 const blocked = ref(false)
 // `isEditable` n'est pas réactif : relu à chaque mise à jour de l'éditeur.
 const editable = ref(props.editor.isEditable)

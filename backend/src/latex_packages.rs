@@ -346,7 +346,6 @@ pub async fn install(State(state): State<AppState>, user: AuthUser, Path(id): Pa
     Ok(Json(json!({ "package": name })))
 }
 
-/// Paquet de l'arborescence de l'instance, d'après sa base `texlive.tlpdb`.
 struct TreePackage {
     name: String,
     /// Chemins depuis la racine de l'arborescence.
@@ -391,7 +390,6 @@ fn used(tree: &[TreePackage], home: &str, fls: &str, blg: &str) -> Vec<String> {
     tree.iter().filter(|p| p.files.iter().any(hit)).map(|p| p.name.clone()).collect()
 }
 
-/// Note, à un jour près, la dernière utilisation des paquets de l'instance.
 pub(crate) async fn mark_used(state: &AppState, fls: &str, blg: &str) -> ApiResult<()> {
     let Ok(db) = tokio::fs::read_to_string(tree_db()).await else { return Ok(()) };
     let names = used(&parse_tree(&db), &texmf_home().to_string_lossy(), fls, blg);
@@ -444,7 +442,6 @@ pub async fn admin_remove(State(state): State<AppState>, user: AuthUser, Path(na
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `DELETE /api/admin/unused-packages/latex` : retire les paquets qu'aucune compilation n'a lus depuis [`UNUSED_DAYS`] jours.
 pub async fn admin_clean(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     crate::admin::require_super_admin(&user)?;
     let unused: Vec<String> = sqlx::query_scalar("SELECT name FROM latex_packages WHERE last_used_at < NOW() - make_interval(days => $1)").bind(UNUSED_DAYS).fetch_all(&state.pool).await?;

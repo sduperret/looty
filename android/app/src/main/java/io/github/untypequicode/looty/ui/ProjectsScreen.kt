@@ -54,7 +54,6 @@ private fun kindIcon(kind: String) = when (kind) {
 
 private fun kindLabel(kind: String) = when (kind) { "latex" -> R.string.kind_latex; "typst" -> R.string.kind_typst; "notebook" -> R.string.kind_notebook; else -> R.string.kind_site }
 
-/** Projet compilé en PDF par le serveur. */
 private fun isPdfKind(kind: String) = kind == "latex" || kind == "typst"
 
 private val TEMPLATES = mapOf(

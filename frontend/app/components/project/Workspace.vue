@@ -51,7 +51,6 @@ const isSite = computed(() => project.value?.kind === 'site')
 const isNotebook = computed(() => project.value?.kind === 'notebook')
 const isTypst = computed(() => project.value?.kind === 'typst')
 const kindView = computed(() => (isSite.value ? { icon: Globe, label: t('projects.site') } : isNotebook.value ? { icon: NotebookText, label: 'Notebook' } : isTypst.value ? { icon: Type, label: 'Typst' } : { icon: Sigma, label: 'LaTeX' }))
-/** Fichier compilé (LaTeX, Typst). */
 const mainFile = computed(() => project.value?.settings.main ?? (isTypst.value ? 'main.typ' : 'main.tex'))
 const collapsed = ref<string[]>([])
 
@@ -195,7 +194,6 @@ function onEdit(text: string) {
   }
   if (!isSite.value && !isNotebook.value) scheduleCompile()
 }
-/** Durée de la dernière compilation, aller-retour compris. */
 let lastTook = 0
 /**
  * Compilation automatique après une pause de frappe. Typst suit de près ; un long document attend une pause aussi longue

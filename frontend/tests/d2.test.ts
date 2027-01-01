@@ -1,4 +1,3 @@
-// node --test frontend/tests/d2.test.ts
 // Diagrammes D2 avec le vrai moteur : rendu hors ligne, palette du style, et SVG qui ne charge rien d'extérieur.
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
