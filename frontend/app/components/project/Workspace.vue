@@ -195,8 +195,13 @@ function onEdit(text: string) {
   }
   if (!isSite.value && !isNotebook.value) scheduleCompile()
 }
-/** Compilation automatique après une pause de frappe ; Typst compile assez vite pour suivre de près. */
-function scheduleCompile(delay = isTypst.value ? 600 : 2500) {
+/** Durée de la dernière compilation, aller-retour compris. */
+let lastTook = 0
+/**
+ * Compilation automatique après une pause de frappe. Typst suit de près ; un long document attend une pause aussi longue
+ * que sa compilation (5 s au plus), pour ne pas occuper le serveur sans arrêt.
+ */
+function scheduleCompile(delay = isTypst.value ? Math.min(5000, Math.max(600, lastTook)) : 2500) {
   if (!auto.value) return
   clearTimeout(reloadTimer)
   reloadTimer = setTimeout(() => compile(true), delay)
@@ -265,6 +270,7 @@ function compile(quiet = false): Promise<void> {
 }
 let lastFailure = ''
 async function compileOnce(quiet: boolean) {
+  const started = Date.now()
   try {
     const overrides: Record<string, string> = {}
     if (current.value?.text && editorRef.value) overrides[current.value.id] = editorRef.value.getText()
@@ -285,6 +291,7 @@ async function compileOnce(quiet: boolean) {
     if (!quiet || message !== lastFailure) toast.error(message)
     lastFailure = message
   }
+  lastTook = Date.now() - started
 }
 /** Compilation sur l'ordinateur (application de bureau) : TeX installé localement. */
 async function compileLocal(overrides: Record<string, string>): Promise<CompileResult> {

@@ -27,6 +27,7 @@ export default {
     latex_tunnel_offline: 'Votre PC n’est pas connecté : relancez l’agent, ou revenez au serveur', latex_tunnel_service: 'Le tunnel ne propose pas de service LaTeX', latex_tunnel_busy: 'Le tunnel est occupé, réessayez',
     latex_tunnel_too_large: 'Le projet est trop gros pour être envoyé à votre PC', latex_tunnel_unreachable: 'Le service LaTeX de votre PC n’a pas répondu correctement', latex_tunnel_unknown: 'Tunnel introuvable, expiré ou révoqué',
     latex_install_disabled: 'L’ajout de paquets LaTeX est désactivé sur cette instance (Administration > Instance)', latex_install_unavailable: 'Ce serveur ne peut pas ajouter de paquets LaTeX (tlmgr absent)',
+    latex_remove_failed: 'Certains paquets n’ont pas pu être retirés : réessayez, ou regardez les journaux du serveur',
     latex_install_failed: 'Le paquet n’a pas pu être installé : réessayez, ou demandez à l’administration de regarder les journaux du serveur', latex_install_timeout: 'L’installation du paquet a pris trop de temps, réessayez',
     latex_package_unknown: 'Ce paquet n’existe pas dans TeX Live', latex_install_tunnel: 'Ce projet compile sur un PC : installez le paquet dans le TeX de ce PC',
     drive_invalid_name: 'Nom invalide', drive_name_taken: 'Un élément porte déjà ce nom ici', drive_quota_exceeded: 'Espace du drive plein : supprimez des fichiers ou demandez plus de place', drive_invalid_move: 'Impossible de déplacer un dossier dans lui-même',

@@ -36,14 +36,18 @@ impl ProjectWorld {
         Ok(Self {
             library: LazyHash::new(Library::default()),
             fonts: store,
-            files: FileStore::new(Files { project: project.to_path_buf(), packages: packages.to_path_buf(), missing: Mutex::default() }),
+            files: FileStore::new(Files { project: project.to_path_buf(), packages: packages.to_path_buf(), used: Mutex::default(), missing: Mutex::default() }),
             main: RootedPath::new(VirtualRoot::Project, main).intern(),
             time: Time::system(),
         })
     }
 
+    pub fn used(&self) -> Vec<String> {
+        names(&self.files.loader().used)
+    }
+
     pub fn missing(&self) -> Vec<String> {
-        self.files.loader().missing.lock().map(|m| m.iter().map(ToString::to_string).collect()).unwrap_or_default()
+        names(&self.files.loader().missing)
     }
 }
 
@@ -80,20 +84,30 @@ impl World for ProjectWorld {
 struct Files {
     project: PathBuf,
     packages: PathBuf,
+    used: Mutex<Vec<PackageSpec>>,
     missing: Mutex<Vec<PackageSpec>>,
+}
+
+fn note(list: &Mutex<Vec<PackageSpec>>, spec: &PackageSpec) {
+    if let Ok(mut list) = list.lock() {
+        if !list.contains(spec) {
+            list.push(spec.clone());
+        }
+    }
+}
+
+fn names(list: &Mutex<Vec<PackageSpec>>) -> Vec<String> {
+    list.lock().map(|l| l.iter().map(ToString::to_string).collect()).unwrap_or_default()
 }
 
 impl Files {
     fn package(&self, spec: &PackageSpec) -> FileResult<PathBuf> {
         let dir = self.packages.join(spec.namespace.as_str()).join(spec.name.as_str()).join(spec.version.to_string());
         if dir.is_dir() {
+            note(&self.used, spec);
             return Ok(dir);
         }
-        if let Ok(mut missing) = self.missing.lock() {
-            if !missing.contains(spec) {
-                missing.push(spec.clone());
-            }
-        }
+        note(&self.missing, spec);
         Err(FileError::Package(PackageError::NotFound(spec.clone())))
     }
 }

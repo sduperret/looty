@@ -28,6 +28,8 @@ pub fn routes() -> Router<AppState> {
         .route("/latex-packages/{name}", delete(crate::latex_packages::admin_remove))
         .route("/typst-packages", get(crate::typst::admin_list))
         .route("/typst-packages/{name}/{version}", delete(crate::typst::admin_remove))
+        .route("/unused-packages/latex", delete(crate::latex_packages::admin_clean))
+        .route("/unused-packages/typst", delete(crate::typst::admin_clean))
 }
 
 pub(crate) fn require_super_admin(user: &AuthUser) -> ApiResult<()> {
