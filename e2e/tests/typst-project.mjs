@@ -17,7 +17,6 @@ ok('compilé à l’ouverture', await p.locator('.pv-result.ok').isVisible())
 ok('ni moteur LaTeX ni PC', (await p.locator('.pv-sel, [data-testid="latex-pc"]').count()) === 0)
 await p.screenshot({ path: OUT + 'typst-project.png' })
 
-/** Remplace le document ouvert et attend la compilation qui suit. */
 async function write(text) {
   const done = p.waitForResponse((r) => r.url().endsWith('/compile') && r.request().postData()?.includes(JSON.stringify(text.slice(-20)).slice(1, -1)), { timeout: 30_000 })
   await p.locator('.cm-content').click()

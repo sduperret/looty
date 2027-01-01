@@ -62,12 +62,10 @@ impl Job {
         self.home().join(".texmf-var")
     }
 
-    /// Fichier produit par la compilation, hors de la copie du projet.
     pub(crate) fn output(&self) -> PathBuf {
         self.0.join("output.pdf")
     }
 
-    /// Commande d'un outil TeX dans le dossier du projet.
     fn command(&self, program: &FsPath) -> tokio::process::Command {
         let mut cmd = self.isolated(program);
         cmd.env("openin_any", "p")

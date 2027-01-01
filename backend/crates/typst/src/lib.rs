@@ -20,7 +20,6 @@ use typst_layout::PagedDocument;
 pub use positions::Position;
 use world::ProjectWorld;
 
-/// Sous-commande du serveur qui appelle [`cli`].
 pub const COMMAND: &str = "typst-compile";
 
 const MAX_ISSUES: usize = 200;
@@ -44,11 +43,9 @@ pub struct Report {
     pub used: Vec<String>,
     /// Paquets demandés par le document et absents de l'instance (`@preview/cetz:0.4.2`).
     pub missing: Vec<String>,
-    /// Où chaque ligne des sources apparaît dans le PDF.
     pub positions: Vec<Position>,
 }
 
-/// Compile `main` (chemin relatif à `project`). Le PDF est absent si le document contient une erreur.
 pub fn compile(project: &Path, main: &str, packages: &Path) -> (Option<Vec<u8>>, Report) {
     let world = match ProjectWorld::new(project, main, packages) {
         Ok(w) => w,

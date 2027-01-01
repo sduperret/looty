@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { typstLanguage, typstModeAt, typstParser } from '../app/editor/typstLang.ts'
 
-/** Analyse complète : le texte de chaque nœud coloré, par nom de style. */
 function tokens(doc: string): [string, string][] {
   const out: [string, string][] = []
   typstLanguage.parser.parse(doc).iterate({ enter: (n) => { if (n.name !== 'Document') out.push([n.name, doc.slice(n.from, n.to)]) } })

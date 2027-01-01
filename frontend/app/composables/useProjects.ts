@@ -4,7 +4,6 @@ import { api } from './api'
 import type { TypstPosition } from '~/utils/typstSync'
 
 export type ProjectKind = 'site' | 'latex' | 'typst' | 'notebook'
-/** Projet compilé en PDF par le serveur (LaTeX ou Typst). */
 export const isPdfKind = (kind: string | null | undefined): kind is 'latex' | 'typst' => kind === 'latex' || kind === 'typst'
 export interface ProjectSummary {
   id: string
@@ -63,7 +62,6 @@ export interface CompileResult {
   ok: boolean; pdf: boolean; engine: string; duration_ms: number; issues: LatexIssue[]; log: string; local?: boolean; via?: string
   /** Fichiers manquants (paquets LaTeX de l'instance, ADR 0025) et droit d'installer leur paquet sur le serveur. */
   missing?: LatexMissing[]; can_install?: boolean
-  /** Typst : place dans le PDF des lignes des sources. */
   positions?: TypstPosition[]
 }
 

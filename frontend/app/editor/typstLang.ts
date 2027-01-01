@@ -53,7 +53,6 @@ function opening(stream: StringStream, s: TypstState): string | null {
   return null
 }
 
-/** Après `#` dans le texte ou une formule. */
 function hash(stream: StringStream, s: TypstState): string {
   const kw = stream.match(KEYWORDS) as RegExpMatchArray | null
   if (kw) {
@@ -196,7 +195,6 @@ export function typstModeAt(before: string): Frame['mode'] {
   return s.comment || s.raw || s.string ? 'markup' : top(s).mode
 }
 
-/** Le peu de `StringStream` dont l'analyse a besoin, sans éditeur. */
 class LineStream {
   pos = 0
   start = 0
